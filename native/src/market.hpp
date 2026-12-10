@@ -152,6 +152,7 @@ struct Team {
     // 1.1.0 phase 5: the team principal (invented) and the money
     std::string tp_name;
     int tp_since = 0;       // the season he took over
+    bool tp_new = false;
     float budget_start = 0; // the budget at the season's start (its trend this season)
     // 1.1.0 phase 6: the reserve driver Silly Season's market gives the team (first in line for a stand-in). A second
     // team (Racing Bulls) and a partner team (Haas) share their senior team's.
@@ -265,6 +266,8 @@ struct State {
         bool have_prev = false;
     };
     std::vector<SeatCheck> seat_checks;
+    std::string winter_grid_before;
+    std::vector<SeatChange> winter_moves;
     int track_rounds = 0;   // 1.1.3: rounds of this season whose race came with the game's telemetry
     uint32_t last_meeting = 0; // the player's last secret meeting reported (the game's id)
     uint64_t seed = 1;
@@ -422,6 +425,7 @@ struct State {
         std::string subject, body;
     };
     Mail mail_preview, mail_radar, mail_grid;
+    std::map<std::string, int> letters;
 
     Team *team(std::string_view id);
     const Team *team(std::string_view id) const;

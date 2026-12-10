@@ -2993,7 +2993,16 @@ float page_grid(const Ctx &c, float y0)
             ov::ClipScope clip(c.p, x, cy, w, lh);
             ov::rect_rounded(c.p, x, cy, w, lh + 14 * k, 12 * k, ui::rgb(t.col, 0x40));
             ui::livery(c.p, x, cy, w, lh, t.col, k, 1, 12 * k);
-            ov::text(c.p, x + w - 16 * k, cy + lh / 2, ui::ts(34 * k, 0xFFFFFF26, ov::align::right | ov::align::middle, 1 * k), t.code);
+            float badge_w = 0, badge_h = 0;
+            bool badge_drawn = false;
+            if (!t.badge.empty() && ov::image_size(t.badge, &badge_w, &badge_h) == ov::Result::ok && badge_w > 0 && badge_h > 0) {
+                const float scale = 34 * k / std::max(badge_w, badge_h);
+                badge_w *= scale;
+                badge_h *= scale;
+                badge_drawn = ov::image(c.p, t.badge, x + w - 35 * k - badge_w / 2, cy + (lh - badge_h) / 2, badge_w, badge_h) == ov::Result::ok;
+            }
+            if (!badge_drawn)
+                ov::text(c.p, x + w - 16 * k, cy + lh / 2, ui::ts(34 * k, 0xFFFFFF26, ov::align::right | ov::align::middle, 1 * k), t.code);
         }
         ov::text(c.p, x + 18 * k, cy + lh / 2, ui::lifted(ui::ts(19 * k, 0xFFFFFFFF, ov::align::left | ov::align::middle, 0.8f * k), k), t.name);
         if (!t.strategy.empty()) {

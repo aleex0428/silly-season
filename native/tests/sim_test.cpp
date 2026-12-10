@@ -78,6 +78,7 @@ static double g_title_value = 0, g_young_value = 0;
 static int g_title_signings = 0, g_young_signings = 0;
 static int g_dominoes = 0, g_deadline_items = 0, g_awards = 0, g_media = 0, g_refusals = 0, g_swoops = 0;
 // 1.1.0 phase 5
+static int g_letters = 0, g_season_mails = 0;
 static int g_swaps = 0, g_sponsors = 0, g_principals = 0, g_farewells = 0, g_undone = 0, g_new_topics = 0, g_duels = 0;
 // 1.1.0 phase 6
 static int g_academy_news = 0, g_reserve_news = 0, g_rookies_feeder = 0, g_rookies_senior = 0, g_standins_family = 0,
@@ -261,6 +262,13 @@ static int run(const Value &baseline, int seasons, Intensity in, bool legends, b
             CHECK(!st.mail_preview.subject.empty() && !st.mail_preview.body.empty() && !st.mail_radar.body.empty() &&
                       !st.mail_grid.body.empty(),
                   "empty mail text in %d round %d", st.year, r);
+            if (st.mail_preview.body.find("Team Principal, ") != std::string::npos)
+                ++g_letters;
+            if (st.mail_grid.subject.find("your season") != std::string::npos)
+                ++g_season_mails;
+            for (const auto &[team, at] : st.letters)
+                CHECK(at / 100 <= st.year && (at / 100 < st.year || at % 100 <= r + 1), "a letter dated ahead of the market (%s %d)",
+                      team.c_str(), at);
             breaking += take_breaking(st, 3).size();
             if (r % 5 == 0) {
                 mark_seen(st);
@@ -268,7 +276,22 @@ static int run(const Value &baseline, int seasons, Intensity in, bool legends, b
             }
             // the changes apply in order; the last one on each seat must leave the seat as the model has it
             std::map<std::pair<std::string, int>, SeatChange> last;
-            for (const SeatChange &c : take_pending(st)) {
+            std::vector<SeatChange> batch = take_pending(st);
+            for (size_t ai = 0; ai < batch.size(); ++ai) {
+                const SeatChange &a = batch[ai];
+                if (a.reason != "swap")
+                    continue;
+                std::string other;
+                for (const State::Change &x : st.changes)
+                    if (x.kind == "swap" && x.team == a.team && x.in == a.driver)
+                        other = x.other;
+                for (size_t bi = 0; bi < ai; ++bi) {
+                    const SeatChange &b = batch[bi];
+                    CHECK(!((b.reason == "return" || b.reason == "standin") && (b.team == a.team || b.team == other)),
+                          "a swap at %s follows a %s at %s in one batch", a.team.c_str(), b.reason.c_str(), b.team.c_str());
+                }
+            }
+            for (const SeatChange &c : batch) {
                 const Team *t = st.team(c.team);
                 CHECK(c.driver != st.player, "the player was moved mid-season");
                 // the game turns the change down: the market takes it back, and its news and moves go
@@ -1318,6 +1341,9 @@ int main(int argc, char **argv)
     CHECK(g_academy_news > 0 && g_reserve_news > 0, "academies or reserves never sign anyone");
     CHECK(g_rookies_feeder > g_rookies_senior, "academy rookies don't come in through the second or partner team");
     CHECK(g_standins_all == 0 || g_standins_family * 2 >= g_standins_all, "stand-ins rarely come from the reserve or the academy");
+    std::printf("1.2.0: mail rounds with a principal's letter %d, grid mails with the player's season %d\n", g_letters, g_season_mails);
+    CHECK(g_letters > 0, "no team principal ever writes to the player");
+    CHECK(g_season_mails > 0, "the grid mail never sums up the player's season");
     std::printf(failures ? "\n%d check(s) FAILED\n" : "\nall checks passed\n", failures);
     return failures ? 1 : 0;
 }

@@ -141,6 +141,17 @@ std::string mail_grid_subject(Lang l, int year);
 std::string mail_intro(Lang l);
 std::string mail_quiet(Lang l);
 std::string mail_sign(Lang l);
+std::string mail_letter_subject(Lang l, const std::string &team);
+std::string mail_letter(Lang l, int pick, const std::string &player, const std::string &team, const std::string &tp,
+                        bool seat_open, int next_year);
+std::string mail_rumour_subject(Lang l);
+std::string h_mail_about_you(Lang l);
+std::string mail_team_subject(Lang l);
+std::string h_mail_your_team(Lang l);
+std::string mail_season_subject(Lang l, int year);
+std::string mail_season(Lang l, int place, int points, int wins, int podiums, float value_from, float value_to,
+                        int contract, int year);
+std::string h_mail_more(Lang l);
 std::string h_negotiations(Lang l);
 std::string h_stock(Lang l);
 std::string h_up(Lang l);

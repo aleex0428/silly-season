@@ -1,3 +1,13 @@
+# 1.2.0
+
+- **Silly Season in Team HQ.** The new tab shows your market value, interested teams, headlines and market activity. Answer press questions there or open the full F7 market. Expanded inbox reports cover team interest, signings and your season. Team principal changes also update the name used in the game's supported text fields.
+- **Season rollover recovery.** Silly Season remembers the transfers it confirmed in the game. If the first weekend reloads with the unchanged pre-transfer grid, it can reapply those transfers. This protection starts with rollovers recorded by 1.2.0. Session checks also report cars with missing driver IDs separately and retry the grid read as IDs become available.
+- **Edited names and team badges.** The market uses the loaded database's driver names and team names and codes, including Driver Manager names and names stored as language keys. The projected grid in F7 loads badges from the game's active team rows, with team codes as a fallback.
+- **Results and standings.** F7 takes driver and constructor standings from Swofty when available, including sprint points. For the market's main-race results, the last race session takes priority over a more complete qualifying or sprint table. Unclassified entries are skipped.
+- **Stand-in and swap checks.** A stand-in needs an eligible career row. When the rows can be read after a write, a stand-in the game did not seat is called off. Sister-team swaps wait for pending stand-ins and returns.
+- **Progressive Career 0.12.1.** Driver Career history mode covers 2008 to 2026, with corrected driver identities and the extra team in 2010 to 2012. Automated checks cover season detection, the 2008 to 2009 rollover and 10- and 16-race calendars.
+- **Requires Swofty Launcher 1.10.86 or later.** The test profile builds with F2 Revamp 0.9.3, Career Mode Editor 0.4.15 and Driver Manager 0.1.3. In-game verification of the reload fix, edited badges and that addon combination is pending. Progressive My Team remains outside the verified history mode.
+
 # 1.1.52
 
 - **The season's results come from the launcher's own standings** (`career::standings()`, launcher 1.10.0 or later), as the Addon Browser now asks addons to use the launcher's APIs. On an older launcher the game's own standings are read as before. The log says which way they came (`results: from ...`).

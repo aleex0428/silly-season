@@ -69,8 +69,72 @@ void add_round(const std::vector<uint32_t> &order)
     putp(ses, 16, rec.data() + rec.size());
 }
 
+size_t published_rounds = 0;
+bool standings_published = false;
+
+std::string standings_text()
+{
+    static const int kPoints[] = {25, 18, 15, 12, 10, 8, 6, 4, 2, 1};
+    struct Row {
+        uint32_t stat;
+        int points = 0;
+        std::vector<std::pair<int, int>> finishes;
+    };
+    std::vector<Row> rows;
+    size_t rounds = std::min(published_rounds, records.size());
+    for (size_t r = 0; r < rounds; ++r) {
+        const std::vector<uint8_t> &rec = records[r];
+        for (size_t i = 0; i + 0x10 <= rec.size(); i += 0x10) {
+            uint32_t key = 0, pos = 0;
+            std::memcpy(&key, rec.data() + i, 4);
+            std::memcpy(&pos, rec.data() + i + 4, 4);
+            uint32_t stat = key >> 16;
+            auto it = std::find_if(rows.begin(), rows.end(), [&](const Row &x) { return x.stat == stat; });
+            if (it == rows.end()) {
+                rows.push_back({stat});
+                it = rows.end() - 1;
+            }
+            it->finishes.resize(rounds);
+            int pts = pos < 10 ? kPoints[pos] : 0;
+            it->finishes[r] = {static_cast<int>(pos) + 1, pts};
+            it->points += pts;
+        }
+    }
+    std::stable_sort(rows.begin(), rows.end(), [](const Row &a, const Row &b) { return a.points > b.points; });
+    std::string out = "{\"season\": 0, \"rounds\": " + std::to_string(rounds) + ", \"drivers\": [";
+    for (size_t i = 0; i < rows.size(); ++i) {
+        Row &x = rows[i];
+        x.finishes.resize(rounds);
+        out += std::string(i ? ", " : "") + "{\"driver\": " + std::to_string(x.stat) + ", \"position\": " + std::to_string(i + 1) +
+               ", \"points\": " + std::to_string(x.points) + ", \"rounds\": [";
+        for (size_t r = 0; r < rounds; ++r) {
+            const auto &[pos, pts] = x.finishes[r];
+            out += std::string(r ? ", " : "") + "{\"points\": " + std::to_string(pts) + ", \"finishes\": [";
+            if (pos > 0)
+                out += "{\"session\": 16, \"position\": " + std::to_string(pos) + ", \"status\": 0}";
+            out += "]}";
+        }
+        out += "]}";
+    }
+    return out + "]}";
+}
+
+int standings_call(char *json, size_t cap, size_t *len)
+{
+    if (!standings_published)
+        return SWOFTY_ASSET_LATE;
+    std::string text = standings_text();
+    *len = text.size();
+    if (cap < text.size() + 1)
+        return SWOFTY_TOO_SMALL;
+    std::memcpy(json, text.c_str(), text.size() + 1);
+    return SWOFTY_ASSET_OK;
+}
+
 void publish_standings()
 {
+    published_rounds = sessions.size();
+    standings_published = true;
     results_rounds.assign(sessions.size() * 0x20, 0);
     for (size_t r = 0; r < sessions.size(); ++r) {
         putp(results_rounds, r * 0x20 + 8, sessions[r].data());

@@ -774,6 +774,60 @@ std::string mail_quiet(Lang l)
 }
 // no personal name: the game shows the mail under its own contact (its name depends on the game's language)
 std::string mail_sign(Lang l) { return l.es ? "— Redacción de Silly Season" : "— The Silly Season desk"; }
+
+std::string mail_letter_subject(Lang l, const std::string &team)
+{
+    return fmt(l.es ? "%1: hablemos de tu futuro" : "%1: a word about your future", team);
+}
+std::string mail_letter(Lang l, int pick, const std::string &player, const std::string &team, const std::string &tp,
+                        bool seat_open, int next_year)
+{
+    static const char *const en[] = {
+        "We have been following your races closely at %2, and we like what we see. Our door is open: let's keep talking.",
+        "Your name keeps coming up in our meetings at %2. I'd like to hear what you are looking for next.",
+        "At %2 we build around drivers who deliver, and you are delivering. Let's talk before someone else does.",
+    };
+    static const char *const es[] = {
+        "En %2 seguimos tus carreras muy de cerca y nos gusta lo que vemos. Tenemos la puerta abierta: sigamos hablando.",
+        "Tu nombre sale una y otra vez en nuestras reuniones de %2. Me gustaría saber qué buscas para tu futuro.",
+        "En %2 construimos alrededor de pilotos que rinden, y tú estás rindiendo. Hablemos antes de que lo haga otro.",
+    };
+    std::string hello = player.empty() ? std::string(l.es ? "Hola:" : "Hello,") : fmt(l.es ? "Hola, %1:" : "Dear %1,", player);
+    std::string body = hello + "\n\n" + fmt(choose(l.es ? es : en, pick), player, team);
+    if (seat_open)
+        body += "\n\n" + fmt(l.es ? "Tendremos un asiento libre para %1." : "We will have a seat free for %1.", num(next_year));
+    body += "\n\n" + tp + "\n" + fmt(l.es ? "Jefe de equipo, %1" : "Team Principal, %1", team);
+    return body;
+}
+std::string mail_rumour_subject(Lang l) { return l.es ? "Silly Season: se habla de ti" : "Silly Season: a rumour about you"; }
+std::string h_mail_about_you(Lang l) { return l.es ? "SOBRE TI" : "ABOUT YOU"; }
+std::string mail_team_subject(Lang l) { return l.es ? "Silly Season: movimientos en tu equipo" : "Silly Season: moves at your team"; }
+std::string h_mail_your_team(Lang l) { return l.es ? "TU EQUIPO" : "YOUR TEAM"; }
+std::string mail_season_subject(Lang l, int year)
+{
+    return fmt(l.es ? "Silly Season: tu temporada y la parrilla %1" : "Silly Season: your season and the %1 grid", num(year));
+}
+std::string mail_season(Lang l, int place, int points, int wins, int podiums, float value_from, float value_to,
+                        int contract, int year)
+{
+    char v0[16], v1[16];
+    std::snprintf(v0, sizeof v0, "%.1f", value_from);
+    std::snprintf(v1, sizeof v1, "%.1f", value_to);
+    std::string out = l.es ? "TU TEMPORADA\n" : "YOUR SEASON\n";
+    if (place > 0)
+        out += fmt(l.es ? "%1.º en el mundial con %2 puntos" : "P%1 in the championship with %2 points", num(place), num(points));
+    else
+        out += fmt(l.es ? "%1 puntos" : "%1 points", num(points));
+    out += fmt(l.es ? ", %1 victorias y %2 podios.\n" : ", %1 wins and %2 podiums.\n", num(wins), num(podiums));
+    if (value_from > 0)
+        out += fmt(l.es ? "Tu valor: de %1 a %2.\n" : "Your value: from %1 to %2.\n", v0, v1);
+    if (contract > year)
+        out += fmt(l.es ? "Contrato hasta %1.\n" : "Contract until %1.\n", num(contract));
+    else
+        out += l.es ? "Sin contrato para el año que viene.\n" : "No contract for next year.\n";
+    return out;
+}
+std::string h_mail_more(Lang l) { return l.es ? "EN EL PADDOCK" : "AROUND THE PADDOCK"; }
 std::string h_negotiations(Lang l) { return l.es ? "NEGOCIACIONES ABIERTAS" : "OPEN TALKS"; }
 std::string h_stock(Lang l) { return l.es ? "BOLSA DE PILOTOS" : "DRIVER STOCK"; }
 std::string h_up(Lang l) { return l.es ? "Suben" : "Rising"; }

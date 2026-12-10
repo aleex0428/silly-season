@@ -66,7 +66,7 @@ int main(int argc, char **argv)
     real_people_in(g_state);
     check(g_state.driver("sw21_raikkonen") && g_state.driver("sw21_raikkonen")->name == "Kimi Räikkönen", "Räikkönen is in the market");
 
-    std::printf("every driver of the real grids has his own name (2016 to 2026)\n");
+    std::printf("every driver of the real grids has his own name (%d to %d)\n", g_real_first, g_real_last);
     {
         std::string unnamed;
         for (int y = g_real_first; y <= g_real_last; ++y)
@@ -79,7 +79,7 @@ int main(int argc, char **argv)
         if (!unnamed.empty())
             std::printf("  unnamed:%s\n", unnamed.c_str());
         check(unnamed.empty(), "no driver goes by his label");
-        check(g_real_first <= 2016 || g_real_first == 2019, "the data starts in 2016 (or 2019 with an older Progressive)");
+        check(g_real_first > 0 && g_real_first < g_real_last, "Progressive supplies more than one historical season");
         // 24 Nov (Progressive 0.8.x, 2010 to 2013): every driver of a real grid has his nationality and his age, not
         // the made-up 27 years of a driver the market doesn't know (Schumacher would have been 27 in 2010)
         std::string unknown;
@@ -118,7 +118,9 @@ int main(int argc, char **argv)
                 }
             return seats;
         };
-        for (int y : {g_real_first, 2016, 2021, 2025, g_real_last}) {
+        for (int y = g_real_first; y <= g_real_last; ++y) {
+            if (!g_real["seasons"][std::to_string(y)]["teams"].is_array())
+                continue;
             g_last_seats = grid_of(y, true);
             check(detect_real_year() == y, ("the looks tell " + std::to_string(y)).c_str());
         }
@@ -147,6 +149,48 @@ int main(int argc, char **argv)
             check(detect_real_year() == 2015, "16 of 20 cars of 2015: the year is clear");
         }
         g_last_seats.clear();
+    }
+
+    if (g_real_first <= 2008) {
+        std::printf("2008, told through to 2009's real grid\n");
+        start_real_season(2008, 10);
+        const auto *sato = g_state.driver("sw08_takuma_sato");
+        check(g_state.real && sato && sato->name == "Takuma Sato" && sato->nat == "japan" && sato->age(2008) == 31,
+              "Sato races in the 2008 market with his own identity");
+        ss::Settings short_season;
+        short_season.standins = short_season.talents = short_season.midseason = false;
+        for (int round = 1; round <= 10; ++round)
+            ss::complete_round(g_state, short_season, round, 10);
+        check(g_state.finalised && g_state.round == 10, "the 10-race 2008 season closes on round 10");
+        const auto expected = real_season_of(2009).grid;
+        for (const auto &[team, pair] : expected)
+            if (!pair[0].empty() || !pair[1].empty())
+                check(g_state.next_grid.count(team) && g_state.next_grid.at(team) == pair,
+                      ("2009 preview uses the real seats for " + team).c_str());
+        ss::start_new_season(g_state, short_season);
+        start_real_season(g_state.year, 16);
+        check(g_state.real && g_state.year == 2009 && g_state.rounds == 16, "2009 starts with its own 16-race calendar");
+        for (int round = 1; round <= 16; ++round)
+            ss::complete_round(g_state, short_season, round, 16);
+        check(g_state.finalised && g_state.round == 16, "the 16-race 2009 season closes on round 16");
+        if (const ss::Team *hrt = g_state.team("swp_team12_26")) {
+            const std::string id = hrt->id;
+            const auto next = real_season_of(2010).grid;
+            check(hrt->optional && !hrt->active && hrt->stat == -1, "Progressive's extra team starts off the grid");
+            check(next.count(id) && g_state.next_grid.count(id) && g_state.next_grid.at(id) == next.at(id),
+                  "the 2010 preview shows the incoming team's seats");
+            for (int year = 2010; year <= 2012; ++year) {
+                start_real_season(year, 16);
+                const auto grid = real_season_of(year).grid;
+                check(hrt->active && !hrt->seats[0].empty() && !hrt->seats[1].empty() && grid.count(id) && hrt->seats == grid.at(id),
+                      ("the extra team runs both real drivers in " + std::to_string(year)).c_str());
+            }
+            start_real_season(2013, 16);
+            check(!hrt->active && hrt->seats[0].empty() && hrt->seats[1].empty(), "the extra team leaves in 2013");
+        }
+        ss::init(g_state, g_baseline, kRealGroup, 7, nullptr);
+        g_state.group = kRealGroup;
+        real_people_in(g_state);
     }
 
     // 15 Nov: Progressive 0.5.0 starts in 2014: its people have names, and 2014 is told through to 2015's real grid

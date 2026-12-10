@@ -46,8 +46,11 @@ void sister_swap(State &st, const Settings &s, Rng &r, int round, double progres
             bool covered = std::any_of(st.standins.begin(), st.standins.end(), [&](const State::Standin &sb) {
                 return sb.team == senior.id || sb.team == junior.id;
             });
-            if (covered)
-                continue; // a reserve is in one of the cars: not now
+            bool waiting = std::any_of(st.pending.begin(), st.pending.end(), [&](const SeatChange &c) {
+                return (c.reason == "return" || c.reason == "standin") && (c.team == senior.id || c.team == junior.id);
+            });
+            if (covered || waiting)
+                continue;
             for (int k = 0; k < 2; ++k) {
                 if (st.locked(senior, k, s))
                     continue;
@@ -167,6 +170,7 @@ void principal_round(State &st, const Settings &s, Rng &r, int round, double pro
         std::string old = t.tp_name;
         t.tp_name = invent_person(r, 0.12);
         t.tp_since = st.year;
+        t.tp_new = true;
         t.patience = clampf(0.35f + static_cast<float>(r.uniform()) * 0.35f, 0.1f, 0.9f);
         // the new principal's plan
         std::string was = t.strategy;

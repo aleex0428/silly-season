@@ -1254,6 +1254,8 @@ void paint(ov::Paint *p, void *)
         return;
     }
     bool toggle = in.key_pressed(panel_key_vk()) || (in.pad_held(ov::pad::back) && in.pad_hit(ov::pad::y));
+    if (g_open_request.exchange(false) && !open)
+        toggle = true;
     bool back = in.key_pressed(VK_ESCAPE) || in.pad_hit(ov::pad::b);
     bool inner = ui4::modal != 0 || ui4::typing; // Esc closes the card or the search first
     bool full = ovl::current == Show::awards || ovl::current == Show::cover;

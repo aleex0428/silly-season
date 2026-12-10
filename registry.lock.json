@@ -1,5 +1,5 @@
 {
-  "generated_by": "swofty dev pack 1.8.16",
+  "generated_by": "swofty dev pack 1.10.127",
   "provides": {
     "career.market": [
       "alexs.silly-season/quiet"
@@ -11,6 +11,10 @@
       },
       {
         "id": "alexs.silly-season/silly_season_sw_progressive",
+        "label": "Silly Season"
+      },
+      {
+        "id": "alexs.silly-season/silly_season_f2_revamp",
         "label": "Silly Season"
       }
     ]

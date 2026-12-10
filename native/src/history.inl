@@ -1,9 +1,4 @@
 // 1.1.0 phase 2: history mode for Progressive Career on the Swofty Seasons (swofty.swofty-seasons-progressive).
-// Its careers keep their own data group; every season the addon puts the real line-up on the grid. Silly Season
-// reads the addon's data/years.json (the addon copies data/ to the game folder for its plugin), tells the real
-// moves to next season's grid through the season, and never writes a seat while the real years last. The years
-// are the data's own (2010 to 2026 since Progressive 0.8.0): from the last one on, Progressive leaves
-// the grid free and Silly Season's own market takes over.
 // Included by plugin.cpp inside its anonymous namespace, after the real-grid reader.
 
 json::Value g_real;                                      // Progressive's data/years.json
@@ -51,6 +46,10 @@ const std::map<std::string, ss::RealPerson> &real_people()
         {"sw11_jarno_trulli", {"Jarno Trulli", "italy", 1974}},       {"sw11_vitantonio_liuzzi", {"Vitantonio Liuzzi", "italy", 1981}},
         {"sw11_sebastien_buemi", {"Sébastien Buemi", "switzerland", 1988}}, {"sw11_jaime_alguersuari", {"Jaime Alguersuari", "spain", 1990}},
         {"sw11_jerome_dambrosio", {"Jérôme d'Ambrosio", "belgium", 1985}}, {"sw10_lucas_di_grassi", {"Lucas di Grassi", "brazil", 1984}},
+        {"sw10_karun_chandhok", {"Karun Chandhok", "india", 1984}},       {"sw12_narain_karthikeyan", {"Narain Karthikeyan", "india", 1977}},
+        {"sw09_giancarlo_fisichella", {"Giancarlo Fisichella", "italy", 1973}}, {"sw09_kazuki_nakajima", {"Kazuki Nakajima", "japan", 1985}},
+        {"sw09_nelson_piquet-jr", {"Nelson Piquet Jr.", "brazil", 1985}}, {"sw09_sebastien_bourdais", {"Sébastien Bourdais", "france", 1979}},
+        {"sw08_takuma_sato", {"Takuma Sato", "japan", 1977}},             {"sw08_anthony_davidson", {"Anthony Davidson", "britain", 1979}},
     };
     return people;
 }
@@ -81,8 +80,17 @@ bool load_real_data()
         log("[silly-season] history: Progressive's data/years.json was not found; Silly Season stays out of this career");
         return false;
     }
-    for (const json::Value &s : *g_real["slots"].if_array())
-        g_real_slots[static_cast<int>(s["slot"].as_int())] = std::string(s["team"].as_string());
+    for (const json::Value &s : *g_real["slots"].if_array()) {
+        std::string id(s["team"].as_string());
+        if (id.empty())
+            continue;
+        g_real_slots[static_cast<int>(s["slot"].as_int())] = id;
+        json::Value &grid = g_baseline["careers"][kRealGroup]["grid"];
+        if (!grid[id].is_array()) {
+            grid[id] = json::Array{"", ""};
+            g_baseline["teams"][id] = json::Object{{"stat", s["team_stat_id"].as_int(-1)}, {"optional", true}};
+        }
+    }
     // 1.1.3: the drivers' own stat ids and their looks' are two tables. A career row holds both (+0x50 and +0x54);
     // 1.1.0-1.1.2 kept them in one and matched the rows' drivers against the looks, so no year was ever recognised
     auto look = [](const json::Value &v, const std::string &id) {

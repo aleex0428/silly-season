@@ -17,6 +17,31 @@ std::string text_of(const db::Value &v)
     return {};
 }
 
+std::string field(db::Cursor &row, const char *name)
+{
+    db::Value value{};
+    return db::cell(&row, name, &value) == db::Result::ok ? text_of(value) : std::string();
+}
+
+std::string display_text(std::string value)
+{
+    if (value.rfind("lng_", 0) != 0)
+        return value;
+    auto text = lang::text(value);
+    return text && *text != value ? *text : std::string();
+}
+
+std::string driver_display_name(std::string first, std::string last)
+{
+    std::string surname = display_text(std::move(last));
+    if (first.empty())
+        return surname;
+    if (surname.empty())
+        return {};
+    std::string given = display_text(std::move(first));
+    return given.empty() ? std::string() : given + " " + surname;
+}
+
 std::string str(const std::string &key)
 {
     db::Value v{};
@@ -192,17 +217,13 @@ bool driver(const std::string &label, const std::string &kind, ss::GameDriver &g
     if (row == driver_rows().end())
         return false;
     db::Cursor c = row->second;
-    auto cell = [&](const char *field) {
-        db::Value v{};
-        return db::cell(&c, field, &v) == db::Result::ok ? text_of(v) : std::string();
-    };
     g.id = label;
     g.kind = kind;
-    g.stat = std::atoi(cell("stat_id").c_str());
-    g.nat = cell("nationality");
-    g.initials = cell("initials");
-    g.born = std::atoi(cell("date_of_birth.year").c_str());
-    std::string first = cell("first_name"), last = cell("last_name");
+    g.stat = std::atoi(field(c, "stat_id").c_str());
+    g.nat = field(c, "nationality");
+    g.initials = field(c, "initials");
+    g.born = std::atoi(field(c, "date_of_birth.year").c_str());
+    std::string first = field(c, "first_name"), last = field(c, "last_name");
     // the game's name keys say the name ("lng_carlos" "lng_sainz"); another addon's own keys don't
     if (first.rfind("lng_", 0) == 0 && last.rfind("lng_", 0) == 0 && first.find("mdm_") == std::string::npos &&
         first.find("_first") == std::string::npos) {
@@ -370,6 +391,8 @@ void adopt_game_pool(const char *where)
         else
             ++it;
     int added = ss::adopt_game_drivers(g_state, list);
+    if (added)
+        g_identity_language.reset();
     std::string names;
     int shown = 0;
     if (added)
@@ -379,4 +402,47 @@ void adopt_game_pool(const char *where)
                 ++shown;
             }
     log("[silly-season] game drivers (%s): %s; %d new to the market%s%s", where, why.c_str(), added, added ? ": " : "", names.c_str());
+}
+
+void refresh_game_identities()
+{
+    if (!db::available())
+        return;
+    std::string locale = lang::language().value_or("");
+    if (g_identity_language == locale)
+        return;
+    std::unique_lock busy(game_pool::g_db_read, std::try_to_lock);
+    if (!busy.owns_lock())
+        return;
+    const auto &rows = game_pool::driver_rows();
+    for (auto &[id, d] : g_state.drivers) {
+        if (g_real_career || d.regen || id == g_state.player || id == "player")
+            continue;
+        auto found = rows.find(id.rfind("stat_", 0) == 0 ? db_label(static_cast<uint32_t>(d.stat)) : id);
+        if (found == rows.end())
+            continue;
+        db::Cursor row = found->second;
+        if (std::string name = game_pool::driver_display_name(game_pool::field(row, "first_name"), game_pool::field(row, "last_name"));
+            !name.empty())
+            d.name = std::move(name);
+        if (std::string initials = game_pool::display_text(game_pool::field(row, "initials")); !initials.empty())
+            d.initials = std::move(initials);
+    }
+    db::Cursor row{};
+    for (db::Result r = db::open("entrants.teams", &row); r == db::Result::ok; r = db::step(&row))
+        if (const char *id = db::row_name(&row); id)
+            if (ss::Team *team = g_state.team(id)) {
+                if (std::string key = game_pool::field(row, "timing_tower_texture_path"); !key.empty())
+                    g_badge_refs[team->id] = "#overrides.osd.timing_tower.team_badges_hud." + key;
+                if (g_real_career)
+                    continue;
+                std::string name = game_pool::display_text(game_pool::field(row, "display_name"));
+                if (name.empty())
+                    name = game_pool::display_text(game_pool::field(row, "display_name_short"));
+                if (!name.empty())
+                    team->name = std::move(name);
+                if (std::string code = game_pool::display_text(game_pool::field(row, "display_name_code")); !code.empty())
+                    team->code = std::move(code);
+            }
+    g_identity_language = std::move(locale);
 }

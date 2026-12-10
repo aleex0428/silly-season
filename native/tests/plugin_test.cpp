@@ -1460,6 +1460,76 @@ void to_winter(Career &c, ::fake::Game &g)
     c.next_season();
 }
 
+void restores_winter_grid(::fake::Game &g, const json::Value &baseline)
+{
+    begin("2026 Driver Career: the game reloads its previous lineup before the first race of 2027");
+    Career c(g, baseline, "f1_career_2026", "f1_career_2026.driver_career:{winter-reload}", "george_russell");
+    c.load();
+    c.enter_hub();
+    g.rounds = 16;
+    for (int r = 1; r <= 16; ++r)
+        c.weekend(false);
+    c.next_season();
+    const auto previous_rows = ::fake::rows;
+    visit(c, g);
+    check(g_state.season_index == 1 && g_state.year == 2027 && g_state.round == 0, "the career is at season 2 round 1");
+    check(!g_state.winter_moves.empty() && grid_difference(c).empty(), "the game shows the original set of transfers");
+    const auto transferred_rows = ::fake::rows;
+    const std::vector<events::Entrant> without_ids(23);
+    const size_t from = ::fake::log_lines.size();
+    check(!take_grid(without_ids, "session start") && ::fake::Game::logged("23 without a driver id", from) == 1 &&
+              ::fake::Game::logged("hold no race seat", from) == 0,
+          "23 anonymous participants ask for a later read without reporting missing seats");
+    const int first_writes = g.seats_ok;
+    c.game_save();
+    c.unload();
+    std::copy(previous_rows.begin(), previous_rows.end(), ::fake::rows.begin());
+    c.load();
+    visit(c, g);
+    check(g.seats_ok > first_writes && ::fake::rows == transferred_rows && grid_difference(c).empty(),
+          "reloading the previous grid restores the confirmed transfers");
+    const int restored_writes = g.seats_ok;
+    visit(c, g);
+    check(g.seats_ok == restored_writes, "the same load does not repeat the writes");
+    c.game_save();
+    c.unload();
+    std::copy(previous_rows.begin(), previous_rows.end(), ::fake::rows.begin());
+    check(c.game_moves("max_verstappen", "lando_norris"), "an editor sets a different lineup before the next load");
+    const auto edited_rows = ::fake::rows;
+    c.load();
+    visit(c, g);
+    check(g.seats_ok == restored_writes && ::fake::rows == edited_rows && grid_difference(c).empty(),
+          "the edited lineup remains in place");
+    c.unload();
+    end();
+}
+
+void standin_stays_out_when_rows_disagree(::fake::Game &g, const json::Value &baseline)
+{
+    begin("the career acknowledges a stand-in but leaves the original driver in the car");
+    Career c(g, baseline, "f1_career_2026", "f1_career_2026.driver_career:{standin-noop}", "george_russell");
+    c.load();
+    visit(c, g);
+    auto reserve = std::find_if(g_state.game_seatable.begin(), g_state.game_seatable.end(), [](const std::string &id) {
+        const ss::Driver *d = g_state.driver(id);
+        return d && d->team.empty();
+    });
+    const ss::Team *haas = g_state.team("haas_26");
+    check(reserve != g_state.game_seatable.end() && haas, "the career offers a free agent for the seat");
+    if (reserve != g_state.game_seatable.end() && haas) {
+        g_state.standins.push_back({haas->seats[0], *reserve, haas->id, 0, 1});
+        g_state.pending.push_back({haas->id, 0, *reserve, "standin"});
+        g.seats_ignored = true;
+        const int writes = g.seats_ok;
+        visit(c, g);
+        check(g.seats_ok > writes && g_state.standins.empty() && grid_difference(c).empty(),
+              "the stand-in is called off when the rows keep the original driver");
+        g.seats_ignored = false;
+    }
+    c.unload();
+    end();
+}
+
 // New season's seats: written, then confirmed by a read of the rows; never taken from the market's own plan
 void seats_confirmed(::fake::Game &g, const json::Value &baseline)
 {
@@ -2013,13 +2083,12 @@ std::string g_standings_json;
 void standings_from_the_launcher(::fake::Game &g)
 {
     begin("1.1.52: the season's results come from the launcher's standings call first");
-    // two rounds of 12 cars: each with qualifying (session 12) and the race (15); driver 100 + i finishes P(i+1) in
-    // the race, the reverse in qualifying; a third round listed but not run
     auto rounds_of = [](int i, bool run_third) {
         std::string r;
         for (int k = 0; k < 2; ++k) {
-            r += std::string(k ? "," : "") + R"({"points":0,"finishes":[{"session":12,"position":)" + std::to_string(12 - i) +
-                 R"(,"status":0},{"session":15,"position":)" + std::to_string(i + 1) + R"(,"status":0}]})";
+            r += std::string(k ? "," : "") + R"({"points":0,"finishes":[{"session":12,"position":)" + std::to_string(13 - i) +
+                 R"(,"status":0},{"session":15,"position":)" + std::to_string(i + 1) +
+                 R"(,"status":0},{"session":16,"position":)" + std::to_string(i == 11 ? 0 : 11 - i) + R"(,"status":0}]})";
         }
         return r + (run_third ? R"(,{"points":0,"finishes":[]})" : "");
     };
@@ -2027,6 +2096,7 @@ void standings_from_the_launcher(::fake::Game &g)
     for (int i = 0; i < 12; ++i)
         g_standings_json += std::string(i ? "," : "") + R"({"driver":)" + std::to_string(100 + i) + R"(,"position":)" +
                             std::to_string(i + 1) + R"(,"points":0,"rounds":[)" + rounds_of(i, true) + "]}";
+    g_standings_json += R"(,{"driver":112,"position":13,"points":0,"rounds":[{"points":0,"finishes":[{"session":12,"position":1}]},{"points":0,"finishes":[{"session":12,"position":1}]}]})";
     g_standings_json += "]}";
     g.ops_t.standings = [](char *out, size_t cap, size_t *len) {
         *len = g_standings_json.size();
@@ -2040,20 +2110,81 @@ void standings_from_the_launcher(::fake::Game &g)
     bool read = game_data::read_results(rounds, why);
     check(read && rounds.size() == 2, "two rounds run, the third not yet (" + why + ")");
     check(std::string(game_data::g_results_route) == "the launcher's standings", "read through the launcher's call");
-    check(!rounds.empty() && rounds[0].size() == 12 && rounds[0][0].stat == 100 && rounds[0][0].position == 1 &&
-              rounds[0][11].stat == 111,
-          "each round's race, not its qualifying, in finishing order");
+    check(!rounds.empty() && rounds[0].size() == 11 && rounds[0][0].stat == 110 && rounds[0][0].position == 1 &&
+              rounds[0].back().stat == 100,
+          "the last race wins over the bigger qualifying and sprint, with unclassified cars left out");
     // a round whose positions don't add up is refused, as the game's own read refuses it
     std::string good = g_standings_json;
-    size_t at = g_standings_json.find(R"("session":15,"position":2)");
-    g_standings_json.replace(at, std::strlen(R"("session":15,"position":2)"), R"("session":15,"position":1)");
+    size_t at = g_standings_json.find(R"("session":16,"position":2)");
+    g_standings_json.replace(at, std::strlen(R"("session":16,"position":2)"), R"("session":16,"position":1)");
     read = game_data::read_results(rounds, why);
     check(!read && rounds.empty() && why.find("positions") != std::string::npos, "positions that don't add up: not read");
     g_standings_json = good;
     g.ops_t.standings = nullptr;
     read = game_data::read_results(rounds, why);
-    check(std::string(game_data::g_results_route).find("older launcher") != std::string::npos,
-          "without the call: the game's own standings, as before");
+    check(!read && rounds.empty() && why.find("doesn't serve the standings") != std::string::npos,
+          "1.2.0: without the call, no results (the game's own layout is no longer read): " + why);
+    g.ops_t.standings = ::fake::standings_call;
+}
+
+void edited_identities(::fake::Game &g, const json::Value &baseline)
+{
+    begin("team and driver display names follow the effective database without changing the race ids");
+    ss::init(g_state, baseline, "f1_career_2026", 7, nullptr);
+    ss::GameDriver custom;
+    custom.id = "dm_212";
+    custom.name = "DM212";
+    custom.stat = 212;
+    ss::adopt_game_drivers(g_state, {custom});
+    SwoftyDb db{};
+    db.available = [] { return 1; };
+    db.open = [](const char *table, SwoftyDbCursor *row) {
+        *row = {};
+        row->table = std::strcmp(table, "entrants.drivers") == 0 ? 1 : 2;
+        return int(SWOFTY_ASSET_OK);
+    };
+    db.step = [](SwoftyDbCursor *row) {
+        return ++row->index < (row->table == 1 ? 2u : 1u) ? int(SWOFTY_ASSET_OK) : int(SWOFTY_ASSET_LATE);
+    };
+    db.row_name = [](const SwoftyDbCursor *row) -> const char * {
+        return row->table == 2 ? "haas_26" : row->index == 0 ? "dm_212" : "lando_norris";
+    };
+    db.cell = [](const SwoftyDbCursor *row, const char *field, SwoftyDbValue *out) {
+        std::string_view key(field);
+        if (row->table == 2)
+            out->s = key == "display_name" ? "lng_edited_haas" : key == "display_name_code" ? "CSE" :
+                     key == "timing_tower_texture_path" ? "editor_haas_26" : nullptr;
+        else if (row->index == 0)
+            out->s = key == "first_name" ? "Dino" : key == "last_name" ? "Beganović" : nullptr;
+        else
+            out->s = key == "first_name" ? "lng_edited_lando" : key == "last_name" ? "de la Rosa" : nullptr;
+        return out->s ? int(SWOFTY_ASSET_OK) : int(SWOFTY_ASSET_INVALID);
+    };
+    g.lang_t.text = [](const char *key, char *out, size_t cap, size_t *len) {
+        std::string_view value = std::string_view(key) == "lng_edited_haas" ? "Campos Racing" :
+                                 std::string_view(key) == "lng_edited_lando" ? "Álex" : "";
+        if (value.empty() || cap < value.size())
+            return int(SWOFTY_ASSET_INVALID);
+        std::memcpy(out, value.data(), value.size());
+        *len = value.size();
+        return int(SWOFTY_ASSET_OK);
+    };
+    g.api.db = &db;
+    lang::detail::set_version(2);
+    g_identity_language.reset();
+    refresh_game_identities();
+    check(g_state.driver("dm_212")->name == "Dino Beganović" && g_state.driver("dm_212")->stat == 212,
+          "Driver Manager uses the literal name and keeps the dm_212 id");
+    check(g_state.driver("lando_norris")->name == "Álex de la Rosa", "an existing driver can mix a text key and a literal name");
+    check(g_state.team("haas_26")->name == "Campos Racing" && g_state.team("haas_26")->code == "CSE",
+          "the grid uses the edited name and code for the same team row");
+    check(g_badge_refs["haas_26"] == "#overrides.osd.timing_tower.team_badges_hud.editor_haas_26",
+          "the grid requests the badge from the effective team row");
+    check(game_pool::driver_display_name("lng_missing", "Norris").empty(), "an unresolved key never becomes a display name");
+    g.api.db = nullptr;
+    g.lang_t.text = nullptr;
+    lang::detail::set_version(0);
+    end();
 }
 
 void continue_keeps_slot(::fake::Game &g, const json::Value &baseline)
@@ -2386,6 +2517,45 @@ void press_key(::fake::Game &g, const json::Value &baseline)
     end();
 }
 
+void hq_tab_rows(::fake::Game &g, const json::Value &baseline)
+{
+    begin("1.2.0: the Team HQ tab shows the market and opens the panel");
+    Career c(g, baseline, "f1_career_2026", "f1_career_2026.driver_career:{hqtab}", "oscar_piastri");
+    c.load();
+    c.enter_hub();
+    g.frames(2.5);
+    {
+        std::lock_guard lock(g_lock);
+        auto rows = hq_tab::build(g_state, settings());
+        bool filled = true;
+        for (const auto &r : rows)
+            filled = filled && !r.description.empty();
+        check(filled, "every row has a description");
+        check(!rows[hq_tab::R_VALUE].value.empty() && rows[hq_tab::R_VALUE].value != "-", "the value row shows the player's value: " +
+                                                                                             rows[hq_tab::R_VALUE].value);
+        check(rows[hq_tab::R_OPEN].value == "F7", "the open row names the panel key: " + rows[hq_tab::R_OPEN].value);
+        ss::State::Press q;
+        q.id = 77;
+        q.question = "Will you stay?";
+        q.answers = {"Yes", "Maybe", "No"};
+        g_state.press = q;
+        rows = hq_tab::build(g_state, settings());
+        check(rows[hq_tab::R_PRESS].description.find("Will you stay? 1) Yes 2) Maybe 3) No") == 0,
+              "the press row shows the question and its answers: " + rows[hq_tab::R_PRESS].description);
+        g_state.press.reset();
+        check(hq_tab::cut(std::string(300, 'a'), 196).size() <= 199, "a long text is cut for the core's 200 characters");
+        check(hq_tab::cut("aaa\xc3\xa9" "bbb", 4) == "aaa...", "a cut never splits a UTF-8 character");
+    }
+    g_open_request = false;
+    g.pick("open_market", "open");
+    check(g_open_request.load() && g_reset_open_row.load(), "Open the market asks for the panel and resets the row");
+    g.frames(0.1);
+    check(!g_reset_open_row.load(), "the row went back to rest");
+    g_open_request = false;
+    c.unload();
+    end();
+}
+
 } // namespace
 
 int main(int argc, char **argv)
@@ -2457,6 +2627,8 @@ int main(int argc, char **argv)
     shorter_standings(g, baseline);
     first_race_replaces_the_table(g, baseline);
     progressive_switch(g, baseline);
+    restores_winter_grid(g, baseline);
+    standin_stays_out_when_rows_disagree(g, baseline);
     seats_confirmed(g, baseline);
     flashback_without_events(g, baseline);
     breakdown_keeps_form(g, baseline);
@@ -2478,10 +2650,12 @@ int main(int argc, char **argv)
     track_attempts(g, baseline);
     banner_cursor();
     press_key(g, baseline);
+    hq_tab_rows(g, baseline);
     // 1.1.4: the F7 panel and the overlays
     overlay_hand_over();
     panel_sections();
     grid_seat_states(g, baseline);
+    edited_identities(g, baseline);
 
     std::printf("\n%s\n", failures ? "plugin_test: FAILURES" : "all plugin checks passed");
     return failures ? 1 : 0;

@@ -2769,6 +2769,8 @@ void real_season(State &st, const RealSeason &now, const RealSeason *next, const
     for (Team &t : st.teams) {
         t.seats = {"", ""};
         auto it = now.grid.find(t.id);
+        if (t.optional)
+            t.active = it != now.grid.end() && (!it->second[0].empty() || !it->second[1].empty());
         if (it == now.grid.end())
             continue;
         for (int k = 0; k < 2; ++k)
@@ -3770,6 +3772,14 @@ Value to_json(const State &st)
         }
         if (!st.seat_checks.empty())
             v["seat_checks"] = std::move(sc);
+        if (!st.winter_grid_before.empty())
+            v["winter_grid_before"] = st.winter_grid_before;
+        if (!st.winter_moves.empty()) {
+            Value moves = Value::array();
+            for (const SeatChange &c : st.winter_moves)
+                moves.push_back(json::Object{{"team", c.team}, {"seat", c.seat}, {"driver", c.driver}});
+            v["winter_moves"] = std::move(moves);
+        }
         if (st.track_rounds)
             v["track_rounds"] = st.track_rounds;
     }
@@ -3886,7 +3896,7 @@ Value to_json(const State &st)
                                        {"budget", t.budget}, {"td_name", t.td_name}, {"td_rating", t.td_rating},
                                        {"strategy", t.strategy}, {"optional", t.optional}, {"active", t.active},
                                        {"tp_name", t.tp_name}, {"tp_since", t.tp_since}, {"budget_start", t.budget_start},
-                                       {"reserve", t.reserve}, {"reserve_until", t.reserve_until}}));
+                                       {"reserve", t.reserve}, {"reserve_until", t.reserve_until}, {"tp_new", t.tp_new}}));
     Value &deals = v["deals"];
     deals = Value::array();
     for (const Deal &d : st.deals)
@@ -3943,6 +3953,12 @@ Value to_json(const State &st)
     v["mail_preview"] = mail(st.mail_preview);
     v["mail_radar"] = mail(st.mail_radar);
     v["mail_grid"] = mail(st.mail_grid);
+    if (!st.letters.empty()) {
+        Value letters = Value::object();
+        for (const auto &[team, at] : st.letters)
+            letters[team] = at;
+        v["letters"] = std::move(letters);
+    }
     if (st.press) {
         Value p = Value::object({{"id", st.press->id}, {"topic", st.press->topic}, {"subject", st.press->subject},
                                  {"question", st.press->question_en}, {"question_es", st.press->question_es},
@@ -4196,10 +4212,19 @@ bool from_json(State &st, const Value &v)
             t.active = o["active"].is_bool() ? o["active"].as_bool() : true;
             t.tp_name = std::string(o["tp_name"].as_string());
             t.tp_since = static_cast<int>(o["tp_since"].as_int());
+            t.tp_new = o["tp_new"].is_bool() && o["tp_new"].as_bool();
             t.budget_start = static_cast<float>(o["budget_start"].as_double(0));
             t.reserve = std::string(o["reserve"].as_string());
             t.reserve_until = static_cast<int>(o["reserve_until"].as_int());
             out.teams.push_back(t);
+        }
+    out.winter_grid_before = std::string(v["winter_grid_before"].as_string());
+    if (const json::Array *a = v["winter_moves"].if_array())
+        for (const Value &x : *a) {
+            SeatChange c{std::string(x["team"].as_string()), static_cast<int>(x["seat"].as_int(-1)),
+                         std::string(x["driver"].as_string()), "season"};
+            if ((c.seat == 0 || c.seat == 1) && out.team(c.team) && out.driver(c.driver))
+                out.winter_moves.push_back(std::move(c));
         }
     if (const json::Array *deals = v["deals"].if_array())
         for (const Value &o : *deals) {
@@ -4293,6 +4318,9 @@ bool from_json(State &st, const Value &v)
     out.mail_preview = mail(v["mail_preview"]);
     out.mail_radar = mail(v["mail_radar"]);
     out.mail_grid = mail(v["mail_grid"]);
+    if (const json::Object *o = v["letters"].if_object())
+        for (const auto &[team, at] : *o)
+            out.letters[std::string(team)] = static_cast<int>(at.as_int());
     // a question from before the English texts were stored is dropped too: the press asks again later
     if (const Value &p = v["press"]; p.is_object() && p["question_es"].is_string()) {
         State::Press press;
@@ -4605,19 +4633,47 @@ void season_preview(State &st, const Settings &s)
 void refresh_mails(State &st, const Settings &s)
 {
     text::Lang l = L(s);
-    // the preview: what happened since the last race weekend
+    const Driver *me = st.observer || st.real ? nullptr : st.driver(st.player);
+    std::string me_name = "[PLAYER_NAME_FIR]";
     {
-        std::string body = text::mail_intro(l) + "\n\n";
+        std::string subject = text::mail_preview_subject(l, st.round + 1), lead;
+        int lead_news = 0;
+        if (me && !st.finalised)
+            for (const Suitor &x : player_suitors(st, s)) {
+                const Team *t = st.team(x.team);
+                if (x.status != "keen" || x.interest < 60 || !t || t->tp_name.empty() || x.team == st.player_team)
+                    continue;
+                int at = st.year * 100 + st.round;
+                auto it = st.letters.find(x.team);
+                if (it != st.letters.end() && it->second / 100 == st.year && it->second != at)
+                    continue;
+                st.letters[x.team] = at;
+                subject = text::mail_letter_subject(l, t->name);
+                lead = text::mail_letter(l, static_cast<int>(hash_str(x.team) % 97) + st.year, me_name, t->name, t->tp_name,
+                                         x.seat_open, st.year + 1);
+                break;
+            }
+        if (me && lead.empty())
+            for (const NewsItem &item : st.news)
+                if (item.year == st.year && item.round == st.round && item.driver == st.player &&
+                    (item.kind == "rumour" || item.kind == "talks" || item.kind == "player")) {
+                    subject = text::mail_rumour_subject(l);
+                    lead = text::h_mail_about_you(l) + "\n" + item.title + "\n" + item.body;
+                    lead_news = item.id;
+                    break;
+                }
+        std::string body = lead.empty() ? text::mail_intro(l) + "\n\n" : lead + "\n\n" + text::h_mail_more(l) + "\n\n";
         int n = 0;
         for (const NewsItem &item : st.news)
-            if (item.year == st.year && item.round == st.round && item.kind != "grid" && n < 6) {
+            if (item.year == st.year && item.round == st.round && item.kind != "grid" && item.id != lead_news &&
+                n < (lead.empty() ? 6 : 3)) {
                 body += "• " + item.title + "\n" + item.body + "\n\n";
                 ++n;
             }
         if (!n)
             body += text::mail_quiet(l) + "\n\n";
         body += text::mail_sign(l);
-        st.mail_preview = {text::mail_preview_subject(l, st.round + 1), body};
+        st.mail_preview = {subject, body};
     }
     // the radar: talks, the driver stock, pressure, contracts running out
     {
@@ -4713,7 +4769,17 @@ void refresh_mails(State &st, const Settings &s)
         }
         if (body.empty())
             body = text::mail_quiet(l) + "\n";
-        st.mail_radar = {text::mail_radar_subject(l), text::mail_intro(l) + "\n\n" + body + "\n" + text::mail_sign(l)};
+        std::string own;
+        if (me && !st.player_team.empty())
+            for (const NewsItem &item : st.news)
+                if (item.year == st.year && item.round == st.round && item.kind == "official" && item.driver != st.player &&
+                    (item.to == st.player_team || item.from == st.player_team))
+                    own += "• " + item.title + "\n" + item.body + "\n";
+        if (own.empty())
+            st.mail_radar = {text::mail_radar_subject(l), text::mail_intro(l) + "\n\n" + body + "\n" + text::mail_sign(l)};
+        else
+            st.mail_radar = {text::mail_team_subject(l), text::h_mail_your_team(l) + "\n" + own + "\n" + text::mail_intro(l) +
+                                                             "\n\n" + body + "\n" + text::mail_sign(l)};
     }
     // the grid: final once the season is settled, else the projection
     {
@@ -4744,7 +4810,24 @@ void refresh_mails(State &st, const Settings &s)
             if (!bye.empty())
                 body += "\n" + text::h_mail_farewells(l) + "\n" + bye + "\n";
         }
-        st.mail_grid = {text::mail_grid_subject(l, st.year + 1), body + "\n" + text::mail_sign(l)};
+        if (me && me->starts > 0) {
+            int place = 1;
+            for (const auto &[id, d] : st.drivers)
+                if (id != me->id && d.starts > 0 &&
+                    (d.points > me->points || (d.points == me->points && d.wins > me->wins)))
+                    ++place;
+            float from = 0;
+            for (float v : me->values)
+                if (v > 0) {
+                    from = v;
+                    break;
+                }
+            body = text::mail_season(l, place, me->points, me->wins, me->podiums, from, driver_value(*me), me->contract, st.year) +
+                   "\n" + body;
+            st.mail_grid = {text::mail_season_subject(l, st.year + 1), body + "\n" + text::mail_sign(l)};
+        } else {
+            st.mail_grid = {text::mail_grid_subject(l, st.year + 1), body + "\n" + text::mail_sign(l)};
+        }
     }
 }
 

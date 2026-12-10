@@ -2,7 +2,7 @@
   "schema_version": 1,
   "id": "alexs.silly-season",
   "name": "Silly Season",
-  "version": "1.1.52",
+  "version": "1.2.0",
   "author": "Alex Sánchez",
   "description": "A living driver market for Career mode: rumours, talks, signings, retirements, sackings, press conferences, F2 and new talents, with inbox mails, breaking news and a market panel (F7).",
   "license": "MIT",
@@ -16,7 +16,7 @@
   "category": "career",
   "compat": {
     "game": "f1_25",
-    "launcher": ">=1.8.36",
+    "launcher": ">=1.10.86",
     "platforms": [
       "steam"
     ]
@@ -106,6 +106,85 @@
         {
           "value": "3",
           "label": "Answer 3"
+        }
+      ],
+      "default": "-",
+      "binds": "native",
+      "hidden": true
+    },
+    {
+      "id": "open_market",
+      "type": "choice",
+      "label": "Open the market",
+      "description": "Opens the market panel: news, deals, next season's grid, contracts and your future.",
+      "values": [
+        {
+          "value": "-",
+          "label": "F7"
+        },
+        {
+          "value": "open",
+          "label": "Opening"
+        }
+      ],
+      "default": "-",
+      "binds": "native",
+      "hidden": true
+    },
+    {
+      "id": "hq_market",
+      "type": "choice",
+      "label": "The market",
+      "description": "Where the market stands: open, deadline day or next season's grid settled, and this season's rumours, talks and done deals.",
+      "values": [
+        {
+          "value": "-",
+          "label": "-"
+        }
+      ],
+      "default": "-",
+      "binds": "native",
+      "hidden": true
+    },
+    {
+      "id": "hq_news",
+      "type": "choice",
+      "label": "Latest news",
+      "description": "Unread market news and the last three headlines. The full stories are in the market panel.",
+      "values": [
+        {
+          "value": "-",
+          "label": "-"
+        }
+      ],
+      "default": "-",
+      "binds": "native",
+      "hidden": true
+    },
+    {
+      "id": "hq_suitors",
+      "type": "choice",
+      "label": "Who wants you",
+      "description": "The teams following you, keenest first, with how keen each one is and whether a seat there is opening up.",
+      "values": [
+        {
+          "value": "-",
+          "label": "-"
+        }
+      ],
+      "default": "-",
+      "binds": "native",
+      "hidden": true
+    },
+    {
+      "id": "hq_value",
+      "type": "choice",
+      "label": "Your value",
+      "description": "Your market value and where it is heading, your form and your contract. Updated live by Silly Season.",
+      "values": [
+        {
+          "value": "-",
+          "label": "-"
         }
       ],
       "default": "-",
@@ -345,6 +424,14 @@
       "binds": "native"
     },
     {
+      "id": "in_game_texts",
+      "type": "toggle",
+      "label": "New team principals in the game",
+      "description": "When a team sacks its principal, the game's own principal of that team shows the new one's name in mails and menus, only while this career is loaded. The face stays the game's.",
+      "default": true,
+      "binds": "native"
+    },
+    {
       "id": "press_popup",
       "type": "toggle",
       "label": "Press questions on screen",
@@ -453,12 +540,12 @@
     "name": "silly_season",
     "title": "Silly Season",
     "options": [
-      "menu",
+      "hq_value",
+      "hq_suitors",
+      "hq_news",
+      "hq_market",
       "press_answer",
-      "intensity",
-      "rumours",
-      "midseason",
-      "protect_teammate"
+      "open_market"
     ],
     "data_group": "f1_career_2026"
   },

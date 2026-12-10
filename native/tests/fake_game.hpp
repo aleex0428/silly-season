@@ -272,6 +272,7 @@ struct Game {
             game->numbers[stat] = number;
             return int(SWOFTY_ASSET_OK);
         };
+        ops_t.standings = ::fake::standings_call;
         swofty::career::detail::set_ops_table(&ops_t);
 
         saves_t.version = SWOFTY_CAREER_SAVES_VERSION;

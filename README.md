@@ -4,11 +4,20 @@ A living driver market for F1 25's **Career mode**. Through the season rumours a
 signings, others are denied. Veterans announce their retirement, impatient teams sack underperforming drivers and the
 academies promote their F2 youngsters. When a new season starts, the game's grid really changes.
 
-- **Addon:** `alexs.silly-season` 1.1.52
-- **Requires:** Swofty Launcher 1.8.36 or later and F1 25 on Steam (tested on the Steam copy)
+- **Addon:** `alexs.silly-season` 1.2.0
+- **Requires:** Swofty Launcher 1.10.86 or later and F1 25 on Steam
 - **Careers:** Driver Career and My Team (where the game makes the moves: see Known limits) for 2026 (`f1_career_2026`) and 2025 (`f1_career_2025`), and Progressive
   Career on the Swofty Seasons (`swofty.swofty-seasons-progressive`) in history mode. Careers from other addons keep
   their own market.
+
+## New in 1.2.0
+
+- Team HQ now has a Silly Season tab with market news, press answers and a shortcut to F7.
+- Confirmed transfers can recover if the first weekend of a new season reloads with the pre-transfer grid.
+- Edited driver and team names and available team badges appear in the market.
+- History mode supports Progressive Career 0.12.1 in Driver Career, starting in 2008.
+
+See [CHANGELOG.md](CHANGELOG.md) for all changes and verification details.
 
 ## New in 1.1.0
 
@@ -119,7 +128,7 @@ The news comes to you without opening any menu:
 
 ### History mode: Progressive Career on the Swofty Seasons
 
-Progressive Career moves through the real seasons from 2010 to 2026 and puts each year's real line-up on the grid.
+Progressive Career 0.12.1 moves through the real seasons from 2008 to 2026 and puts each year's real line-up on the grid.
 In its careers Silly Season tells that story instead of writing its own:
 
 - Next year's real moves come out through the season: rumours from the outlets, talks, then the official signing,
@@ -273,8 +282,7 @@ python -I ../_swofty-ref/tools/pack_addon.py . dist
   career you load, Silly Season starts a fresh market for it rather than mixing them.
 - **Reading the grid** uses the game's entrant rows as Swofty's experimental game headers lay them out. If a game update
   moves them, Silly Season notices, keeps its own grid and says so in the log (`real grid: not read`).
-- **My Team:** Swofty can't change race seats in My Team, so there the game's own market makes the moves. Silly Season
-  tells the rumours, talks and odds, never signs, sacks or retires anyone itself, and reports each move as official once
+- **My Team:** Silly Season follows the game's own market. It tells the rumours, talks and odds, and reports each move as official once
   the driver turns up in his new car. Your own team is never touched. With **Who runs the market = Silly Season** the
   game's retirement and sacking lists are emptied in every mode (the `career.market` record can't tell My Team apart), so
   in My Team nobody retires or is sacked; choose **The game** if you want the game to do both there.

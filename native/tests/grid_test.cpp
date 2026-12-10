@@ -203,6 +203,11 @@ int main(int argc, char **argv)
         std::vector<uint32_t> reversed(order.rbegin(), order.rend());
         fake::add_round(reversed);
         fake::publish_standings();
+        static SwoftyCareerOps standings_ops{};
+        standings_ops.version = SWOFTY_CAREER_OPS_VERSION;
+        standings_ops.available = [] { return 1; };
+        standings_ops.standings = fake::standings_call;
+        swofty::career::detail::set_ops_table(&standings_ops);
         g_state.results_read = 0;
         g_state.round = 2; // 15 Nov: a round of the table counts once it is over (here: the market is past both)
         int v_before = g_state.driver("max_verstappen")->points, h_before = g_state.driver("isack_hadjar")->points;
@@ -310,6 +315,7 @@ int main(int argc, char **argv)
             o->released = true;
         }
         g_state.pending.push_back({"williams", 0, spare, "midseason"});
+        swofty::career::detail::set_ops_table(nullptr);
         apply_changes(ss::take_pending(g_state), "mid-season"); // no career ops on the host: the write fails
         check(t && t->seats[0] == out && g_state.driver(out)->team == "williams" && !g_state.driver(out)->released,
               "a refused sacking is undone: the driver keeps his seat");

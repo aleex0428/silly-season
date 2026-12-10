@@ -12,11 +12,11 @@
 
 namespace game_ratings {
 
-using probe::count;
-using probe::ptr;
-using probe::u16;
-using probe::u32;
-using probe::u8;
+using rd::count;
+using rd::ptr;
+using rd::u16;
+using rd::u32;
+using rd::u8;
 
 // statistic ids of the game's driver statistics (the info stat ids)
 constexpr uint16_t kExperience = 0, kRacecraft = 1, kFocus = 2, kAwareness = 3, kPace = 4;

@@ -4,6 +4,7 @@
 #include <windows.h>
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <cctype>
 #include <charconv>
@@ -40,6 +41,9 @@
 #include <swofty/systems/content.hpp>
 #include <swofty/telemetry.hpp>
 #include <swofty/view.hpp>
+#include <swofty/standings.hpp>
+#include <swofty/characters.hpp>
+#include <swofty/systems/ui.hpp>
 #include <swofty/systems/sessions.hpp>
 
 #include <swofty/services.hpp>
@@ -73,6 +77,11 @@ SWOFTY_SETTING(bool, standins, true);
 SWOFTY_SETTING(bool, talents, true);
 SWOFTY_SETTING(bool, press, true);
 SWOFTY_SETTING(std::string_view, press_answer, "-"); // the Team HQ row that answers the press
+SWOFTY_SETTING(std::string_view, hq_value, "-");
+SWOFTY_SETTING(std::string_view, hq_suitors, "-");
+SWOFTY_SETTING(std::string_view, hq_news, "-");
+SWOFTY_SETTING(std::string_view, hq_market, "-");
+SWOFTY_SETTING(std::string_view, open_market, "-");
 SWOFTY_SETTING(std::string_view, game_market, "silly_season");
 // 1.1.0: each block can be turned off
 SWOFTY_SETTING(bool, personality, true);   // drivers' characters shape their choices
@@ -87,6 +96,7 @@ SWOFTY_SETTING(bool, living_market, true); // 1.1.0 phase 5: sister-team swaps, 
 // (flashbacks with the game's own clock and a feed that appears late are still to be seen in the game); the
 // manifest's default is the same
 SWOFTY_SETTING(bool, on_track, false);
+SWOFTY_SETTING(bool, in_game_texts, true);
 SWOFTY_SETTING(bool, academies, true);     // 1.1.0 phase 6: reserve drivers, academies, partner teams
 SWOFTY_SETTING(std::string_view, panel_size, "normal"); // the F7 panel's size: small, normal, large
 SWOFTY_SETTING(std::string_view, panel_key, "f7");       // 1.1.3: the key that opens the panel (another addon may use F7)
@@ -219,6 +229,8 @@ int g_report_seq = 0;          // rounds completed in this session (each a repor
 std::set<std::string> g_keen_prev; // the teams keen on the player at the last overlay update
 bool g_keen_known = false;     // g_keen_prev was read for this career
 bool g_pool_read = false;      // the game's driver lists were read for this career (game_pool.inl)
+std::optional<std::string> g_identity_language;
+std::unordered_map<std::string, std::string> g_badge_refs;
 ss::State g_state;
 
 // what the game told us between Team HQ visits
@@ -240,6 +252,7 @@ bool g_moves_finalised = false;
 std::vector<std::pair<std::string, int>> g_results;  // driver, position
 std::vector<ss::GridCar> g_grid;                     // last grid seen at a session start
 bool g_grid_dirty = false;
+bool g_winter_recheck = false;
 
 // popups wait for a calm moment at Team HQ
 double g_popup_wait = -1;
@@ -944,6 +957,8 @@ void begin_market(const std::string &group, const std::string &id, bool fresh)
         return; // created, then loaded: same career
     g_state = ss::State{};
     g_pool_read = false;
+    g_identity_language.reset();
+    g_badge_refs.clear();
     g_adopted_from.clear();
     bool have = !fresh && !id.empty() &&
                 (load_saved(id) || adopt_tracker_key(id) || (!provisional_id(id) && adopt_provisional(id, group)));
@@ -962,6 +977,7 @@ void begin_market(const std::string &group, const std::string &id, bool fresh)
     }
     g_state.career = id;
     g_state.group = group;
+    g_winter_recheck = have && !g_state.winter_moves.empty();
     if (g_real_career)
         real_people_in(g_state);
     g_real_now = g_state.real;
@@ -1049,11 +1065,104 @@ std::vector<ss::SeatChange> apply_changes(const std::vector<ss::SeatChange> &cha
 // the new talents (fictional reserves renamed through their own name keys)
 
 std::vector<std::string> g_name_keys; // talent name keys this addon overrides, cleared at unload
+std::atomic<bool> g_survey_on{false};
 int g_talent_ratings_year = 0;
 // the text each key holds in the game now: only changed keys are set again, and the game's language
 // listeners (a ~25-45 ms refresh) are only told when something changed
 std::unordered_map<std::string, std::string> g_lang_now;
 bool g_lang_refresh_due = false;
+
+struct GameBoss {
+    const char *team, *full, *full_alt, *first, *last;
+};
+constexpr GameBoss kBosses[] = {
+    {"mercedes", "lng_mercedes_boss", nullptr, "lng_toto", "lng_wolff"},
+    {"ferrari", "lng_ferrari_boss", nullptr, "lng_frederic", "lng_vasseur"},
+    {"redbull", "lng_red_bull_boss", nullptr, nullptr, nullptr},
+    {"williams", "lng_williams_boss", nullptr, nullptr, nullptr},
+    {"forceindia", "lng_racing_point_boss", "lng_aston_martin_boss", "lng_andy", "lng_cowell"},
+    {"tororosso", "lng_toro_rosso_boss", "lng_racing_bulls_boss", "lng_laurent", "lng_mekies"},
+    {"haas", "lng_haas_boss", nullptr, "lng_ayao", "lng_komatsu"},
+    {"mclaren", "lng_mclaren_boss", nullptr, "lng_andrea", "lng_stella"},
+    {"sauber", "lng_sauber_boss", "lng_kick_sauber_boss", "lng_jonathan", "lng_wheatley"},
+    {"renault", "lng_renault_boss", "lng_alpine_boss", nullptr, nullptr},
+    {"gm_cadillac", "lng_gm_cadillac_boss", "lng_cadillac_boss", "lng_mario", "lng_andretti"},
+};
+std::map<std::string, std::string> g_boss_now;
+std::string g_boss_group;
+
+std::string team_base(const std::string &id)
+{
+    size_t u = id.rfind('_');
+    if (u != std::string::npos && u + 1 < id.size() &&
+        std::all_of(id.begin() + static_cast<std::ptrdiff_t>(u) + 1, id.end(), [](char c) { return c >= '0' && c <= '9'; }))
+        return id.substr(0, u);
+    return id;
+}
+
+bool apply_bosses(bool on)
+{
+#ifdef SWOFTY_API_CHARACTERS
+    namespace ch = swofty::characters;
+    if (!ch::available())
+        return false;
+    std::string group = ch::career_group();
+    if (group.empty())
+        return false;
+    if (group != g_boss_group) {
+        if (!g_boss_group.empty())
+            ch::clear(g_boss_group);
+        g_boss_now.clear();
+        g_boss_group = group;
+    }
+    std::map<std::string, std::string> want;
+    if (on && g_loaded && !g_state.real)
+        for (const ss::Team &t : g_state.teams) {
+            if (!t.tp_new || !t.active || t.tp_name.empty())
+                continue;
+            std::string base = team_base(t.id);
+            for (const GameBoss &b : kBosses)
+                if (base == b.team) {
+                    want[b.full] = t.tp_name;
+                    if (b.full_alt)
+                        want[b.full_alt] = t.tp_name;
+                    if (b.first && b.last) {
+                        size_t sp = t.tp_name.find(' ');
+                        want[b.first] = sp == std::string::npos ? t.tp_name : t.tp_name.substr(0, sp);
+                        want[b.last] = sp == std::string::npos ? std::string() : t.tp_name.substr(sp + 1);
+                    }
+                }
+        }
+    bool changed = false;
+    for (const auto &[key, text] : g_boss_now)
+        if (!want.count(key)) {
+            ch::clear_string(group, key);
+            changed = true;
+        }
+    for (const auto &[key, text] : want)
+        if (auto it = g_boss_now.find(key); it == g_boss_now.end() || it->second != text) {
+            ch::Result r = ch::string(group, key, text.empty() ? " " : text);
+            log("[silly-season] team principals: %s shows \"%s\" in %s careers (%s)", key.c_str(), text.c_str(), group.c_str(),
+                ch::name(r));
+            changed = true;
+        }
+    g_boss_now = std::move(want);
+    return changed;
+#else
+    (void)on;
+    return false;
+#endif
+}
+
+void clear_bosses()
+{
+#ifdef SWOFTY_API_CHARACTERS
+    if (!g_boss_group.empty() && swofty::characters::available())
+        swofty::characters::clear(g_boss_group);
+#endif
+    g_boss_now.clear();
+    g_boss_group.clear();
+}
 
 // refresh: false while a menu of ours is open (the refresh is a visible hitch); it then waits for the
 // next call that may refresh (Team HQ)
@@ -1087,6 +1196,8 @@ void apply_texts(const ss::Settings &s, bool refresh = true)
     }
     int n = ss::unread(g_state);
     set("lng_swofty_hub_silly_season", n > 0 ? "SILLY SEASON (" + std::to_string(n) + ")" : std::string("SILLY SEASON"));
+    if (apply_bosses(in_game_texts))
+        g_lang_refresh_due = true;
     if (refresh && g_lang_refresh_due) {
         g_lang_refresh_due = false;
         lang::refresh();
@@ -1100,6 +1211,8 @@ void clear_texts()
     if (!lang::available())
         return;
     lang::clear("lng_swofty_hub_silly_season");
+    clear_bosses();
+    g_survey_on = false;
     for (const std::string &k : g_name_keys)
         lang::clear(k);
     g_name_keys.clear();
@@ -1575,6 +1688,7 @@ std::string driver_for_stat(uint32_t stat)
     std::string label = db_label(stat);
     std::string id = label.empty() ? "stat_" + std::to_string(stat) : label;
     if (!g_state.driver(id)) {
+        g_identity_language.reset();
         // the game's own row: his name and his career statistics
         ss::GameDriver g;
         if (!label.empty() && game_pool::driver(label, "f1", g)) {
@@ -1840,8 +1954,7 @@ bool sync_real_grid()
     return true;
 }
 
-// 1.1.0 phase 0: the probe of the career data to read next (logs only)
-#include "probe.inl"
+#include "mem_read.inl"
 // 1.1.0 phase 1: the season the game really ran (race results, secret meetings)
 #include "game_data.inl"
 // 1.1.0 phase 2: history mode for Progressive Career on the Swofty Seasons
@@ -2636,7 +2749,36 @@ struct UiTeam {
     float td_rating = 0;
     UiSeat seat[2];
     std::string strategy; // the team's plan ("title", "rebuild"...)
+    std::string badge;
 };
+
+struct BadgeRequest {
+    std::string ref;
+    int attempts = 0;
+};
+std::deque<BadgeRequest> g_badge_requests;
+std::set<std::pair<int, std::string>> g_badge_requested;
+double g_badge_wait = 0;
+
+void advance_badges(double dt)
+{
+    if (g_badge_requests.empty() || (g_badge_wait -= dt) > 0)
+        return;
+    g_badge_wait = 0.06;
+    BadgeRequest request = std::move(g_badge_requests.front());
+    g_badge_requests.pop_front();
+    const SwoftyLiveImages *images = swofty::live::images();
+    if (!images || !images->image)
+        return;
+    std::array<uint8_t, 64 * 64 * 4> pixels{};
+    uint32_t width = 0, height = 0;
+    uint64_t revision = 0;
+    int result = images->image(request.ref.c_str(), pixels.data(), static_cast<uint32_t>(pixels.size()), &width, &height, &revision);
+    if (result == SWOFTY_ASSET_OK && width && height && width <= 64 && height <= 64)
+        swofty::overlay::load_image_rgba(request.ref, width, height, pixels.data());
+    else if (result == SWOFTY_ASSET_LATE && ++request.attempts < 16)
+        g_badge_requests.push_back(std::move(request));
+}
 
 // 1.1.5: the short name of the series a driver left F1 for (Driver::away), for the panel's chips
 inline std::string away_code(const std::string &series)
@@ -2948,6 +3090,7 @@ void publish_overlay(OverlayData &&o)
 std::atomic<bool> g_in_session{false};
 std::atomic<bool> g_board_open{false};
 std::atomic<bool> g_seen_request{false};
+std::atomic<bool> g_open_request{false};
 std::atomic<bool> g_at_hq{false};       // an idle Team HQ (the widget, the grid reveal)
 std::atomic<int> g_reveal_done{0};      // the season whose grid reveal the player just watched
 std::atomic<int> g_awards_done{0};      // the season whose awards ceremony he just watched
@@ -2961,6 +3104,49 @@ std::string team_name_of(const ss::State &st, const std::string &id)
 {
     const ss::Team *t = st.team(id);
     return t ? t->name : id;
+}
+
+struct GameTables {
+    struct D {
+        std::string id;
+        int position = 0, points = 0, wins = 0, podiums = 0;
+    };
+    struct C {
+        std::string id;
+        int position = 0, points = 0;
+    };
+    std::vector<D> drivers;
+    std::vector<C> teams;
+};
+
+GameTables game_tables(const ss::State &st, bool own_team)
+{
+    namespace sd = swofty::standings;
+    GameTables out;
+    if (st.real || !sd::available())
+        return out;
+    std::optional<sd::Season> season = sd::season();
+    if (!season || season->season_index != st.season_index)
+        return out;
+    for (const sd::Row &r : sd::drivers()) {
+        std::string id = sd::is_player(r) ? st.player : known_driver(r.driver);
+        if (id.empty() || !st.driver(id))
+            continue;
+        out.drivers.push_back({id, r.position, r.points, r.wins, r.podiums});
+    }
+    std::unordered_map<uint32_t, std::string> team_ids;
+    for (const sd::Row &r : sd::constructors()) {
+        std::string id;
+        if (auto it = team_ids.find(r.team); it != team_ids.end())
+            id = it->second;
+        else
+            id = team_ids[r.team] = team_by_stat(r.team);
+        if (id.empty() && own_team && sd::is_player(r))
+            id = "#own";
+        if (!id.empty())
+            out.teams.push_back({id, r.position, r.points});
+    }
+    return out;
 }
 
 void update_overlay(const ss::Settings &s) // flow thread, g_lock held
@@ -3077,6 +3263,11 @@ void update_overlay(const ss::Settings &s) // flow thread, g_lock held
             continue; // a team this career doesn't have (Konnersport, when the game doesn't show it)
         UiTeam now{t.id, t.name, t.code, t.td_name, t.colour, ss::team_rank(st, t.id), t.points, t.td_rating, {},
                    st.real || !s.strategies ? "" : t.strategy};
+        if (auto badge = g_badge_refs.find(t.id); badge != g_badge_refs.end()) {
+            now.badge = badge->second;
+            if (g_badge_requested.emplace(g_real_career ? st.year : 0, now.badge).second)
+                g_badge_requests.push_back({now.badge});
+        }
         UiTeam next = now;
         for (int k = 0; k < 2; ++k) {
             const std::string &cur = t.seats[static_cast<size_t>(k)];
@@ -3117,6 +3308,22 @@ void update_overlay(const ss::Settings &s) // flow thread, g_lock held
             for (UiTeam &g : o.grid)
                 if (g.id == o.teams[order[r].second].id)
                     g.rank = static_cast<int>(r + 1);
+        }
+    }
+    GameTables tables = game_tables(st, own_team);
+    if (!tables.teams.empty()) {
+        int next = static_cast<int>(tables.teams.size());
+        for (UiTeam &t : o.teams) {
+            auto it = std::find_if(tables.teams.begin(), tables.teams.end(), [&](const GameTables::C &c) { return c.id == t.id; });
+            if (it != tables.teams.end()) {
+                t.points = it->points;
+                t.rank = it->position;
+            } else {
+                t.rank = ++next;
+            }
+            for (UiTeam &g : o.grid)
+                if (g.id == t.id)
+                    g.rank = t.rank;
         }
     }
 
@@ -3592,7 +3799,21 @@ void update_overlay(const ss::Settings &s) // flow thread, g_lock held
                     u.last.insert(u.last.begin(), d.race_pos[i]);
             o.standings.push_back(std::move(u));
         }
-        std::sort(o.standings.begin(), o.standings.end(), [](const UiStanding &a, const UiStanding &b) {
+        std::unordered_map<std::string, int> game_order;
+        for (const GameTables::D &g : tables.drivers)
+            for (UiStanding &u : o.standings)
+                if (u.id == g.id) {
+                    u.points = g.points;
+                    u.wins = g.wins;
+                    u.podiums = g.podiums;
+                    game_order[u.id] = g.position;
+                }
+        std::sort(o.standings.begin(), o.standings.end(), [&](const UiStanding &a, const UiStanding &b) {
+            auto ga = game_order.find(a.id), gb = game_order.find(b.id);
+            if (ga != game_order.end() && gb != game_order.end())
+                return ga->second < gb->second;
+            if ((ga != game_order.end()) != (gb != game_order.end()))
+                return ga != game_order.end();
             return a.points != b.points ? a.points > b.points : a.wins != b.wins ? a.wins > b.wins : a.podiums > b.podiums;
         });
 
@@ -3825,6 +4046,8 @@ void update_overlay(const ss::Settings &s) // flow thread, g_lock held
 // The drawing kit, the F7 hub and the banner
 #include "hub.inl"
 
+#include "hq_tab.inl"
+
 // a career this addon handles was just loaded: put its mail texts and tab title in the game
 void career_ready()
 {
@@ -3834,6 +4057,7 @@ void career_ready()
     ss::Settings s = settings();
     ss::localize(g_state, s.lang != "en");
     g_state.player_name = s.lang == "en" ? "You" : "Tú";
+    g_survey_on = true;
     if (g_state.legacy_news > 0) {
         // an older save's news may not be in English: they were dropped, the season preview is written again
         log("[silly-season] career %s: %d older news item(s) dropped, season preview written again",
@@ -4139,6 +4363,8 @@ const char *write_blocked(const ss::SeatChange &c)
         return "no valid read of this career's rows in this visit";
     if (!g_row_team_stat.count(c.team) && !g_state.team(c.team))
         return "a team not in the rows";
+    if (c.reason == "standin" && !g_state.seatable(c.driver))
+        return "the driver does not have an eligible career row";
     for (const RealSeat &s : g_last_seats) {
         if (team_by_stat(s.team) != c.team || s.seat != c.seat)
             continue;
@@ -4164,6 +4390,19 @@ int seat_shows(const ss::State::SeatCheck &k)
     return best;
 }
 
+std::string season_grid_key()
+{
+    std::vector<std::string> seats;
+    for (const RealSeat &s : g_last_seats)
+        seats.push_back(std::to_string(s.team) + "/" + std::to_string(s.seat) + "/" +
+                        (s.human ? "player" : std::to_string(s.driver)));
+    std::sort(seats.begin(), seats.end());
+    std::string key;
+    for (const std::string &seat : seats)
+        key += seat + ";";
+    return key;
+}
+
 // g_lock held, with the rows read in this visit: this season's open checks are written (those the rows don't show yet),
 // the rows are read again, and each is confirmed or taken back. When the rows can't be read again, the checks wait for
 // the next Team HQ and the market goes back to the grid read before the writes.
@@ -4180,6 +4419,8 @@ void write_and_confirm(const char *why)
             g_state.seat_checks.size());
         return;
     }
+    if (g_state.round == 0 && g_state.winter_grid_before.empty())
+        g_state.winter_grid_before = season_grid_key();
     std::vector<ss::SeatChange> writes;
     std::vector<size_t> which;
     int blocked = 0;
@@ -4228,6 +4469,11 @@ void write_and_confirm(const char *why)
                 if (shows == 1)
                     log("[silly-season] %s: %s is in %s's other seat (not seat %d): taken as confirmed", why, it->driver.c_str(),
                         it->team.c_str(), it->seat);
+                if (g_state.round == 0 && !g_state.winter_grid_before.empty() &&
+                    std::none_of(g_state.winter_moves.begin(), g_state.winter_moves.end(), [&](const ss::SeatChange &c) {
+                        return c.team == it->team && c.seat == it->seat && c.driver == it->driver;
+                    }))
+                    g_state.winter_moves.push_back({it->team, it->seat, it->driver, "season"});
                 it = g_state.seat_checks.erase(it);
                 continue;
             }
@@ -4259,6 +4505,9 @@ void write_and_confirm(const char *why)
 void apply_new_season(const ss::Settings &s, const std::vector<ss::SeatChange> &changes)
 {
     (void)s;
+    g_state.winter_grid_before.clear();
+    g_state.winter_moves.clear();
+    g_winter_recheck = false;
     if (g_state.observer) {
         log("[silly-season] new season: the game's grid stands (My Team: no seat is written)");
         return;
@@ -4286,6 +4535,21 @@ void confirm_open_seats()
 {
     if (g_state.observer || g_state.real || !g_grid_valid_now)
         return;
+    if (g_winter_recheck) {
+        const auto pos = career::current_round();
+        if (!pos)
+            return;
+        g_winter_recheck = false;
+        if (pos->season_index == g_state.season_index && pos->round == 1 && g_state.round == 0 &&
+            !g_state.winter_grid_before.empty() && season_grid_key() == g_state.winter_grid_before) {
+            for (const ss::SeatChange &c : g_state.winter_moves)
+                note_check(c);
+            write_and_confirm("new season (restored after reload)");
+            return;
+        }
+        g_state.winter_grid_before.clear();
+        g_state.winter_moves.clear();
+    }
     bool open = std::any_of(g_state.seat_checks.begin(), g_state.seat_checks.end(),
                             [](const ss::State::SeatCheck &k) { return k.year == g_state.year && k.state < 2; });
     if (open)
@@ -4346,6 +4610,7 @@ void on_hub()
         sync_player();
     tm.mark("session grid");
     adopt_game_pool("team hq"); // the drivers other addons put in the career's lists
+    refresh_game_identities();
     tm.mark("driver lists");
     take_f2_promotions();       // F2 Revamp's promotions from F2, as signings
     tm.mark("f2");
@@ -4537,6 +4802,10 @@ void on_hub()
             g_season_ended = g_moves_finalised = false;
         }
     }
+    if (g_state.round > 0) {
+        g_state.winter_grid_before.clear();
+        g_state.winter_moves.clear();
+    }
     tm.mark("market");
     // 1.1.3 (15 Nov): stand-ins, returns and mid-season moves only on a valid read of this career's rows, and never into
     // the human's or a protected seat. One that can't be written now: a return waits for the next Team HQ; a stand-in
@@ -4558,7 +4827,18 @@ void on_hub()
             else if (c.reason == "midseason" || c.reason == "swap")
                 ss::cancel_change(g_state, c.team, c.seat, c.driver);
         }
-        apply_changes(now, "mid-season");
+        const bool has_standin = std::any_of(now.begin(), now.end(), [](const ss::SeatChange &c) { return c.reason == "standin"; });
+        std::vector<career::Result> results;
+        apply_changes(now, "mid-season", has_standin ? &results : nullptr);
+        if (has_standin && sync_real_grid())
+            for (size_t i = 0; i < now.size() && i < results.size(); ++i) {
+                const ss::SeatChange &c = now[i];
+                if (c.reason != "standin" || results[i] != career::Result::ok || seat_shows({c.team, c.driver, c.seat}) == 2)
+                    continue;
+                ss::cancel_standin(g_state, c.team, c.seat, c.driver);
+                log("[silly-season] mid-season: %s was not in %s seat %d after the write; stand-in called off",
+                    c.driver.c_str(), c.team.c_str(), c.seat);
+            }
     }
     tm.mark("seats");
     g_state.player_name = s.lang == "en" ? "You" : "Tú";
@@ -4605,6 +4885,7 @@ void on_hub_event(const SwoftyEvent *ev, void *)
 }
 
 bool g_reset_press_row = false;
+std::atomic<bool> g_reset_open_row{false};
 
 void frame_tick(double dt, void *)
 {
@@ -4630,6 +4911,11 @@ void frame_tick(double dt, void *)
         g_reset_press_row = false;
         hub::set_option(kAddon, "press_answer", "-"); // ready for the next question
         tm.mark("press row");
+    }
+    if (g_reset_open_row) {
+        g_reset_open_row = false;
+        hub::set_option(kAddon, "open_market", "-");
+        tm.mark("open row");
     }
     if (int choice = g_press_answer.exchange(-1); choice >= 0) {
         std::lock_guard lock(g_lock);
@@ -4702,6 +4988,7 @@ void frame_tick(double dt, void *)
         return;
     // quiet: taken every frame at Team HQ; on_hub() takes g_lock itself, and the news popup counts as a change below
     std::lock_guard lock(g_lock.quiet());
+    advance_badges(dt);
     if ((g_round_poll -= dt) <= 0) {
         g_round_poll = 2.0;
         if (g_loaded)
@@ -4713,6 +5000,10 @@ void frame_tick(double dt, void *)
                 tm.mark("team hq again");
             }
         tm.mark("round check");
+    }
+    if (g_loaded && hq_tab::due(dt)) {
+        hq_tab::write(g_state, settings());
+        tm.mark("team hq tab");
     }
     if (!g_report.empty()) {
         std::string body = g_report;
@@ -4750,25 +5041,36 @@ bool in_career(const events::Context &ctx)
 }
 
 std::string g_grid_extra_said; // the cars without a market seat last logged (take_grid)
+size_t g_grid_unidentified_said = 0;
 
 // the real grid from a list of entrants; false when the list is empty. g_lock held
 bool take_grid(std::span<const events::Entrant> entrants, const char *where)
 {
-    std::vector<ss::GridCar> cars;
-    for (const events::Entrant &e : entrants)
-        cars.push_back({strip_game(e.driver.id()), strip_game(e.team.id()), e.human});
-    if (!g_loaded || cars.empty())
+    if (!g_loaded || entrants.empty())
         return false;
-    g_grid = std::move(cars);
-    g_grid_dirty = true;
-    log("[silly-season] grid seen at %s: %zu cars", where, g_grid.size());
+    std::vector<ss::GridCar> cars;
+    size_t unidentified = 0;
+    for (const events::Entrant &e : entrants) {
+        ss::GridCar car{strip_game(e.driver.id()), strip_game(e.team.id()), e.human};
+        if (car.driver.empty() && !car.human) {
+            ++unidentified;
+            continue;
+        }
+        cars.push_back(std::move(car));
+    }
+    if (std::string_view(where) == "session start" || unidentified != g_grid_unidentified_said || unidentified == 0) {
+        log("[silly-season] grid seen at %s: %zu cars, %zu without a driver id", where, entrants.size(), unidentified);
+        g_grid_unidentified_said = unidentified;
+    }
+    if (cars.empty())
+        return false;
     // 1.1.3: cars whose driver holds no race seat in the market's grid, which follows the career's rows since the
     // last Team HQ. A session with more cars than the career has seats (a 2025 career raced with 26: three 2024 cars
     // from another addon's entry list) explains odd races, and those cars' overtakes and crashes aren't counted.
     if (g_state.season_index >= 0) {
         std::string list;
         int extra = 0;
-        for (const ss::GridCar &c : g_grid) {
+        for (const ss::GridCar &c : cars) {
             std::string id = driver_label(c.driver);
             if (c.human || races_now(id))
                 continue;
@@ -4783,7 +5085,11 @@ bool take_grid(std::span<const events::Entrant> entrants, const char *where)
                 where, extra, list.c_str(), extra > 6 ? ", ..." : "");
         }
     }
-    return true;
+    if (unidentified == 0) {
+        g_grid = std::move(cars);
+        g_grid_dirty = true;
+    }
+    return unidentified == 0;
 }
 std::atomic<bool> g_grid_wanted{false}; // this session's grid is not known yet: the first lap reads it
 
@@ -4866,7 +5172,22 @@ SWOFTY_ON_CHANGE(press_answer, std::string_view v)
                    (s.lang == "en" ? "No questions waiting." : "No hay preguntas pendientes.");
     }
     g_reset_press_row = true;
+    hq_tab::g_rewrite = true;
 }
+
+SWOFTY_ON_CHANGE(open_market, std::string_view v)
+{
+    if (v == "-")
+        return;
+    g_open_request = true;
+    g_reset_open_row = true;
+    hq_tab::g_rewrite = true;
+}
+
+SWOFTY_ON_CHANGE(hq_value, std::string_view) { hq_tab::g_rewrite = true; }
+SWOFTY_ON_CHANGE(hq_suitors, std::string_view) { hq_tab::g_rewrite = true; }
+SWOFTY_ON_CHANGE(hq_news, std::string_view) { hq_tab::g_rewrite = true; }
+SWOFTY_ON_CHANGE(hq_market, std::string_view) { hq_tab::g_rewrite = true; }
 
 // ---------------------------------------------------------------------------------------------------
 // Boot: the game's own market goes quiet so Silly Season decides who leaves and who arrives
@@ -4880,21 +5201,21 @@ SWOFTY_REGISTER
         .name = "silly_season",
         .title = "Silly Season",
         .data_group = "f1_career_2025",
-        .options = {"menu", "press_answer", "intensity", "rumours", "midseason", "protect_teammate"},
+        .options = {"hq_value", "hq_suitors", "hq_news", "hq_market", "press_answer", "open_market"},
     });
     // Progressive Career on the Swofty Seasons keeps its own data group: the same tab there (history mode)
     career::hub_tabs.add("silly_season_sw_progressive", {
         .name = "silly_season",
         .title = "Silly Season",
         .data_group = "f1_career_sw_progressive",
-        .options = {"menu", "press_answer", "intensity", "rumours"},
+        .options = {"hq_value", "hq_suitors", "hq_news", "hq_market", "press_answer", "open_market"},
     });
     // F2 Revamp's career (miguelvf3.f2-revamp): the same tab in its F1 years
     career::hub_tabs.add("silly_season_f2_revamp", {
         .name = "silly_season",
         .title = "Silly Season",
         .data_group = kF2Group,
-        .options = {"menu", "press_answer", "intensity", "rumours", "midseason", "protect_teammate"},
+        .options = {"hq_value", "hq_suitors", "hq_news", "hq_market", "press_answer", "open_market"},
     });
 
     std::string mode = swofty::option<std::string>("game_market");
@@ -4908,6 +5229,30 @@ SWOFTY_REGISTER
 
 // ---------------------------------------------------------------------------------------------------
 // Events
+
+std::atomic<int> g_survey_left{150};
+
+bool survey_key(std::string_view k)
+{
+    auto has = [&](std::string_view part) { return k.find(part) != std::string_view::npos; };
+    if (has("boss") || has("principal") || has("rival"))
+        return true;
+    return has("team") && (has("desc") || has("bio") || has("info") || has("history") || has("profile") || has("summary") ||
+                           has("status") || has("objective") || has("expect"));
+}
+
+SWOFTY_ON_LOAD
+{
+    swofty::events::on<swofty::ui::events::LangLookup>().before([](swofty::ui::events::LangLookup &e, const swofty::events::Context &) {
+        if (!g_survey_on.load(std::memory_order_relaxed) || g_survey_left.load(std::memory_order_relaxed) <= 0 || !survey_key(e.key()))
+            return;
+        if (g_survey_left.fetch_sub(1) <= 0)
+            return;
+        std::string_view text = e.text();
+        log("[silly-season] game text: %.*s = \"%.*s\"", int(e.key().size()), e.key().data(), int(std::min<size_t>(text.size(), 90)),
+            text.data());
+    });
+}
 
 SWOFTY_ON_LOAD
 {
@@ -4986,6 +5331,9 @@ SWOFTY_ON_LOAD
         g_track_race = false;
         g_track_started = -1;
         g_grid_extra_said.clear();
+        g_grid_unidentified_said = 0;
+        g_grid.clear();
+        g_grid_dirty = false;
         // 1.1.3: nothing of this career waits to be shown in the next one. 1.1.4: an empty hand-over (no career)
         OverlayData blank;
         blank.fresh = true;
