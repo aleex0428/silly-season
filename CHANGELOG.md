@@ -1,3 +1,9 @@
+# 1.2.1
+
+- **Sprint weekends.** Silly Season uses the Grand Prix result even when a driver's standings omit the sprint.
+- **Seat changes.** Silly Season checks that the team is present on the current grid before requesting a driver move.
+- **Team HQ text.** Shortened text fits its limit including the ellipsis, and accented characters stay intact.
+
 # 1.2.0
 
 - **Silly Season in Team HQ.** The new tab shows your market value, interested teams, headlines and market activity. Answer press questions there or open the full F7 market. Expanded inbox reports cover team interest, signings and your season. Team principal changes also update the name used in the game's supported text fields.

@@ -1944,6 +1944,9 @@ void rejected_grid(::fake::Game &g, const json::Value &baseline)
     ::fake::rows = rows;
     visit(c, g);
     check(g.seats_ok > ok_before && grid_difference(c).empty(), "a valid read writes them " + grid_difference(c));
+    check(g_state.team("konnersport") && !g_row_team_stat.count("konnersport") &&
+              write_blocked({"konnersport", 0, "aiden_jackson", "season"}),
+          "a team in the baseline but absent from the current grid cannot receive a seat write");
     g.pick("intensity", "realista");
     c.unload();
     end();
@@ -2085,10 +2088,10 @@ void standings_from_the_launcher(::fake::Game &g)
     begin("1.1.52: the season's results come from the launcher's standings call first");
     auto rounds_of = [](int i, bool run_third) {
         std::string r;
+        const std::string sprint = i == 0 ? "" : R"({"session":15,"position":)" + std::to_string(i + 1) + R"(,"status":0},)";
         for (int k = 0; k < 2; ++k) {
             r += std::string(k ? "," : "") + R"({"points":0,"finishes":[{"session":12,"position":)" + std::to_string(13 - i) +
-                 R"(,"status":0},{"session":15,"position":)" + std::to_string(i + 1) +
-                 R"(,"status":0},{"session":16,"position":)" + std::to_string(i == 11 ? 0 : 11 - i) + R"(,"status":0}]})";
+                 R"(,"status":0},)" + sprint + R"({"session":16,"position":)" + std::to_string(i == 11 ? 0 : 11 - i) + R"(,"status":0}]})";
         }
         return r + (run_third ? R"(,{"points":0,"finishes":[]})" : "");
     };
@@ -2112,7 +2115,7 @@ void standings_from_the_launcher(::fake::Game &g)
     check(std::string(game_data::g_results_route) == "the launcher's standings", "read through the launcher's call");
     check(!rounds.empty() && rounds[0].size() == 11 && rounds[0][0].stat == 110 && rounds[0][0].position == 1 &&
               rounds[0].back().stat == 100,
-          "the last race wins over the bigger qualifying and sprint, with unclassified cars left out");
+          "the Grand Prix takes precedence when the first driver's record omits the sprint");
     // a round whose positions don't add up is refused, as the game's own read refuses it
     std::string good = g_standings_json;
     size_t at = g_standings_json.find(R"("session":16,"position":2)");
@@ -2543,8 +2546,9 @@ void hq_tab_rows(::fake::Game &g, const json::Value &baseline)
         check(rows[hq_tab::R_PRESS].description.find("Will you stay? 1) Yes 2) Maybe 3) No") == 0,
               "the press row shows the question and its answers: " + rows[hq_tab::R_PRESS].description);
         g_state.press.reset();
-        check(hq_tab::cut(std::string(300, 'a'), 196).size() <= 199, "a long text is cut for the core's 200 characters");
-        check(hq_tab::cut("aaa\xc3\xa9" "bbb", 4) == "aaa...", "a cut never splits a UTF-8 character");
+        check(hq_tab::cut(std::string(300, 'a'), 196).size() == 196, "the ellipsis fits inside the requested limit");
+        check(hq_tab::cut("aaa\xc3\xa9" "bbb", 7) == "aaa...", "a cut never splits a UTF-8 character");
+        check(hq_tab::cut("long", 0).empty() && hq_tab::cut("long", 2) == "..", "tiny limits bound the ellipsis too");
     }
     g_open_request = false;
     g.pick("open_market", "open");

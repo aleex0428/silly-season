@@ -36,9 +36,12 @@ int read_results_api(std::vector<Round> &rounds, std::string &why)
         uint32_t best_session = 0;
         bool have_race_id = false;
         for (uint32_t session : order) {
+            const Round &result = by_session.at(session);
             const bool race_id = session >= 15 && session <= 17;
-            if (race_id || (!have_race_id && (!best || by_session[session].size() >= best->size()))) {
-                best = &by_session[session];
+            const bool preferred = race_id ? !have_race_id || session > best_session
+                                           : !have_race_id && (!best || result.size() >= best->size());
+            if (preferred) {
+                best = &result;
                 best_session = session;
                 have_race_id = race_id;
             }

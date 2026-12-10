@@ -17,7 +17,10 @@ std::string cut(std::string s, size_t n)
 {
     if (s.size() <= n)
         return s;
-    size_t end = n;
+    constexpr size_t ellipsis_size = 3;
+    if (n <= ellipsis_size)
+        return std::string(n, '.');
+    size_t end = n - ellipsis_size;
     while (end > 0 && (static_cast<unsigned char>(s[end]) & 0xC0) == 0x80)
         --end;
     s.resize(end);

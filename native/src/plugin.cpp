@@ -4361,12 +4361,13 @@ const char *write_blocked(const ss::SeatChange &c)
 {
     if (!g_grid_valid_now || g_last_seats_owner != rows_owner())
         return "no valid read of this career's rows in this visit";
-    if (!g_row_team_stat.count(c.team) && !g_state.team(c.team))
+    auto team = g_row_team_stat.find(c.team);
+    if (team == g_row_team_stat.end())
         return "a team not in the rows";
     if (c.reason == "standin" && !g_state.seatable(c.driver))
         return "the driver does not have an eligible career row";
     for (const RealSeat &s : g_last_seats) {
-        if (team_by_stat(s.team) != c.team || s.seat != c.seat)
+        if (s.team != team->second || s.seat != c.seat)
             continue;
         if (s.human)
             return "the human's seat";
