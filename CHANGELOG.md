@@ -1,4 +1,17 @@
-# 1.2.1
+# 1.2.2
+
+Added
+- **Followed teams.** In Your Future, P (X on a controller) follows the picked team, up to three. Each one shows its interest in you and how it moved since the last GP, when each driver's contract ends, and which seat could open (or who already signed for it). Older saves start with none followed.
+
+Improved
+- **Clearer deals in F7.** Deals shows team changes and renewals apart, with the season each one starts. Temporary stand-ins have their own list, with the round, who they replace, and when the regular driver is expected back (or that the game hasn't confirmed the seat yet). The season's moves show the round they happened from, and the driver who comes in mid-season reads "Replacement".
+
+Fixed
+- **Stand-ins with F2 Revamp** (Beganović / Driver Manager's dm_212 in players' reports). A stand-in the game was slow to show was called off at once. It now waits until the session's grid or the next Team HQ shows who has the seat: confirmed if it's him, called off if the regular driver still has it after the race, or another driver took it.
+- **Piastri in Progressive.** When you play a real driver in history mode, his real move (Piastri to McLaren for 2023) is no longer recorded in the history as a move of the market's: your career decides it. The real season's permanent mid-season replacements (Ricciardo for de Vries, 2023) are now told as replacements, not as one-race stand-ins.
+- **Standings in My Team with an edited grid.** F7's standings now include every driver of the game's own table, even when the market hasn't counted his races. The bench couldn't reproduce the empty standings or a market that didn't advance with swapped drivers (both work there); if it happens again, the log's `results:` lines will say why.
+- **A damaged market save** whose driver names a team that isn't there no longer crashes the game at the next simulated race.
+
 
 - **Sprint weekends.** Silly Season uses the Grand Prix result even when a driver's standings omit the sprint.
 - **Seat changes.** Silly Season checks that the team is present on the current grid before requesting a driver move.

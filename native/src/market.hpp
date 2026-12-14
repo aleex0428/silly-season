@@ -291,6 +291,9 @@ struct State {
         std::string out, in, team;
         int seat = 0;
         int race = 0;
+        // 1.2.2: 1 once the game's rows showed `in` in the seat; 0 while the game may still be slow to show it (F2
+        // Revamp, players' reports): the stand-in waits for a read of the seat instead of being called off at once
+        int shown = 0;
     };
     std::vector<Standin> standins;
 
@@ -414,6 +417,12 @@ struct State {
     // seats there). The market tells rumours and talks, never signs or sacks anyone itself, and reports as official
     // the moves the game makes (observe_grid).
     bool observer = false;
+
+    // 1.2.2: the teams the player follows from Your Future (3 at most), and each team's interest in him at the last
+    // two GPs: `interest_now` was taken at round `interest_round`, `interest_prev` at the GP before it
+    std::vector<std::string> followed;
+    std::map<std::string, int> interest_now, interest_prev;
+    int interest_round = -1, interest_year = 0;
 
     int next_news_id = 1;
     int seen_news = 0;                // the player has read up to this id (menu, panel)
@@ -634,6 +643,9 @@ struct Suitor {
     bool seat_open = false; // a seat there runs out this season
 };
 std::vector<Suitor> player_suitors(const State &st, const Settings &s);
+// 1.2.2: each team's interest kept once a GP (State::interest_now / interest_prev), and the followed teams
+void snapshot_interest(State &st, const Settings &s);
+bool toggle_follow(State &st, const std::string &team); // false: three are followed already
 
 // a driver's career in this market, this season included
 struct CareerTotals {

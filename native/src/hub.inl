@@ -666,7 +666,7 @@ inline Tag move_tag(const std::string &k)
     if (k == "comeback") return {"REGRESO", "COMEBACK", 0xBF5AF2FF};
     if (k == "retirement") return {"RETIRADA", "RETIRED", 0xBF5AF2FF};
     if (k == "sacked") return {"DESPEDIDO", "SACKED", kDanger};
-    if (k == "replaced") return {"SUSTITUIDO", "REPLACED", 0xFF9F0AFF};
+    if (k == "replaced") return {"SUSTITUTO", "REPLACEMENT", 0xFF9F0AFF}; // 1.2.2: the driver who comes in (it read "replaced")
     if (k == "promoted") return {"SUBE", "PROMOTED", 0x64D2FFFF};
     if (k == "demoted") return {"BAJA", "DEMOTED", 0xFF9F0AFF};
     return {"SALE", "LEFT", 0xA0A3B1FF};
@@ -2895,6 +2895,112 @@ float move_row(const Ctx &c, float x0, float w, float y, const UiMove &m, bool w
     return h;
 }
 
+// 1.2.2: a group's label inside a section: a dot in its colour, its name and how many it holds
+float group_label(const Ctx &c, float x, float y, std::string_view name, size_t n, uint32_t col)
+{
+    float k = c.k;
+    if (c.visible(y, 26 * k)) {
+        ov::circle(c.p, x + 5 * k, y + 10 * k, 4.5f * k, col);
+        ov::TextStyle s = ui::ts(12.5f * k, ui::kText2, ov::align::left | ov::align::middle, 1.6f * k);
+        ov::text(c.p, x + 18 * k, y + 10 * k, s, name);
+        ov::text(c.p, x + 26 * k + ui::text_w(c.p, s, name), y + 10 * k,
+                 ui::ts(12.5f * k, ui::kMuted, ov::align::left | ov::align::middle), std::to_string(n));
+    }
+    return 28 * k;
+}
+
+// 1.2.2: one signed contract, with the season it starts and the last it runs to
+void deal_card(const Ctx &c, float x, float cy, float w, float h, const UiDeal &u, size_t i)
+{
+    float k = c.k;
+    bool picked = pick_row(c, x, cy, w, h, u.driver_id, ui4::K_DRIVER);
+    if (!c.visible(cy, h))
+        return;
+    Reveal r(c);
+    ui::card(c.p, x, cy, w, h, k, c.hover(x, cy, w, h), ui::rgb(u.col));
+    pick_mark(c, x, cy, w, h, picked);
+    {
+        ov::ClipScope clip(c.p, x, cy, w, h);
+        ov::gradient(c.p, x, cy, w * 0.6f, h, ui::rgb(u.col, 0x48), ui::rgb(u.col, 0x00), true);
+        ui::glow(c.p, x + 40 * k, cy + 30 * k, 150 * k, ui::rgb(u.col, 0x30));
+        ov::text(c.p, x + w - 20 * k, cy + h + 14 * k, ui::ts(96 * k, 0xFFFFFF0A, ov::align::right | ov::align::bottom, 2 * k), u.code);
+    }
+    ui::team_chip(c.p, x + 20 * k, cy + 20 * k, u.code, u.col, k);
+    ov::text(c.p, x + 20 * k, cy + 56 * k, ui::ts(13.5f * k, ui::kText2), ui::fit(c.p, ui::ts(13.5f * k), u.team, 130 * k));
+    ov::text(c.p, x + 160 * k, cy + 18 * k, ui::lifted(ui::ts(22 * k, ui::kText), k), ui::fit(c.p, ui::ts(22 * k), u.driver, w - 330 * k));
+    ui::Tag tag = ui::move_tag(u.kind);
+    ui::tag(c.p, x + 160 * k, cy + 56 * k, c.T(tag.es, tag.en), tag.col, k, 12);
+    // from when it applies and until when
+    ov::TextStyle lab = ui::ts(12 * k, ui::kMuted, ov::align::left | ov::align::middle, 1.4f * k);
+    ov::TextStyle val = ui::ts(16 * k, ui::kText, ov::align::left | ov::align::middle);
+    float lx = x + 160 * k;
+    if (u.from > 0) {
+        const char *from_lab = c.T("DESDE", "FROM");
+        ov::text(c.p, lx, cy + 92 * k, lab, from_lab);
+        lx += ui::text_w(c.p, lab, from_lab) + 8 * k;
+        std::string from = std::to_string(u.from);
+        ov::text(c.p, lx, cy + 92 * k, val, from);
+        lx += ui::text_w(c.p, val, from) + 18 * k;
+    }
+    const char *until_lab = c.T("HASTA", "UNTIL");
+    ov::text(c.p, lx, cy + 92 * k, lab, until_lab);
+    lx += ui::text_w(c.p, lab, until_lab) + 8 * k;
+    ov::text(c.p, lx, cy + 92 * k, val, std::to_string(u.until));
+    // the stamp
+    float sx = x + w - 92 * k, sy = cy + h / 2;
+    float sa = ui::ease_back((c.t - 0.25f - 0.05f * static_cast<float>(std::min<size_t>(i, 10))) / 0.4f);
+    if (sa > 0) {
+        ov::push_rotate(c.p, -0.16f, sx, sy);
+        ov::push_scale(c.p, 1.6f - 0.6f * sa, 1.6f - 0.6f * sa, sx, sy);
+        ov::OpacityScope so(c.p, std::min(1.0f, sa));
+        ov::rect_rounded_outline(c.p, sx - 58 * k, sy - 18 * k, 116 * k, 36 * k, 6 * k, 2.5f * k, 0x30D158C0);
+        ov::rect_rounded_outline(c.p, sx - 53 * k, sy - 13 * k, 106 * k, 26 * k, 4 * k, 1 * k, 0x30D15880);
+        ov::text(c.p, sx, sy, ui::ts(15 * k, 0x30D158E0, ov::align::center | ov::align::middle, 3 * k), c.T("FIRMADO", "SIGNED"));
+        ov::pop_transform(c.p);
+        ov::pop_transform(c.p);
+    }
+}
+
+// 1.2.2: a stand-in: who drives, for whom, in which round, and when the regular driver is expected back
+float standin_row(const Ctx &c, float x0, float w, float y, const UiStandin &s)
+{
+    float k = c.k, h = 60 * k;
+    bool picked = pick_row(c, x0, y, w, h, s.driver_id, ui4::K_DRIVER);
+    if (!c.visible(y, h))
+        return h;
+    Reveal r(c);
+    constexpr uint32_t kStandin = 0xFF9F0AFF;
+    ui::card(c.p, x0, y, w, h, k, c.hover(x0, y, w, h), kStandin);
+    pick_mark(c, x0, y, w, h, picked);
+    {
+        ov::ClipScope clip(c.p, x0, y, w, h);
+        ov::gradient(c.p, x0 + w * 0.55f, y, w * 0.45f, h, ui::rgb(s.col, 0x00), ui::rgb(s.col, 0x22), true);
+    }
+    float x = x0 + 18 * k;
+    char when[32];
+    std::snprintf(when, sizeof when, "R%d", s.race);
+    ov::text(c.p, x, y + h / 2, ui::ts(14 * k, ui::kMuted, ov::align::left | ov::align::middle, 1 * k), when);
+    x += 46 * k;
+    ui::tag(c.p, x, y + h / 2 - 11 * k, c.T("SUPLENTE", "STAND-IN"), kStandin, k, 12);
+    x += 140 * k;
+    ov::text(c.p, x, y + h / 2, ui::ts(19 * k, ui::kText, ov::align::left | ov::align::middle), ui::fit(c.p, ui::ts(19 * k), s.driver, 250 * k));
+    x += 270 * k;
+    float cw = ui::team_chip(c.p, x, y + h / 2 - 12 * k, s.code, s.col, k);
+    std::string instead = std::string(c.T("por ", "for ")) + s.out;
+    ov::TextStyle t2 = ui::ts(16 * k, ui::kText2, ov::align::left | ov::align::middle);
+    ov::text(c.p, x + cw + 12 * k, y + h / 2, t2, ui::fit(c.p, t2, instead, 240 * k));
+    // right: the regular driver's return, or the game still to show the seat
+    std::string back;
+    if (s.pending)
+        back = c.T("pendiente de confirmar en el juego", "waiting for the game to confirm");
+    else if (s.back > 0)
+        back = std::string(c.T("vuelve el titular: R", "regular driver back: R")) + std::to_string(s.back);
+    if (!back.empty())
+        ov::text(c.p, x0 + w - 18 * k, y + h / 2,
+                 ui::ts(14 * k, s.pending ? kStandin : ui::kMuted, ov::align::right | ov::align::middle, 0.4f * k), back);
+    return h;
+}
+
 float page_deals(const Ctx &c, float y0)
 {
     const OverlayData &d = g_ov;
@@ -2908,54 +3014,38 @@ float page_deals(const Ctx &c, float y0)
         y += empty_state(c, y, ui::Icon::deals, c.T("Nada firmado todavía", "Nothing signed yet"),
                          c.T("Los fichajes se cierran a lo largo de la temporada.", "Deals get done as the season goes on."));
     } else {
-        // two columns of signed contracts
+        // 1.2.2: team changes first, then renewals, each in two columns
+        std::vector<const UiDeal *> moves, renewals;
+        for (const UiDeal &u : d.deals)
+            (u.kind == "renewal" ? renewals : moves).push_back(&u);
         float gap = 14 * k, w = (c.area.w - gap) / 2, h = 112 * k;
-        for (size_t i = 0; i < d.deals.size(); ++i) {
-            const UiDeal &u = d.deals[i];
-            float x = c.area.x + (i % 2) * (w + gap), cy = y + (i / 2) * (h + gap);
-            bool picked = pick_row(c, x, cy, w, h, u.driver_id, ui4::K_DRIVER);
-            if (!c.visible(cy, h))
-                continue;
-            Reveal r(c);
-            ui::card(c.p, x, cy, w, h, k, c.hover(x, cy, w, h), ui::rgb(u.col));
-            pick_mark(c, x, cy, w, h, picked);
-            {
-                ov::ClipScope clip(c.p, x, cy, w, h);
-                ov::gradient(c.p, x, cy, w * 0.6f, h, ui::rgb(u.col, 0x48), ui::rgb(u.col, 0x00), true);
-                ui::glow(c.p, x + 40 * k, cy + 30 * k, 150 * k, ui::rgb(u.col, 0x30));
-                ov::text(c.p, x + w - 20 * k, cy + h + 14 * k, ui::ts(96 * k, 0xFFFFFF0A, ov::align::right | ov::align::bottom, 2 * k), u.code);
-            }
-            ui::team_chip(c.p, x + 20 * k, cy + 20 * k, u.code, u.col, k);
-            ov::text(c.p, x + 20 * k, cy + 56 * k, ui::ts(13.5f * k, ui::kText2), ui::fit(c.p, ui::ts(13.5f * k), u.team, 130 * k));
-            ov::text(c.p, x + 160 * k, cy + 18 * k, ui::lifted(ui::ts(22 * k, ui::kText), k), ui::fit(c.p, ui::ts(22 * k), u.driver, w - 330 * k));
-            ui::Tag tag = ui::move_tag(u.kind);
-            ui::tag(c.p, x + 160 * k, cy + 56 * k, c.T(tag.es, tag.en), tag.col, k, 12);
-            ov::text(c.p, x + 160 * k, cy + 92 * k, ui::ts(12 * k, ui::kMuted, ov::align::left | ov::align::middle, 1.4f * k),
-                     c.T("CONTRATO HASTA", "CONTRACT UNTIL"));
-            ov::text(c.p, x + 160 * k + 130 * k, cy + 92 * k, ui::ts(16 * k, ui::kText, ov::align::left | ov::align::middle), std::to_string(u.until));
-            // the stamp
-            float sx = x + w - 92 * k, sy = cy + h / 2;
-            float sa = ui::ease_back((c.t - 0.25f - 0.05f * static_cast<float>(std::min<size_t>(i, 10))) / 0.4f);
-            if (sa > 0) {
-                ov::push_rotate(c.p, -0.16f, sx, sy);
-                ov::push_scale(c.p, 1.6f - 0.6f * sa, 1.6f - 0.6f * sa, sx, sy);
-                ov::OpacityScope so(c.p, std::min(1.0f, sa));
-                ov::rect_rounded_outline(c.p, sx - 58 * k, sy - 18 * k, 116 * k, 36 * k, 6 * k, 2.5f * k, 0x30D158C0);
-                ov::rect_rounded_outline(c.p, sx - 53 * k, sy - 13 * k, 106 * k, 26 * k, 4 * k, 1 * k, 0x30D15880);
-                ov::text(c.p, sx, sy, ui::ts(15 * k, 0x30D158E0, ov::align::center | ov::align::middle, 3 * k), c.T("FIRMADO", "SIGNED"));
-                ov::pop_transform(c.p);
-                ov::pop_transform(c.p);
-            }
-        }
-        y += ((d.deals.size() + 1) / 2) * (h + gap);
+        size_t shown = 0;
+        auto group = [&](const std::vector<const UiDeal *> &list, std::string_view name, uint32_t col) {
+            if (list.empty())
+                return;
+            y += group_label(c, c.area.x, y, name, list.size(), col);
+            for (size_t i = 0; i < list.size(); ++i)
+                deal_card(c, c.area.x + (i % 2) * (w + gap), y + (i / 2) * (h + gap), w, h, *list[i], shown++);
+            y += ((list.size() + 1) / 2) * (h + gap) + 6 * k;
+        };
+        group(moves, c.T("CAMBIOS DE EQUIPO", "TEAM CHANGES"), ui::kGreen);
+        group(renewals, c.T("RENOVACIONES", "RENEWALS"), ui::kBlue);
+    }
+    // 1.2.2: stand-ins apart from the season's moves: they hand the seat back
+    if (!d.standins.empty()) {
+        y += 20 * k;
+        std::snprintf(note, sizeof note, "%d", static_cast<int>(d.standins.size()));
+        y += section_title(c, c.area.x, y, c.T("SUSTITUCIONES TEMPORALES", "TEMPORARY STAND-INS"), note);
+        for (const UiStandin &s : d.standins)
+            y += standin_row(c, c.area.x, c.area.w, y, s) + 8 * k;
     }
     y += 20 * k;
     std::snprintf(head, sizeof head, "%s %d", c.T("MOVIMIENTOS DE", "MOVES OF"), d.year);
-    y += section_title(c, c.area.x, y, head);
+    y += section_title(c, c.area.x, y, head, d.moves_year.empty() ? std::string_view{} : c.T("R: desde la ronda", "R: from round"));
     if (d.moves_year.empty())
         y += empty_note(c, c.area.x, y, 0, ui::Icon::history, c.T("Ningún cambio esta temporada.", "No changes this season."));
     for (const UiMove &m : d.moves_year)
-        y += move_row(c, c.area.x, c.area.w, y, m, false) + 8 * k;
+        y += move_row(c, c.area.x, c.area.w, y, m, true) + 8 * k;
     return y - y0;
 }
 
@@ -3634,6 +3724,88 @@ void odds_bar(const Ctx &c, float x, float y, float w, int pct)
     ov::text(c.p, x + w, y, ui::ts(15 * k, ui::kText, ov::align::right | ov::align::middle), std::to_string(pct) + "%");
 }
 
+// 1.2.2: the render thread asks the flow thread to follow a team, or to stop following it
+void request_follow(const std::string &team)
+{
+    std::lock_guard fl(g_follow_lock);
+    g_follow_request = team;
+}
+
+// 1.2.2: a followed team: its interest in you and its move since the last GP, then each seat with its contract and
+// whether it could open
+float followed_card(const Ctx &c, float x, float y, float w, const UiFollowed &u)
+{
+    float k = c.k, head = 46 * k, line = 30 * k, h = head + 2 * line + 12 * k;
+    if (!c.visible(y, h))
+        return h;
+    Reveal r(c, 8);
+    ui::card(c.p, x, y, w, h, k, false, ui::rgb(u.col));
+    {
+        ov::ClipScope clip(c.p, x, y, w, h);
+        ov::gradient(c.p, x, y, w * 0.5f, h, ui::rgb(u.col, 0x30), ui::rgb(u.col, 0x00), true);
+    }
+    float cx = x + 16 * k;
+    ui::team_chip(c.p, cx, y + head / 2 - 11 * k, u.code, u.col, k, 22);
+    ov::TextStyle name = ui::ts(17 * k, ui::kText, ov::align::left | ov::align::middle);
+    ov::text(c.p, cx + 70 * k, y + head / 2, name, ui::fit(c.p, name, u.name, 170 * k));
+    // the interest and its move since the last GP, on the right
+    float rx = x + w - 16 * k;
+    if (u.has_delta) {
+        char mv[24];
+        if (u.delta > 0)
+            std::snprintf(mv, sizeof mv, "\xE2\x96\xB2 +%d", u.delta);
+        else if (u.delta < 0)
+            std::snprintf(mv, sizeof mv, "\xE2\x96\xBC %d", u.delta);
+        else
+            std::snprintf(mv, sizeof mv, "=");
+        uint32_t mc = u.delta > 0 ? ui::kGreen : u.delta < 0 ? ui::kDanger : ui::kMuted;
+        ov::TextStyle ms = ui::ts(14 * k, mc, ov::align::right | ov::align::middle);
+        ov::text(c.p, rx, y + head / 2 - 8 * k, ms, mv);
+        ov::text(c.p, rx, y + head / 2 + 9 * k, ui::ts(12 * k, ui::kMuted, ov::align::right | ov::align::middle),
+                 c.T("desde el último GP", "since the last GP"));
+        rx -= 130 * k;
+    }
+    odds_bar(c, rx - 172 * k, y + head / 2, 172 * k, u.interest);
+    // the seats
+    ov::rect(c.p, x + 16 * k, y + head, w - 32 * k, 1 * k, 0xFFFFFF10);
+    for (int s = 0; s < 2; ++s) {
+        const UiFollowSeat &seat = u.seat[s];
+        float ly = y + head + 6 * k + s * line + line / 2;
+        ov::TextStyle dn = ui::ts(15 * k, ui::kText2, ov::align::left | ov::align::middle);
+        if (seat.id.empty()) {
+            ov::text(c.p, cx, ly, ui::ts(15 * k, ui::kGreen, ov::align::left | ov::align::middle), c.T("Asiento libre", "Open seat"));
+            continue;
+        }
+        ov::text(c.p, cx, ly, dn, ui::fit(c.p, dn, seat.name, 200 * k));
+        float tx = cx + 216 * k;
+        char until[40];
+        std::snprintf(until, sizeof until, "%s %d", c.T("contrato hasta", "contract until"), seat.contract);
+        ov::TextStyle us = ui::ts(13 * k, ui::kMuted, ov::align::left | ov::align::middle);
+        ov::text(c.p, tx, ly, us, until);
+        tx += ui::text_w(c.p, us, until) + 14 * k;
+        std::string label;
+        uint32_t col = 0;
+        if (seat.state == 1) {
+            label = c.T("PUEDE QUEDAR LIBRE", "COULD OPEN");
+            col = ui::kAmber;
+        } else if (seat.state == 2) {
+            label = seat.to.empty() ? c.T("SE VA", "LEAVING") : std::string(c.T("SE VA A ", "OFF TO ")) + seat.to;
+            col = ui::kDanger;
+        } else if (seat.state == 3) {
+            label = c.T("RENOVADO", "RENEWED");
+            col = ui::kBlue;
+        }
+        if (!label.empty())
+            tx += ui::tag(c.p, tx, ly - 10 * k, ui::fit(c.p, ui::ts(10 * k), label, x + w - tx - 40 * k), col, k, 10) + 12 * k;
+        // a seat that opens, and the driver already signed for next season
+        if ((seat.state == 1 || seat.state == 2) && !u.coming.empty()) {
+            std::string in = std::string(c.T("llega ", "in: ")) + u.coming;
+            ov::text(c.p, tx, ly, us, ui::fit(c.p, us, in, x + w - tx - 16 * k));
+        }
+    }
+    return h;
+}
+
 float page_future(const Ctx &c, float y0)
 {
     const OverlayData &d = g_ov;
@@ -3709,11 +3881,27 @@ float page_future(const Ctx &c, float y0)
     // left: who wants you; right: your value race by race and, in My Team, your team against the rest
     float gap = 24 * k, lw = (c.area.w - gap) * 0.52f, rx = c.area.x + lw + gap, rw = c.area.w - lw - gap;
     float ly = y, ry = y;
-    ly += section_title(c, c.area.x, ly, c.T("QUIÉN TE QUIERE", "WHO WANTS YOU"), c.T("interés de cada equipo", "each team's interest"), lw);
+    // 1.2.2: the teams you follow, first
+    if (!f.followed.empty()) {
+        char note[32];
+        std::snprintf(note, sizeof note, "%d / 3", static_cast<int>(f.followed.size()));
+        ly += section_title(c, c.area.x, ly, c.T("EN SEGUIMIENTO", "FOLLOWING"), note, lw);
+        for (const UiFollowed &u : f.followed)
+            ly += followed_card(c, c.area.x, ly, lw, u) + 10 * k;
+        ly += 14 * k;
+    }
+    ly += section_title(c, c.area.x, ly, c.T("QUIÉN TE QUIERE", "WHO WANTS YOU"),
+                        f.followed.size() < 3 ? c.T("P: seguir el equipo elegido", "P: follow the picked team")
+                                              : c.T("interés de cada equipo", "each team's interest"),
+                        lw);
     for (const UiSuitor &s : f.suitors) {
         float h = 52 * k;
         bool own = s.status == "own";
         bool picked = pick_row(c, c.area.x, ly, lw, h, s.id, ui4::K_TEAM);
+        bool following = std::any_of(f.followed.begin(), f.followed.end(), [&](const UiFollowed &u) { return u.id == s.id; });
+        // 1.2.2: P (or X on a controller) follows the picked team, or stops following it
+        if (picked && !ui4::typing && (c.in.key_pressed('P') || c.in.pad_hit(ov::pad::x)))
+            request_follow(s.id);
         if (c.visible(ly, h)) {
             Reveal r(c, 8);
             ui::card(c.p, c.area.x, ly, lw, h, k, c.hover(c.area.x, ly, lw, h), own ? ui::kBlue : ui::rgb(s.col));
@@ -3726,7 +3914,9 @@ float page_future(const Ctx &c, float y0)
             uint32_t sc = own ? ui::kBlue : s.status == "keen" ? ui::kGreen : s.status == "watching" ? ui::kAmber : 0x8E9AAFFF;
             float tw = ui::tag(c.p, x + 250 * k, ly + h / 2 - 10 * k, c.T(st_es, st_en), sc, k, 10);
             if (s.open && !own)
-                ui::tag(c.p, x + 258 * k + tw, ly + h / 2 - 10 * k, c.T("ASIENTO LIBRE", "SEAT OPEN"), ui::kGreen, k, 10, true);
+                tw += 8 * k + ui::tag(c.p, x + 258 * k + tw, ly + h / 2 - 10 * k, c.T("ASIENTO LIBRE", "SEAT OPEN"), ui::kGreen, k, 10, true);
+            if (following)
+                ui::tag(c.p, x + 258 * k + tw, ly + h / 2 - 10 * k, c.T("SIGUES", "FOLLOWED"), ui::kGold, k, 10, true);
             float bx = c.area.x + lw - 190 * k;
             odds_bar(c, bx, ly + h / 2, 172 * k, s.interest);
         }
@@ -4657,6 +4847,8 @@ void draw_board(ov::Paint *p, const ov::Input &in, float dt)
             hint({"S", "F"}, {"X", "Y"}, T("ordenar, filtrar", "sort, filter"));
         else if (tab == P_NEWS)
             hint({"F"}, {"Y"}, T("filtrar", "filter"));
+        else if (tab == P_FUTURE && d.future.on)
+            hint({"P"}, {"X"}, T("seguir equipo", "follow team")); // 1.2.2
         hint({"Enter"}, {"A"}, T("ficha", "details"));
         hint({panel_key_label(), "Esc"}, {"B"}, T("cerrar", "close"));
         // where you are: the section and the page's place in it

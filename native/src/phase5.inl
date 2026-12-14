@@ -383,6 +383,35 @@ std::vector<Suitor> player_suitors(const State &st, const Settings &s)
     return out;
 }
 
+// 1.2.2: each team's interest in the player, kept once a GP: the one before goes to interest_prev
+void snapshot_interest(State &st, const Settings &s)
+{
+    if (st.interest_year == st.year && st.interest_round == st.round)
+        return;
+    if (st.interest_year == st.year && st.interest_round >= 0 && st.round > st.interest_round)
+        st.interest_prev = std::move(st.interest_now);
+    else
+        st.interest_prev.clear(); // a new season, or a market that went back: no GP to compare with
+    st.interest_now.clear();
+    for (const Suitor &x : player_suitors(st, s))
+        st.interest_now[x.team] = x.interest;
+    st.interest_round = st.round;
+    st.interest_year = st.year;
+}
+
+// 1.2.2: follows a team, or stops following it. False when three are followed already
+bool toggle_follow(State &st, const std::string &team)
+{
+    if (auto it = std::find(st.followed.begin(), st.followed.end(), team); it != st.followed.end()) {
+        st.followed.erase(it);
+        return true;
+    }
+    if (st.followed.size() >= 3 || !st.team(team))
+        return false;
+    st.followed.push_back(team);
+    return true;
+}
+
 CareerTotals career_totals(const State &st, const Driver &d)
 {
     CareerTotals c;

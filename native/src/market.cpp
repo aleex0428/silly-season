@@ -940,16 +940,18 @@ void record_result(State &st, std::string_view driver, int position, int round)
     d->podiums += position >= 1 && position <= 3 ? 1 : 0;
     if (d->team.empty())
         return;
-    if (Team *t = st.team(d->team))
-        t->points += pts;
-    // expected finish from the driver's value among the grid
+    Team *own = st.team(d->team);
+    if (own)
+        own->points += pts;
+    // expected finish from the driver's value among the grid. 1.2.2 (fuzz): a damaged save can name a team that
+    // isn't there; his car counts as an average one instead of crashing
     int better = 0, total = 0;
-    float mine = d->overall();
+    float mine = d->overall() + 0.5f * ((own ? own->performance : 70.0f) - 70.0f);
     for (const Team &t : st.teams)
         for (const std::string &who : t.seats)
             if (const Driver *o = st.driver(who)) {
                 ++total;
-                if (o->overall() + 0.5f * (t.performance - 70.0f) > mine + 0.5f * (st.team(d->team)->performance - 70.0f))
+                if (o->overall() + 0.5f * (t.performance - 70.0f) > mine)
                     ++better;
             }
     // 1.1.3: his car broke down in this round (the game's telemetry said so): the start counts, his form stays. The
@@ -2669,6 +2671,15 @@ void real_round(State &st, const Settings &s, Rng &r, int at, double progress)
             continue;
         std::string out = driver_name(st, c.out), in = driver_name(st, c.in), team = t->name;
         int pick = r.range(0, 9), race = c.round;
+        // 1.2.2: a permanent replacement of the real season (Ricciardo for de Vries, 2023) is told as one, not as a
+        // stand-in for a race
+        if (c.kind == "replace") {
+            add_move(st, race, c.out, c.team, "", "sacked");
+            add_move(st, race, c.in, "", c.team, "replaced");
+            add_news(st, at, "sacking", [&](text::Lang l) { return text::h_sacking(l, pick, out, team); },
+                     [&](text::Lang l) { return std::string(text::sacking(l, pick, out, team, in)); }, true);
+            continue;
+        }
         add_news(st, at, "standin", [&](text::Lang l) { return text::h_standin(l, in, out); },
                  [&](text::Lang l) { return std::string(text::standin(l, pick, out, team, in, race)); }, true);
     }
@@ -2684,6 +2695,10 @@ void real_finalise(State &st, const Settings &s, Rng &r)
                 real_step(st, s, r, m, st.round, to);
     st.next_grid = st.real_next;
     for (const State::RealMove &m : st.real_moves) {
+        // 1.2.2 (players' reports: Piastri in Progressive): the player's real move is his career's to make; the history
+        // told it as his signing
+        if (m.driver == st.player)
+            continue;
         if (m.kind == "left") {
             add_move(st, st.round, m.driver, m.from, "", "left");
             add_news(st, st.round, "official", [&](text::Lang l) { return text::h_left(l, driver_name(st, m.driver)); },
@@ -2791,7 +2806,11 @@ void real_season(State &st, const RealSeason &now, const RealSeason *next, const
         if (!st.team(c.team) || c.in.empty())
             continue;
         int at = std::clamp(static_cast<int>(std::lround(static_cast<double>(c.round) * rounds / std::max(1, c.rounds))), 2, rounds);
-        st.real_changes.push_back({c.team, c.out, c.in, c.kind, c.seat, at, c.until, false});
+        // 1.2.2: the round the regular driver is back, on this calendar too (F7 shows it)
+        int back = c.until > 0 ? std::clamp(static_cast<int>(std::lround(static_cast<double>(c.until) * rounds / std::max(1, c.rounds))),
+                                            at + 1, rounds + 1)
+                               : 0;
+        st.real_changes.push_back({c.team, c.out, c.in, c.kind, c.seat, at, back, false});
     }
     if (!next)
         return;
@@ -3908,7 +3927,7 @@ Value to_json(const State &st)
     standins = Value::array();
     for (const State::Standin &sb : st.standins)
         standins.push_back(Value::object(
-            {{"out", sb.out}, {"in", sb.in}, {"team", sb.team}, {"seat", sb.seat}, {"race", sb.race}}));
+            {{"out", sb.out}, {"in", sb.in}, {"team", sb.team}, {"seat", sb.seat}, {"race", sb.race}, {"shown", sb.shown}}));
     Value &news = v["news"];
     news = Value::array();
     for (const NewsItem &n : st.news)
@@ -4005,6 +4024,22 @@ Value to_json(const State &st)
     v["scout_told"] = st.scout_told;
     v["reveal_year"] = st.reveal_year;
     v["observer"] = st.observer;
+    // 1.2.2: the followed teams and their interest at the last two GPs
+    {
+        Value followed = Value::array();
+        for (const std::string &t : st.followed)
+            followed.push_back(t);
+        v["followed"] = std::move(followed);
+        Value now = Value::object(), prev = Value::object();
+        for (const auto &[t, i] : st.interest_now)
+            now[t] = i;
+        for (const auto &[t, i] : st.interest_prev)
+            prev[t] = i;
+        v["interest_now"] = std::move(now);
+        v["interest_prev"] = std::move(prev);
+        v["interest_round"] = st.interest_round;
+        v["interest_year"] = st.interest_year;
+    }
     v["overtakes_told"] = st.overtakes_told;
     {
         Value told = Value::array();
@@ -4244,7 +4279,8 @@ bool from_json(State &st, const Value &v)
         for (const Value &o : *standins)
             out.standins.push_back({std::string(o["out"].as_string()), std::string(o["in"].as_string()),
                                     std::string(o["team"].as_string()), static_cast<int>(o["seat"].as_int()),
-                                    static_cast<int>(o["race"].as_int())});
+                                    static_cast<int>(o["race"].as_int()),
+                                    static_cast<int>(o["shown"].as_int(1))}); // 1.2.2: a save from before was settled at its write
     if (const json::Array *news = v["news"].if_array())
         for (const Value &o : *news) {
             NewsItem n;
@@ -4374,6 +4410,17 @@ bool from_json(State &st, const Value &v)
     out.scout_told = static_cast<int>(v["scout_told"].as_int());
     out.reveal_year = static_cast<int>(v["reveal_year"].as_int());
     out.observer = v["observer"].as_bool(); // a save from before: the plugin sets it again from the career's mode
+    // 1.2.2 (a save from before: nothing followed, no interest kept)
+    if (const json::Array *followed = v["followed"].if_array())
+        for (const Value &t : *followed)
+            if (out.followed.size() < 3 && !t.as_string().empty())
+                out.followed.push_back(std::string(t.as_string()));
+    for (auto [key, into] : {std::pair{"interest_now", &out.interest_now}, std::pair{"interest_prev", &out.interest_prev}})
+        if (const json::Object *o = v[key].if_object())
+            for (const auto &[t, i] : *o)
+                (*into)[t] = static_cast<int>(i.as_int());
+    out.interest_round = static_cast<int>(v["interest_round"].as_int(-1));
+    out.interest_year = static_cast<int>(v["interest_year"].as_int());
     out.overtakes_told = static_cast<int>(v["overtakes_told"].as_int());
     if (const json::Array *told = v["track_told"].if_array())
         for (const Value &k : *told)

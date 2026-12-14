@@ -839,6 +839,88 @@ void my_team(::fake::Game &g, const json::Value &baseline)
     end();
 }
 
+// 1.2.2 (players' reports): My Team on a grid edited before the career started (drivers swapped between teams, one of
+// them into the player's own team): the standings fill and the market counts each GP when it ends
+void my_team_edited_grid(::fake::Game &g, const json::Value &baseline)
+{
+    begin("1.2.2: My Team on an edited grid: the standings fill and every GP counts");
+    Career c(g, baseline, "f1_career_2025", "f1_career_2025.my_team:{edited}", "", SWOFTY_CAREER_MY_TEAM);
+    // the editor's grid: Hamilton and Albon swap teams, Hulkenberg takes Martins' seat in the player's team
+    check(c.game_moves("lewis_hamilton", "alex_albon"), "the editor swaps Hamilton and Albon");
+    check(c.game_moves("nico_hulkenberg", "victor_martins"), "and puts Hulkenberg in the player's team");
+    ::fake::publish();
+    size_t from = ::fake::log_lines.size();
+    c.load();
+    c.enter_hub();
+    g.frames(2.5);
+    for (int r = 1; r <= 3; ++r)
+        c.weekend(false);
+    int raced = 0;
+    for (const auto &[id, d] : g_state.drivers)
+        raced += d.starts > 0;
+    check(g_state.round == 3, "the market is at round 3 after three GPs: " + std::to_string(g_state.round) + " (" +
+                                  ::fake::Game::last_line("results:") + ")");
+    check(raced >= 18, "the drivers who raced have their starts: " + std::to_string(raced));
+    {
+        std::lock_guard lock(g_lock);
+        update_overlay(settings());
+    }
+    adopt_overlay();
+    check(g_ov.standings.size() >= 18, "F7's standings hold the field: " + std::to_string(g_ov.standings.size()));
+    check(grid_difference(c).empty(), "the market's grid is the edited one: " + grid_difference(c));
+    // the core's championship table (swofty::standings): the race drivers in row order, 10 points less each place
+    static std::vector<SwoftyStandingsRow> table_rows;
+    table_rows.clear();
+    for (const Career::Seat &s : c.seats()) {
+        SwoftyStandingsRow r{};
+        r.driver = s.driver;
+        r.team = s.team;
+        r.position = static_cast<int32_t>(table_rows.size()) + 1;
+        r.points = std::max(0, 250 - 10 * r.position);
+        r.flags = s.human ? SWOFTY_STANDINGS_PLAYER : 0;
+        table_rows.push_back(r);
+    }
+    static SwoftyStandings table{};
+    table.version = 1;
+    table.available = []() -> int { return 1; };
+    table.season = [](SwoftyStandingsSeason *out) -> int {
+        *out = SwoftyStandingsSeason{};
+        out->season_index = 0;
+        out->round = 4;
+        out->rounds = 24;
+        out->raced = 3;
+        out->drivers = static_cast<uint32_t>(table_rows.size());
+        return SWOFTY_ASSET_OK;
+    };
+    table.drivers = [](SwoftyStandingsRow *out, uint32_t cap, uint32_t *count) -> int {
+        *count = static_cast<uint32_t>(table_rows.size());
+        for (uint32_t i = 0; out && i < cap && i < *count; ++i)
+            out[i] = table_rows[i];
+        return SWOFTY_ASSET_OK;
+    };
+    table.constructors = [](SwoftyStandingsRow *, uint32_t, uint32_t *count) -> int {
+        *count = 0;
+        return SWOFTY_ASSET_OK;
+    };
+    swofty::standings::detail::set_table(&table);
+    {
+        // the market without a race counted (what the reports showed): F7 still shows the game's table
+        std::lock_guard lock(g_lock);
+        ss::State keep = g_state;
+        for (auto &[id, d] : g_state.drivers)
+            d.starts = 0;
+        update_overlay(settings());
+        g_state = std::move(keep);
+    }
+    adopt_overlay();
+    swofty::standings::detail::set_table(nullptr);
+    check(g_ov.standings.size() >= 18, "with no race counted by the market, F7 shows the game's table: " +
+                                           std::to_string(g_ov.standings.size()));
+    (void)from;
+    c.unload();
+    end();
+}
+
 // The game refuses every seat the market asks for (a reserve, a busy career): whatever the market announced is
 // taken back, so its grid stays the game's and no news tells a move that never happened.
 void refused_seats(::fake::Game &g, const json::Value &baseline, int career)
@@ -1522,9 +1604,104 @@ void standin_stays_out_when_rows_disagree(::fake::Game &g, const json::Value &ba
         g.seats_ignored = true;
         const int writes = g.seats_ok;
         visit(c, g);
-        check(g.seats_ok > writes && g_state.standins.empty() && grid_difference(c).empty(),
-              "the stand-in is called off when the rows keep the original driver");
+        // 1.2.2: not at once: the game can be slow to show the seat
+        check(g.seats_ok > writes && g_state.standins.size() == 1 && !g_state.standins[0].shown,
+              "the stand-in waits for the game to show who has the seat: " + ::fake::Game::last_line("stand-in"));
+        c.weekend(false);
+        check(g_state.standins.empty() && grid_difference(c).empty(),
+              "its race over with the rows still holding the original driver, the stand-in is called off: " +
+                  ::fake::Game::last_line("stand-in"));
         g.seats_ignored = false;
+    }
+    c.unload();
+    end();
+}
+
+// 1.2.2: Your Future's followed teams: up to three, kept in the save, each with its interest's move since the last GP
+void followed_teams(::fake::Game &g, const json::Value &baseline)
+{
+    begin("1.2.2: followed teams: three at most, saved, with the interest's move since the last GP");
+    Career c(g, baseline, "f1_career_2025", "f1_career_2025.driver_career:{follow}", "lando_norris");
+    c.load();
+    c.enter_hub();
+    g.frames(2.5);
+    auto ask = [&](const std::string &team) {
+        request_follow(team);
+        g.frames(0.1);
+    };
+    for (const char *t : {"ferrari", "haas", "williams", "alpine"})
+        ask(t);
+    check(g_state.followed.size() == 3 && g_state.followed[2] == "williams",
+          "three teams followed, the fourth refused: " + std::to_string(g_state.followed.size()));
+    check(::fake::Game::last_line("followed teams:").find("three are followed already") != std::string::npos,
+          "the log says why: " + ::fake::Game::last_line("followed teams:"));
+    ask("haas");
+    check(g_state.followed.size() == 2 && g_state.followed[1] == "williams", "asking again stops following Haas");
+    c.weekend(false);
+    c.weekend(false);
+    {
+        std::lock_guard lock(g_lock);
+        update_overlay(settings());
+    }
+    adopt_overlay();
+    const auto &f = g_ov.future.followed;
+    check(f.size() == 2 && f[0].id == "ferrari" && f[0].has_delta, "after two GPs the panel shows each team's move since the last one");
+    check(f.size() == 2 && !f[0].seat[0].name.empty() && f[0].seat[0].contract > 0, "and each seat with its contract");
+    c.game_save();
+    check(save_difference(g).empty(), "the followed teams are saved " + save_difference(g));
+    ss::State copy;
+    ss::from_json(copy, ss::to_json(g_state));
+    check(copy.followed == g_state.followed && copy.interest_prev == g_state.interest_prev && copy.interest_round == g_state.interest_round,
+          "and read back as they were");
+    c.unload();
+    end();
+}
+
+// 1.2.2 (players' reports, F2 Revamp: Beganovic / dm_212): the game takes a stand-in's seat but shows it late. The
+// stand-in stays, is confirmed when the seat shows him, races, and the regular driver comes back after his round.
+void standin_shown_late(::fake::Game &g, const json::Value &baseline)
+{
+    begin("1.2.2: a stand-in the game shows late waits, is confirmed and hands the seat back after his race");
+    Career c(g, baseline, "f1_career_2026", "f1_career_2026.driver_career:{standin-late}", "george_russell");
+    c.load();
+    visit(c, g);
+    std::string in = g_state.seatable("dino_beganovic") && g_state.driver("dino_beganovic") &&
+                             g_state.driver("dino_beganovic")->team.empty()
+                         ? "dino_beganovic"
+                         : std::string();
+    if (in.empty()) {
+        auto reserve = std::find_if(g_state.game_seatable.begin(), g_state.game_seatable.end(), [](const std::string &id) {
+            const ss::Driver *d = g_state.driver(id);
+            return d && d->team.empty();
+        });
+        if (reserve != g_state.game_seatable.end())
+            in = *reserve;
+    }
+    const ss::Team *haas = g_state.team("haas_26");
+    check(!in.empty() && haas, "a free driver for Haas: " + in);
+    if (!in.empty() && haas) {
+        const std::string out = haas->seats[0];
+        g_state.standins.push_back({out, in, haas->id, 0, g_state.round + 1});
+        g_state.pending.push_back({haas->id, 0, in, "standin"});
+        g.seats_ignored = true; // the game says ok and shows nothing yet
+        visit(c, g);
+        g.seats_ignored = false;
+        check(g_state.standins.size() == 1 && !g_state.standins[0].shown, "the stand-in waits after the write");
+        check(c.game_moves(in, out), "the game seats him before the race");
+        c.session_start();
+        check(g_state.standins.size() == 1 && g_state.standins[0].shown,
+              "the session's grid confirms him: " + ::fake::Game::last_line("stand-in"));
+        c.session_end();
+        c.session_start();
+        c.lights_out();
+        c.session_end();
+        c.finish_race();
+        c.enter_hub();
+        g.frames(2.5);
+        const ss::Team *now = g_state.team("haas_26");
+        check(g_state.standins.empty() && now && now->seats[0] == out, "after his race the seat goes back to " + out);
+        check(grid_difference(c).empty(), "and the game's grid is the market's again: " + grid_difference(c));
+        check(::fake::Game::last_line("stand-in").find("called off") == std::string::npos, "and he was never called off");
     }
     c.unload();
     end();
@@ -2660,6 +2837,10 @@ int main(int argc, char **argv)
     panel_sections();
     grid_seat_states(g, baseline);
     edited_identities(g, baseline);
+    // 1.2.2
+    my_team_edited_grid(g, baseline);
+    standin_shown_late(g, baseline);
+    followed_teams(g, baseline);
 
     std::printf("\n%s\n", failures ? "plugin_test: FAILURES" : "all plugin checks passed");
     return failures ? 1 : 0;

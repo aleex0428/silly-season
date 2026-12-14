@@ -299,10 +299,70 @@ int main(int argc, char **argv)
     check(g_state.year == 2022 && g_state.real, "a real season, 2022");
     check(g_state.team("mercedes_26")->seats[1] == "george_russell", "Russell sits at Mercedes");
 
+    // 1.2.2 (players' reports): Piastri in Progressive. Each real season through to 2025: what the market tells of him
+    // (deals, moves, news) is the real history: no signing, renewal or move of Silly Season's own while it's real
+    std::printf("Piastri, 2022 to 2025: only the real history is told of him\n");
+    {
+        std::string wrong;
+        for (int year = 2022; year <= 2025 && year <= g_real_last; ++year) {
+            if (g_state.year != year) {
+                ss::start_new_season(g_state, s);
+                start_real_season(g_state.year, 22);
+            }
+            bool real_move = false;
+            for (const ss::State::RealMove &m : g_state.real_moves)
+                if (m.driver == "oscar_piastri") {
+                    real_move = true;
+                    std::printf("    %d real move: %s %s -> %s\n", year, m.kind.c_str(), m.from.c_str(), m.to.c_str());
+                }
+            for (int r = 1; r <= 22; ++r)
+                ss::complete_round(g_state, s, r, 22);
+            for (const ss::Deal &d : g_state.deals)
+                if (d.driver == "oscar_piastri" && d.year == year + 1) {
+                    std::printf("    %d deal: %s to %s (%s)%s\n", year, d.kind.c_str(), d.team.c_str(),
+                                d.stage == ss::Stage::official ? "official" : d.stage == ss::Stage::collapsed ? "collapsed" : "open",
+                                d.fake ? ", tabloid" : "");
+                    if (d.stage == ss::Stage::official && !real_move)
+                        wrong += " " + std::to_string(year) + ":" + d.kind + "->" + d.team;
+                }
+            for (const ss::NewsItem &n : g_state.news)
+                if (n.year == year && (n.title.find("PIASTRI") != std::string::npos || n.title.find("Piastri") != std::string::npos))
+                    std::printf("    %d R%-2d %-12s %s\n", year, n.round, n.kind.c_str(), n.title.c_str());
+            for (const ss::Move &m : g_state.history)
+                if (m.driver == "oscar_piastri" && m.year == year)
+                    std::printf("    %d history: %s %s -> %s\n", year, m.kind.c_str(), m.from.c_str(), m.to.c_str());
+        }
+        check(wrong.empty(), ("no signing of Silly Season's own for Piastri in a real season" + wrong).c_str());
+    }
+
     std::printf("2026: the last real year\n");
     start_real_season(2026, 24);
     check(!g_state.real && g_state.real_moves.empty(), "the market is Silly Season's own from here on");
     check(g_state.team("gm_cadillac_26") && !g_state.team("gm_cadillac_26")->seats[0].empty(), "Cadillac races in 2026");
+
+    // 1.2.2: the player is Piastri in 2022: his real move to McLaren is his career's to make, so the market tells none
+    if (g_real_first <= 2022) {
+        std::printf("2022 played as Piastri: the market tells no move of his own\n");
+        ss::init(g_state, g_baseline, kRealGroup, 7, nullptr);
+        g_state.group = kRealGroup;
+        real_people_in(g_state);
+        g_state.player = "oscar_piastri";
+        start_real_season(2022, 22);
+        ss::Settings s22;
+        s22.standins = s22.talents = s22.midseason = false;
+        for (int r = 1; r <= 22; ++r)
+            ss::complete_round(g_state, s22, r, 22);
+        std::string told;
+        for (const ss::Move &m : g_state.history)
+            if (m.driver == "oscar_piastri")
+                told += " history:" + m.kind + "->" + m.to;
+        for (const ss::NewsItem &n : g_state.news)
+            if (n.kind == "official" && (n.title.find("PIASTRI") != std::string::npos || n.title.find("Piastri") != std::string::npos))
+                told += " news:" + n.title;
+        if (!told.empty())
+            std::printf("   %s\n", told.c_str());
+        check(told.empty(), "no signing of the player's is told from the real calendar");
+    }
 
     std::printf(failures ? "%d check(s) failed\n" : "all history checks passed\n", failures);
     return failures ? 1 : 0;

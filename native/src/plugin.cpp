@@ -2725,6 +2725,15 @@ struct UiDeal {
     uint32_t col = 0;
     int until = 0;
     std::string driver_id;
+    int from = 0; // 1.2.2: the season the deal starts
+};
+
+// 1.2.2: a stand-in for a race or a few, with the round the regular driver is expected back
+struct UiStandin {
+    std::string driver, out, team, code, driver_id;
+    uint32_t col = 0;
+    int race = 0, back = 0; // back: 0 not known
+    bool pending = false;   // the game hasn't shown him in the seat yet
 };
 
 struct UiMove {
@@ -2889,8 +2898,25 @@ struct UiSuitor {
     bool open = false;
 };
 
+// 1.2.2: a team the player follows: its interest and how it moved since the last GP, and its two seats
+struct UiFollowSeat {
+    std::string id, name;
+    int contract = 0;
+    int state = 0; // 0 under contract, 1 his contract ends this season (the seat could open), 2 leaving, 3 renewed
+    std::string to; // state 2: where he goes (a team's name), or "" when he leaves the grid
+};
+struct UiFollowed {
+    std::string id, name, code, status;
+    uint32_t col = 0;
+    int interest = 0, delta = 0;
+    bool has_delta = false;
+    UiFollowSeat seat[2];
+    std::string coming; // a driver already signed for next season
+};
+
 // the player's page: his value, his contract, who wants him, what is said
 struct UiFuture {
+    std::vector<UiFollowed> followed; // 1.2.2: the teams he follows, in the order he picked them
     bool on = false;
     std::string name, team, code;
     uint32_t col = 0;
@@ -2971,6 +2997,7 @@ struct OverlayData {
     // the market
     std::vector<UiRumour> rumours;
     std::vector<UiDeal> deals;
+    std::vector<UiStandin> standins; // 1.2.2: this season's stand-ins, current and coming
     std::vector<UiMove> moves_year, history;
     std::vector<UiTeam> grid;  // next season, projected or final
     std::vector<UiTeam> teams; // this season, with their technical directors
@@ -3098,6 +3125,9 @@ std::atomic<int> g_cover_done{0};       // the season whose cover he just watche
 std::atomic<int> g_press_answer{-1};     // 0..2, from the panel or the Team HQ row
 std::atomic<int> g_press_answer_id{0};
 std::atomic<bool> g_press_from_hub{false};
+// 1.2.2: a team to follow or stop following, from Your Future (the render thread asks, the flow thread does it)
+std::mutex g_follow_lock;
+std::string g_follow_request;
 bool g_overlay_ready = false;
 
 std::string team_name_of(const ss::State &st, const std::string &id)
@@ -3201,13 +3231,22 @@ void update_overlay(const ss::Settings &s) // flow thread, g_lock held
         o.press_answers = q->answers;
     }
 
+    // 1.2.2: the season's stand-ins: the market's own and, in history mode, the real season's told so far
+    for (const ss::State::Standin &sb : st.standins)
+        if (const ss::Team *t = team_of(sb.team))
+            o.standins.push_back({dname(sb.in), dname(sb.out), t->name, t->code, sb.in, t->colour, sb.race, sb.race + 1, !sb.shown});
+    for (const ss::State::RealChange &c : st.real_changes)
+        if (c.told && c.kind != "replace" && (c.until > st.round || (c.until == 0 && c.round > st.round)))
+            if (const ss::Team *t = team_of(c.team))
+                o.standins.push_back({dname(c.in), dname(c.out), t->name, t->code, c.in, t->colour, c.round, c.until, false});
+
     for (auto it = st.deals.rbegin(); it != st.deals.rend(); ++it) {
         const ss::Team *t = team_of(it->team);
         if (!t)
             continue;
         if (it->stage == ss::Stage::official && !it->fake) {
             ++o.done_deals;
-            o.deals.push_back({dname(it->driver), t->name, t->code, it->kind, t->colour, it->until, it->driver});
+            o.deals.push_back({dname(it->driver), t->name, t->code, it->kind, t->colour, it->until, it->driver, it->year});
             continue;
         }
         if (it->stage == ss::Stage::collapsed || it->kind == "renewal")
@@ -3800,14 +3839,32 @@ void update_overlay(const ss::Settings &s) // flow thread, g_lock held
             o.standings.push_back(std::move(u));
         }
         std::unordered_map<std::string, int> game_order;
-        for (const GameTables::D &g : tables.drivers)
+        for (const GameTables::D &g : tables.drivers) {
+            bool found = false;
             for (UiStanding &u : o.standings)
                 if (u.id == g.id) {
                     u.points = g.points;
                     u.wins = g.wins;
                     u.podiums = g.podiums;
                     game_order[u.id] = g.position;
+                    found = true;
                 }
+            // 1.2.2: a driver in the game's table whose races the market hasn't counted (an edited My Team grid in
+            // players' reports showed empty standings): the table is the game's, so he is in it too
+            if (!found)
+                if (const ss::Driver *d = st.driver(g.id)) {
+                    UiStanding u;
+                    u.id = g.id;
+                    u.name = dname(g.id);
+                    team_look(*d, u.code, u.col);
+                    u.points = g.points;
+                    u.wins = g.wins;
+                    u.podiums = g.podiums;
+                    u.player = g.id == st.player;
+                    game_order[u.id] = g.position;
+                    o.standings.push_back(std::move(u));
+                }
+        }
         std::sort(o.standings.begin(), o.standings.end(), [&](const UiStanding &a, const UiStanding &b) {
             auto ga = game_order.find(a.id), gb = game_order.find(b.id);
             if (ga != game_order.end() && gb != game_order.end())
@@ -3865,6 +3922,55 @@ void update_overlay(const ss::Settings &s) // flow thread, g_lock held
                 if (!t)
                     continue;
                 f.suitors.push_back({t->id, t->name, t->code, x.status, t->colour, x.interest, x.seat_open});
+            }
+            // 1.2.2: the followed teams
+            for (const std::string &id : st.followed) {
+                const ss::Team *t = team_of(id);
+                if (!t)
+                    continue;
+                UiFollowed u;
+                u.id = t->id;
+                u.name = t->name;
+                u.code = t->code;
+                u.col = t->colour;
+                for (const UiSuitor &x : f.suitors)
+                    if (x.id == t->id) {
+                        u.interest = x.interest;
+                        u.status = x.status;
+                    }
+                if (auto prev = st.interest_prev.find(t->id); prev != st.interest_prev.end()) {
+                    u.has_delta = true;
+                    u.delta = u.interest - prev->second;
+                }
+                for (int k = 0; k < 2; ++k) {
+                    UiFollowSeat &seat = u.seat[k];
+                    const ss::Driver *d = st.driver(t->seats[static_cast<size_t>(k)]);
+                    if (!d)
+                        continue;
+                    seat.id = d->id;
+                    seat.name = dname(d->id);
+                    seat.contract = d->contract;
+                    bool leaving = d->contract <= st.year || d->retiring || d->wants_out || d->released;
+                    seat.state = leaving ? 1 : 0;
+                    for (const ss::Deal &deal : st.deals)
+                        if (deal.driver == d->id && !deal.fake && deal.stage == ss::Stage::official && deal.year == st.year + 1) {
+                            if (deal.team == t->id) {
+                                seat.state = 3;
+                                seat.contract = deal.until;
+                            } else {
+                                seat.state = 2;
+                                const ss::Team *to = team_of(deal.team);
+                                seat.to = to ? to->name : "";
+                            }
+                        }
+                    if (d->retiring && seat.state != 3)
+                        seat.state = 2;
+                }
+                for (const ss::Deal &deal : st.deals)
+                    if (deal.team == t->id && !deal.fake && deal.stage == ss::Stage::official && deal.year == st.year + 1 &&
+                        deal.kind != "renewal" && u.coming.empty())
+                        u.coming = dname(deal.driver);
+                f.followed.push_back(std::move(u));
             }
             for (const UiNews &n : o.news)
                 if ((n.kind == "player" || n.kind == "press_reply" || n.kind == "press") && f.stories.size() < 6)
@@ -4391,6 +4497,45 @@ int seat_shows(const ss::State::SeatCheck &k)
     return best;
 }
 
+// 1.2.2 (players' reports, F2 Revamp: Beganovic / dm_212): g_lock held, at Team HQ with this visit's read of the rows and
+// before the rounds are completed. A stand-in the rows hadn't shown at its write is settled by who has the seat now:
+// him (confirmed), another driver than the one he stood in for (called off), or the regular driver once the stand-in's
+// race is over (called off: the game never seated him). Until then it waits.
+void check_standins(int completed)
+{
+    if (!g_grid_valid_now || g_last_seats_owner != rows_owner())
+        return;
+    std::vector<ss::State::Standin> off;
+    for (ss::State::Standin &sb : g_state.standins) {
+        if (sb.shown)
+            continue;
+        if (seat_shows({sb.team, sb.in, sb.seat})) {
+            sb.shown = 1;
+            log("[silly-season] stand-in: %s is in %s's car now; confirmed", sb.in.c_str(), sb.team.c_str());
+            continue;
+        }
+        std::string who;
+        for (const RealSeat &s : g_last_seats)
+            if (!s.human && s.seat == sb.seat && team_by_stat(s.team) == sb.team)
+                who = driver_for_stat(s.driver);
+        if (!who.empty() && who != sb.out) {
+            log("[silly-season] stand-in: %s seat %d holds %s, not %s or %s; the stand-in is called off", sb.team.c_str(),
+                sb.seat, who.c_str(), sb.in.c_str(), sb.out.c_str());
+            off.push_back(sb);
+        } else if (sb.race <= completed) {
+            log("[silly-season] stand-in: round %d is over and %s seat %d still holds %s; the game never seated %s, the "
+                "stand-in is called off", sb.race, sb.team.c_str(), sb.seat, who.empty() ? sb.out.c_str() : who.c_str(),
+                sb.in.c_str());
+            off.push_back(sb);
+        } else {
+            log("[silly-season] stand-in: %s isn't in %s seat %d yet; it waits for the game", sb.in.c_str(), sb.team.c_str(),
+                sb.seat);
+        }
+    }
+    for (const ss::State::Standin &sb : off)
+        ss::cancel_standin(g_state, sb.team, sb.seat, sb.in);
+}
+
 std::string season_grid_key()
 {
     std::vector<std::string> seats;
@@ -4772,6 +4917,9 @@ void on_hub()
                 pos->rounds, g_state.year);
             ss::season_preview(g_state, s);
         }
+        // 1.2.2: stand-ins the rows hadn't shown, settled by who has the seat before their round closes
+        if (!turning)
+            check_standins(completed);
         // the game's results, each round once: those behind the market now, those ahead with their round
         take_season_results();
         if (g_results_rounds < 0 && !g_results.empty() && g_state.counted_as(g_state.round + 1) == '-') {
@@ -4831,17 +4979,24 @@ void on_hub()
         const bool has_standin = std::any_of(now.begin(), now.end(), [](const ss::SeatChange &c) { return c.reason == "standin"; });
         std::vector<career::Result> results;
         apply_changes(now, "mid-season", has_standin ? &results : nullptr);
+        // 1.2.2 (players' reports, F2 Revamp): a stand-in the rows don't show right after its write isn't called off at
+        // once: the game can be slow to update its grid. It waits for the next read of the seat (check_standins).
         if (has_standin && sync_real_grid())
             for (size_t i = 0; i < now.size() && i < results.size(); ++i) {
                 const ss::SeatChange &c = now[i];
-                if (c.reason != "standin" || results[i] != career::Result::ok || seat_shows({c.team, c.driver, c.seat}) == 2)
+                if (c.reason != "standin" || results[i] != career::Result::ok)
                     continue;
-                ss::cancel_standin(g_state, c.team, c.seat, c.driver);
-                log("[silly-season] mid-season: %s was not in %s seat %d after the write; stand-in called off",
-                    c.driver.c_str(), c.team.c_str(), c.seat);
+                for (ss::State::Standin &sb : g_state.standins)
+                    if (sb.team == c.team && sb.seat == c.seat && sb.in == c.driver) {
+                        sb.shown = seat_shows({c.team, c.driver, c.seat}) ? 1 : 0;
+                        if (!sb.shown)
+                            log("[silly-season] mid-season: %s isn't in %s seat %d yet after the write; the stand-in waits "
+                                "for the game to show who has the seat", c.driver.c_str(), c.team.c_str(), c.seat);
+                    }
             }
     }
     tm.mark("seats");
+    ss::snapshot_interest(g_state, s); // 1.2.2: each team's interest at this GP, for the followed teams' change
     g_state.player_name = s.lang == "en" ? "You" : "Tú";
     if (market_running && g_state.round > 0 && (g_state.round > round_before || g_state.year != year_before))
         ++g_report_seq; // a race since the last visit: the report after it
@@ -4936,6 +5091,29 @@ void frame_tick(double dt, void *)
             }
         }
         tm.mark("press answer");
+    }
+    // 1.2.2: a team followed or no longer followed from Your Future
+    {
+        std::string team;
+        {
+            std::lock_guard fl(g_follow_lock);
+            team.swap(g_follow_request);
+        }
+        if (!team.empty()) {
+            std::lock_guard lock(g_lock);
+            if (g_loaded) {
+                bool was = std::find(g_state.followed.begin(), g_state.followed.end(), team) != g_state.followed.end();
+                if (ss::toggle_follow(g_state, team)) {
+                    log("[silly-season] followed teams: %s %s (%zu of 3)", was ? "stopped following" : "following", team.c_str(),
+                        g_state.followed.size());
+                    update_overlay(settings());
+                    save_state("followed teams");
+                } else {
+                    log("[silly-season] followed teams: %s not added, three are followed already", team.c_str());
+                }
+            }
+            tm.mark("followed teams");
+        }
     }
     // the awards ceremony and the season's cover were watched: once a season each
     for (auto [flag, field] : {std::pair{&g_awards_done, &ss::State::awards_shown}, std::pair{&g_cover_done, &ss::State::cover_shown}})
@@ -5085,6 +5263,18 @@ bool take_grid(std::span<const events::Entrant> entrants, const char *where)
                 "track isn't counted; more cars than the career has seats usually come from another addon's entry list",
                 where, extra, list.c_str(), extra > 6 ? ", ..." : "");
         }
+    }
+    // 1.2.2: a stand-in the rows hadn't shown yet races in this session: the game seated him after all
+    for (ss::State::Standin &sb : g_state.standins) {
+        if (sb.shown)
+            continue;
+        for (const ss::GridCar &c : cars)
+            if (!c.human && driver_label(c.driver) == sb.in) { // by the driver: the entrants' team ids can differ
+                sb.shown = 1;
+                log("[silly-season] grid seen at %s: %s races for %s; the stand-in the rows hadn't shown is confirmed", where,
+                    sb.in.c_str(), sb.team.c_str());
+                break;
+            }
     }
     if (unidentified == 0) {
         g_grid = std::move(cars);

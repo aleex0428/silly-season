@@ -504,6 +504,11 @@ static int run_bench(SwoftyApi &api)
     return 0;
 }
 
+// the panel's ui, not the SDK's swofty::ui (since its 1.10 headers): looked up from the anonymous namespace first
+namespace {
+void load_panel_textures() { ui::load_textures(); }
+}
+
 int main(int argc, char **argv)
 {
     if (argc < 3) {
@@ -521,7 +526,7 @@ int main(int argc, char **argv)
     api.setting = preview::no_setting;
     api.overlay = &preview::table;
     swofty::api = &api;
-    ui::load_textures();
+    load_panel_textures();
 
     std::string lang = argc > 3 ? argv[3] : "en";
     int rounds = argc > 4 ? std::atoi(argv[4]) : 6;
@@ -579,6 +584,24 @@ int main(int argc, char **argv)
             away_id = id;
             break;
         }
+    // 1.2.2: a stand-in in the next round, still to show in the game, for the Deals page
+    if (g_state.standins.empty())
+        for (const ss::Team &t : g_state.teams) {
+            if (t.id != "haas" || t.seats[0].empty())
+                continue;
+            for (auto &[id, d] : g_state.drivers)
+                if (d.team.empty() && !d.retired && !d.regen && d.kind == "f1" && id != "player" && id != away_id) {
+                    g_state.standins.push_back({t.seats[0], id, t.id, 0, g_state.round + 1, 0});
+                    break;
+                }
+            break;
+        }
+    // 1.2.2: two followed teams, with their interest at the GP before
+    g_state.followed = {"ferrari", "haas"};
+    ss::snapshot_interest(g_state, s);
+    g_state.interest_prev = g_state.interest_now;
+    g_state.interest_prev["ferrari"] -= 9;
+    g_state.interest_prev["haas"] += 4;
     // a save round trip, then the chosen language: what the plugin does after loading a career
     ss::from_json(g_state, ss::to_json(g_state));
     g_state.player_name = lang == "en" ? "You" : "Tú";
