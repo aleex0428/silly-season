@@ -1,10 +1,12 @@
 # Silly Season for F1 25 (Swofty Launcher)
 
+![Silly Season](docs/logo-header.png)
+
 A living driver market for F1 25's **Career mode**. Through the season rumours appear; some turn into talks and official
 signings, others are denied. Veterans announce their retirement, impatient teams sack underperforming drivers and the
 academies promote their F2 youngsters. When a new season starts, the game's grid really changes.
 
-- **Addon:** `alexs.silly-season` 1.2.2
+- **Addon:** `alexs.silly-season` 1.2.3
 - **Requires:** Swofty Launcher 1.10.86 or later and F1 25 on Steam
 - **Careers:** Driver Career and My Team (where the game makes the moves: see Known limits) for 2026 (`f1_career_2026`) and 2025 (`f1_career_2025`), and Progressive
   Career on the Swofty Seasons (`swofty.swofty-seasons-progressive`) in history mode. Careers from other addons keep

@@ -26,9 +26,9 @@ std::string field(db::Cursor &row, const char *name)
 std::string display_text(std::string value)
 {
     if (value.rfind("lng_", 0) != 0)
-        return value;
+        return ss::clean_markup(value);
     auto text = lang::text(value);
-    return text && *text != value ? *text : std::string();
+    return text && *text != value ? ss::clean_markup(*text) : std::string(); // 1.2.3: {o:upper}...{/o} rendered
 }
 
 std::string driver_display_name(std::string first, std::string last)
@@ -443,6 +443,14 @@ void refresh_game_identities()
                     team->name = std::move(name);
                 if (std::string code = game_pool::display_text(game_pool::field(row, "display_name_code")); !code.empty())
                     team->code = std::move(code);
+                // 1.2.3 (players' reports): the colour an editor set too (Grid Editor, Team Names): the menu colour,
+                // a signed ARGB integer; 0 or an unreadable value keeps the baseline's
+                if (std::string col = game_pool::field(row, "ui_team_colour"); !col.empty()) {
+                    char *end = nullptr;
+                    long long argb = std::strtoll(col.c_str(), &end, 10);
+                    if (end && *end == 0 && argb != 0)
+                        team->colour = static_cast<uint32_t>(argb) & 0xFFFFFFu;
+                }
             }
     g_identity_language = std::move(locale);
 }

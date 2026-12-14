@@ -16,7 +16,7 @@ constexpr uint32_t kDanger = 0xFF453AFF, kDangerText = 0xFF6961FF;
 constexpr uint32_t kText = 0xF4F5F8FF, kText2 = 0xA9ACBAFF, kMuted = 0x6E7180FF;
 constexpr uint32_t kCard = 0x1A1C26FF, kCard2 = 0x14161EFF, kCardHi = 0x232633FF, kLine = 0xFFFFFF14;
 
-bool g_tex_shadow = false, g_tex_glow = false, g_tex_hatch = false;
+bool g_tex_shadow = false, g_tex_glow = false, g_tex_hatch = false, g_tex_mark = false;
 // the "Panel effects" option off: no shadows, glows, weave or entrance animations (paint thread only)
 bool g_lite = false;
 
@@ -28,7 +28,9 @@ inline void load_textures()
     g_tex_glow = b == ov::Result::ok || b == ov::Result::late;
     ov::Result c = ov::load_image("ss_hatch", "data/ui/hatch.png"); // 1.1.4: the weave as a tile
     g_tex_hatch = c == ov::Result::ok || c == ov::Result::late;
-    swofty::log("[silly-season] overlay textures: shadow %s, glow %s", ov::name(a), ov::name(b));
+    ov::Result m = ov::load_image("ss_mark", "data/ui/mark.png"); // 1.2.3: the SS monogram
+    g_tex_mark = m == ov::Result::ok || m == ov::Result::late;
+    swofty::log("[silly-season] overlay textures: shadow %s, glow %s, mark %s", ov::name(a), ov::name(b), ov::name(m));
 }
 
 // seconds since the overlay first drew: drives pulses, the ticker and the light sweeps
@@ -590,15 +592,17 @@ inline void icon(ov::Paint *p, Icon i, float cx, float cy, float s, uint32_t c, 
 }
 
 // the Silly Season mark: a red slanted badge with two white strokes
+// 1.2.3: the SS monogram (tools/make_logo.py, option B): a red rounded tile, centred in the 1.45 x h box the old
+// "//" mark took, so every caller's text stays where it was. The texture when it loaded, else drawn
 inline void logo(ov::Paint *p, float x, float y, float h, float k)
 {
-    float w = h * 1.45f, sk = h * 0.42f;
-    glow(p, x + w / 2, y + h / 2, h * 1.6f, 0xE1060050);
-    para(p, x, y, w, h, sk, kRed);
-    para(p, x + sk * 0.5f, y, w - sk * 0.5f, h * 0.45f, sk * 0.45f, 0xFFFFFF1A);
-    float sw = h * 0.16f;
-    para(p, x + w * 0.30f, y + h * 0.2f, sw + h * 0.6f * 0.42f, h * 0.6f, h * 0.6f * 0.42f, 0xFFFFFFFF);
-    para(p, x + w * 0.52f, y + h * 0.2f, sw + h * 0.6f * 0.42f, h * 0.6f, h * 0.6f * 0.42f, 0xFFFFFFB0);
+    (void)k;
+    float w = h * 1.45f, tx = x + (w - h) / 2;
+    glow(p, tx + h / 2, y + h / 2, h * 1.4f, 0xE1060040);
+    if (g_tex_mark && ov::image(p, "ss_mark", tx, y, h, h) == ov::Result::ok)
+        return;
+    ov::rect_rounded(p, tx, y, h, h, h * 0.22f, kRed);
+    ov::text(p, tx + h / 2, y + h / 2, ts(h * 0.56f, 0xF5F5F7FF, ov::align::center | ov::align::middle, -0.02f * h), "SS");
 }
 
 // what a news item is, as a label and a colour
@@ -749,15 +753,18 @@ constexpr PageDef kPages[] = {
      "Drivers without a seat, ranked by potential", 0x40C8E0FF},
     {ui::Icon::history, "Historial", "History", "Cada movimiento que ha hecho el mercado", "Every move the market has made",
      0xA0A3B1FF},
+    // 1.2.3
+    {ui::Icon::contracts, "Asientos", "Seat Audit", "Cada asiento en el mercado y en el juego, y la última lectura de la parrilla",
+     "Every seat in the market and in the game, and the last read of the grid", 0x30D158FF},
 };
 constexpr int kPageCount = static_cast<int>(sizeof kPages / sizeof kPages[0]);
-enum PageId { P_PADDOCK, P_NEWS, P_PRESS, P_FUTURE, P_RUMOURS, P_DEALS, P_TRANSFERS, P_GRID, P_STANDINGS, P_DRIVERS, P_CONTRACTS, P_STOCK, P_F2, P_SCOUT, P_STAFF, P_FREE, P_HISTORY };
-static_assert(P_HISTORY + 1 == static_cast<int>(sizeof kPages / sizeof kPages[0]), "kPages and PageId must match");
+enum PageId { P_PADDOCK, P_NEWS, P_PRESS, P_FUTURE, P_RUMOURS, P_DEALS, P_TRANSFERS, P_GRID, P_STANDINGS, P_DRIVERS, P_CONTRACTS, P_STOCK, P_F2, P_SCOUT, P_STAFF, P_FREE, P_HISTORY, P_AUDIT };
+static_assert(P_AUDIT + 1 == static_cast<int>(sizeof kPages / sizeof kPages[0]), "kPages and PageId must match");
 
 // 1.1.4: the panel's five sections, each a run of pages shown as tabs. kOrder lists every page once, section by
 // section: Q/E step through it, 1-5 (LT/RT) jump between the sections
-constexpr int kOrder[] = {P_PADDOCK, P_NEWS, P_RUMOURS, P_DEALS,     P_TRANSFERS, P_FUTURE, P_PRESS, P_GRID,   P_STANDINGS,
-                          P_DRIVERS, P_CONTRACTS, P_STOCK, P_F2, P_SCOUT, P_FREE, P_STAFF, P_HISTORY};
+constexpr int kOrder[] = {P_PADDOCK, P_NEWS, P_RUMOURS, P_DEALS,     P_TRANSFERS, P_FUTURE, P_PRESS, P_GRID,   P_AUDIT,
+                          P_STANDINGS, P_DRIVERS, P_CONTRACTS, P_STOCK, P_F2, P_SCOUT, P_FREE, P_STAFF, P_HISTORY};
 static_assert(sizeof kOrder / sizeof kOrder[0] == sizeof kPages / sizeof kPages[0], "kOrder lists every page once");
 struct SectionDef {
     ui::Icon icon;
@@ -766,9 +773,9 @@ struct SectionDef {
 };
 constexpr SectionDef kSections[] = {{ui::Icon::paddock, "MERCADO", "MARKET", 0, 5},
                                     {ui::Icon::future, "TÚ", "YOU", 5, 2},
-                                    {ui::Icon::grid, "PARRILLA", "GRID", 7, 5},
-                                    {ui::Icon::f2, "CANTERA", "TALENT", 12, 4},
-                                    {ui::Icon::history, "ARCHIVO", "ARCHIVE", 16, 1}};
+                                    {ui::Icon::grid, "PARRILLA", "GRID", 7, 6},
+                                    {ui::Icon::f2, "CANTERA", "TALENT", 13, 4},
+                                    {ui::Icon::history, "ARCHIVO", "ARCHIVE", 17, 1}};
 constexpr int kSectionCount = static_cast<int>(sizeof kSections / sizeof kSections[0]);
 
 inline int order_of(int page)
@@ -4131,6 +4138,140 @@ float awards_block(const Ctx &c, float y0)
     return y - y0 + 14 * k;
 }
 
+// 1.2.3: Seat Audit: every seat in the market against the game's rows, the reserves, who the game lets race, and when
+// the grid was last read
+// 1.2.3: Roster Recovery from Seat Audit: R arms it, R again within 15 s asks the flow thread to rebuild (Team HQ only)
+void request_rebuild()
+{
+    int64_t now = ms_now();
+    if (g_rebuild_armed && now - g_rebuild_armed_ms.load() <= 15000) {
+        g_rebuild_armed = false;
+        g_rebuild_request = true;
+    } else {
+        g_rebuild_armed = true;
+        g_rebuild_armed_ms = now;
+    }
+}
+
+float page_audit(const Ctx &c, float y0)
+{
+    const UiAudit &a = g_ov.audit;
+    float k = c.k, y = y0;
+    const bool at_hq = g_at_hq.load();
+    if (at_hq && !ui4::typing && (c.in.key_pressed('R') || c.in.pad_hit(ov::pad::x)))
+        request_rebuild();
+    // Roster Recovery's line: what R does, armed or not, or why it waits for Team HQ
+    {
+        float h = 50 * k;
+        if (c.visible(y, h)) {
+            Reveal r(c);
+            bool armed = g_rebuild_armed.load();
+            uint32_t col = !at_hq ? 0x8E9AAFFF : armed ? ui::kDanger : ui::kAmber;
+            ui::card(c.p, c.area.x, y, c.area.w, h, k, false, col);
+            ov::TextStyle ls = ui::ts(15 * k, armed ? ui::kText : ui::kText2, ov::align::left | ov::align::middle);
+            const char *line = !at_hq ? c.T("Rehacer el mercado con la parrilla cargada: solo en Team HQ.",
+                                            "Rebuild the market from the loaded grid: at Team HQ only.")
+                               : armed ? c.T("Pulsa R (X) otra vez para rehacer el mercado con esta parrilla. Antes se guarda una copia.",
+                                             "Press R (X) again to rebuild the market from this grid. A copy is kept first.")
+                                       : c.T("R (X): rehacer el mercado con la parrilla cargada (tras restaurar o cambiar de temporada).",
+                                             "R (X): rebuild the market from the loaded grid (after a restore or a season change).");
+            ov::text(c.p, c.area.x + 18 * k, y + h / 2, ls, ui::fit(c.p, ls, line, c.area.w - 36 * k));
+        }
+        y += h + 14 * k;
+    }
+    // the summary: how many seats agree, wait, differ or weren't read, and the last read
+    {
+        struct Kpi {
+            int n;
+            const char *es, *en;
+            uint32_t col;
+        } kpis[] = {{a.same, "IGUALES", "MATCHING", ui::kGreen},
+                    {a.waiting, "POR CONFIRMAR", "TO CONFIRM", ui::kAmber},
+                    {a.differ, "DISTINTOS", "DIFFERENT", ui::kDanger},
+                    {a.unread, "SIN LEER", "NOT READ", 0x8E9AAFFF}};
+        float gap = 12 * k, w = (c.area.w - gap * 4) / 5, h = 84 * k;
+        if (c.visible(y, h)) {
+            Reveal r(c);
+            for (int i = 0; i < 4; ++i) {
+                float x = c.area.x + i * (w + gap);
+                ui::card(c.p, x, y, w, h, k, false, kpis[i].col);
+                ov::text(c.p, x + 18 * k, y + 16 * k, ui::lifted(ui::ts(30 * k, ui::kText, ov::align::left | ov::align::top), k),
+                         std::to_string(kpis[i].n));
+                ov::text(c.p, x + 18 * k, y + 58 * k, ui::ts(12 * k, ui::kMuted, ov::align::left | ov::align::top, 1.4f * k),
+                         c.T(kpis[i].es, kpis[i].en));
+            }
+            float x = c.area.x + 4 * (w + gap);
+            ui::card(c.p, x, y, w, h, k, false, a.read ? ui::kGreen : ui::kAmber);
+            ov::text(c.p, x + 18 * k, y + 16 * k, ui::lifted(ui::ts(24 * k, ui::kText, ov::align::left | ov::align::top), k),
+                     a.at.empty() ? std::string("-") : a.at);
+            ov::text(c.p, x + 18 * k, y + 58 * k, ui::ts(12 * k, ui::kMuted, ov::align::left | ov::align::top, 1.4f * k),
+                     a.read ? c.T("ÚLTIMA LECTURA", "LAST READ") : c.T("SIN LECTURA EN ESTA VISITA", "NOT READ THIS VISIT"));
+        }
+        y += h + 22 * k;
+    }
+    y += section_title(c, c.area.x, y, c.T("ASIENTOS", "SEATS"), c.T("el mercado y lo que muestra el juego", "the market and what the game shows"));
+    for (const UiAuditTeam &t : a.teams) {
+        float h = 58 * k;
+        bool picked = pick_row(c, c.area.x, y, c.area.w, h, t.id, ui4::K_TEAM);
+        if (c.visible(y, h)) {
+            Reveal r(c, 8);
+            ui::card(c.p, c.area.x, y, c.area.w, h, k, c.hover(c.area.x, y, c.area.w, h), ui::rgb(t.col));
+            pick_mark(c, c.area.x, y, c.area.w, h, picked);
+            float x = c.area.x + 16 * k;
+            ui::team_chip(c.p, x, y + h / 2 - 11 * k, t.code, t.col, k, 22);
+            ov::TextStyle tn = ui::ts(15 * k, ui::kText, ov::align::left | ov::align::middle);
+            ov::text(c.p, x + 66 * k, y + h / 2, tn, ui::fit(c.p, tn, t.name, 150 * k));
+            float colw = (c.area.w - 250 * k - 230 * k) / 2;
+            for (int s = 0; s < 2; ++s) {
+                const UiAuditSeat &seat = t.seat[s];
+                float sx = c.area.x + 250 * k + s * colw;
+                ov::TextStyle dn = ui::ts(15 * k, ui::kText2, ov::align::left | ov::align::middle);
+                ov::text(c.p, sx, y + h / 2 - 9 * k, dn,
+                         ui::fit(c.p, dn, seat.driver.empty() ? std::string(c.T("(libre)", "(open)")) : seat.driver, colw - 20 * k));
+                std::string label;
+                uint32_t col = 0x8E9AAFFF;
+                switch (seat.state) {
+                case 0: label = c.T("IGUAL EN EL JUEGO", "SAME IN THE GAME"); col = ui::kGreen; break;
+                case 1: label = c.T("POR CONFIRMAR", "TO CONFIRM"); col = ui::kAmber; break;
+                case 2: label = std::string(c.T("EL JUEGO: ", "GAME: ")) + seat.game; col = ui::kDanger; break;
+                case 3: label = std::string(c.T("SUPLENTE: ", "STAND-IN: ")) + seat.game; col = 0xFF9F0AFF; break;
+                case 5: label = c.T("TÚ", "YOU"); col = ui::kBlue; break;
+                default: label = c.T("SIN LEER", "NOT READ"); break;
+                }
+                ui::tag(c.p, sx, y + h / 2 + 3 * k, ui::fit(c.p, ui::ts(10 * k), label, colw - 30 * k), col, k, 10);
+            }
+            ov::TextStyle rs = ui::ts(13 * k, ui::kMuted, ov::align::right | ov::align::middle);
+            std::string res = t.reserve.empty() ? std::string(c.T("sin reserva", "no reserve"))
+                                                : std::string(c.T("reserva: ", "reserve: ")) + t.reserve;
+            ov::text(c.p, c.area.x + c.area.w - 18 * k, y + h / 2, rs, ui::fit(c.p, rs, res, 210 * k));
+        }
+        y += h + 8 * k;
+    }
+    // who the game would let race, without a seat now
+    y += 14 * k;
+    char note[24];
+    std::snprintf(note, sizeof note, "%d", a.free_seatable);
+    y += section_title(c, c.area.x, y, c.T("LIBRES QUE EL JUEGO DEJA CORRER", "FREE DRIVERS THE GAME LETS RACE"), note);
+    if (a.free_best.empty()) {
+        y += empty_note(c, c.area.x, y, 0, ui::Icon::free, c.T("Ninguno en la última lectura.", "None at the last read."));
+    } else {
+        std::string line;
+        for (const std::string &n : a.free_best)
+            line += (line.empty() ? "" : "  ·  ") + n;
+        if (a.free_seatable > static_cast<int>(a.free_best.size()))
+            line += "  ·  +" + std::to_string(a.free_seatable - static_cast<int>(a.free_best.size()));
+        float h = 54 * k;
+        if (c.visible(y, h)) {
+            Reveal r(c, 8);
+            ui::card(c.p, c.area.x, y, c.area.w, h, k);
+            ov::TextStyle ls = ui::ts(15 * k, ui::kText2, ov::align::left | ov::align::middle);
+            ov::text(c.p, c.area.x + 18 * k, y + h / 2, ls, ui::fit(c.p, ls, line, c.area.w - 36 * k));
+        }
+        y += h + 8 * k;
+    }
+    return y - y0;
+}
+
 float page_history(const Ctx &c, float y0)
 {
     const OverlayData &d = g_ov;
@@ -4849,6 +4990,8 @@ void draw_board(ov::Paint *p, const ov::Input &in, float dt)
             hint({"F"}, {"Y"}, T("filtrar", "filter"));
         else if (tab == P_FUTURE && d.future.on)
             hint({"P"}, {"X"}, T("seguir equipo", "follow team")); // 1.2.2
+        else if (tab == P_AUDIT && g_at_hq.load())
+            hint({"R", "R"}, {"X", "X"}, T("rehacer mercado", "rebuild market")); // 1.2.3
         hint({"Enter"}, {"A"}, T("ficha", "details"));
         hint({panel_key_label(), "Esc"}, {"B"}, T("cerrar", "close"));
         // where you are: the section and the page's place in it
@@ -4962,6 +5105,7 @@ void draw_board(ov::Paint *p, const ov::Input &in, float dt)
         case P_STAFF: h = page_staff(c, y0); break;
         case P_FREE: h = page_drivers(c, y0, true); break;
         case P_HISTORY: h = page_history(c, y0); break;
+        case P_AUDIT: h = page_audit(c, y0); break;
         default: break;
         }
         if (slide != 0)

@@ -1,3 +1,21 @@
+# 1.2.3
+
+Added
+- **Restoring a career keeps its market.** Silly Season keeps the market as it stood at each of the last eight GPs. When you restore an older backup of your career (launcher 1.11.9: Saves → Careers → Restore), the market goes back to that GP: what it told after it is gone, so nothing is announced twice. Further back than eight GPs, it starts a new market as before, and keeps a copy of the old one.
+- **Seat Audit** (F7, in the Grid section). Every seat in the market against what the game shows: the same, still to confirm, different (and who the game has there), a stand-in, or not read. It also shows each team's reserve, the free drivers the game lets race, and when the grid was last read.
+- **Roster Recovery** (F7, on Seat Audit, at Team HQ). R (X on a controller) makes the market take the grid loaded now, after a restore or a season change. Press it twice within 15 seconds to confirm. A copy of the market is kept first; values, contracts and the season so far stay, and what waited on the old grid (seat checks, stand-ins, pending moves, open talks) is dropped.
+
+Improved
+- **A new logo.** The SS monogram on Silly Season's red: a cleaner icon that reads at the launcher's small sizes, and the same mark in the F7 header, the Team HQ card and every notice. The README has the new header.
+- **My Team with the 2026 telemetry** (launcher 1.11.9). When no row of the career says who the human is, the cars the telemetry marks as yours tell your team and your team-mate.
+- **Diagnostics in the log.** Once a career: the launcher core and API, the mode, the data group, the season taken, and how many seats differ from the game or weren't read. A running market's seats changed by the game, an editor or another addon are now named as such.
+
+Fixed (players' reports)
+- **Team colours from the Grid Editor.** The market already took the edited team names; it now takes their colours too, from the loaded game database, in F7, the cards and every notice.
+- **"{o:upper}M{/o}{o:lower}c{/o}..." in team names.** The game's text formatting in a name (McLaren's) is now shown as the game shows it, in menus, news and notices. Saves of earlier versions are cleaned when they load.
+- **My Team racing as a driver of the game** (Jak Crawford, signed at the start). He no longer shows as a free agent, an F2 driver or another team's academy driver, and the market never tries to sign him.
+- **The Team HQ tab on the loading screen.** It can still be opened while the game loads the next session; there, opening the market and answering the press now do nothing (the question waits for the next Team HQ).
+
 # 1.2.2
 
 Added

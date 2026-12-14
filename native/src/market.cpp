@@ -507,6 +507,34 @@ const Driver *State::driver(std::string_view id) const
     return it == drivers.end() ? nullptr : &it->second;
 }
 
+std::string clean_markup(const std::string &s)
+{
+    if (s.find('{') == std::string::npos)
+        return s;
+    std::string out;
+    int mode = 0; // 1 upper, 2 lower
+    for (size_t i = 0; i < s.size();) {
+        if (s[i] == '{') {
+            size_t end = s.find('}', i);
+            if (end != std::string::npos && end - i <= 24) {
+                std::string tag = s.substr(i + 1, end - i - 1);
+                for (char &c : tag)
+                    c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+                bool known = tag.rfind("o:", 0) == 0 || tag.rfind("/", 0) == 0 || tag.find(':') != std::string::npos;
+                if (known) {
+                    mode = tag == "o:upper" ? 1 : tag == "o:lower" ? 2 : tag[0] == '/' ? 0 : mode;
+                    i = end + 1;
+                    continue;
+                }
+            }
+        }
+        unsigned char c = static_cast<unsigned char>(s[i]);
+        out += c < 0x80 ? static_cast<char>(mode == 1 ? std::toupper(c) : mode == 2 ? std::tolower(c) : c) : s[i];
+        ++i;
+    }
+    return out;
+}
+
 bool State::shielded(const std::string &id) const
 {
     if (protected_ids.count(id))
@@ -4410,6 +4438,15 @@ bool from_json(State &st, const Value &v)
     out.scout_told = static_cast<int>(v["scout_told"].as_int());
     out.reveal_year = static_cast<int>(v["reveal_year"].as_int());
     out.observer = v["observer"].as_bool(); // a save from before: the plugin sets it again from the career's mode
+    // 1.2.3: names and stories a save took with the game's text markup in them
+    for (Team &t : out.teams)
+        t.name = clean_markup(t.name);
+    for (auto &[id, d] : out.drivers)
+        d.name = clean_markup(d.name);
+    for (NewsItem &n : out.news) {
+        n.title = clean_markup(n.title);
+        n.body = clean_markup(n.body);
+    }
     // 1.2.2 (a save from before: nothing followed, no interest kept)
     if (const json::Array *followed = v["followed"].if_array())
         for (const Value &t : *followed)

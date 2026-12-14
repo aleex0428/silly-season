@@ -1717,6 +1717,13 @@ bool g_grid_read_now = false;     // 1.1.3: this Team HQ visit read the game's r
 // 1.1.3 (15 Nov): and the grid they make passed every check (the teams this career's, the market synced to it): only
 // then may seats be written. A read rejected for its unknown teams left the writes allowed before.
 bool g_grid_valid_now = false;
+std::time_t g_grid_valid_at = 0; // 1.2.3: when the last read passed every check (Seat Audit)
+// 1.2.3 (launcher 1.11.9): the driver stat ids of the player's own My Team cars, as the 2026 telemetry marks them
+// (note_my_team_cars). The career's rows tell the player's team by his own row; when no row says who the human is,
+// these do.
+std::set<uint32_t> g_my_team_cars;
+uint32_t g_my_team_human = 0; // of those, the human's car (not AI-controlled)
+std::string g_my_team_owner;   // the career (rows_owner) they were seen in
 
 // 1.1.3: whose rows a read belongs to: the loaded career's id and its entity. Rows read for another career (the one
 // before, with the game still filling the new one's) never tell this one's real year.
@@ -1809,6 +1816,12 @@ bool sync_real_grid()
             have_human = true;
             g_player_stat = s.driver;
         }
+    // 1.2.3: My Team without a human row: the cars the telemetry marks as the player's own tell his team
+    uint32_t own_team = have_human ? human_team : 0;
+    if (!have_human && g_state.observer && g_my_team_owner == rows_owner())
+        for (const RealSeat &s : seats)
+            if (!own_team && g_my_team_cars.count(s.driver))
+                own_team = s.team;
     std::string own_mate;
     std::vector<std::string> elsewhere; // drivers of teams Silly Season doesn't know (Konnersport, another addon's)
     std::vector<ss::GridCar> cars;
@@ -1819,7 +1832,7 @@ bool sync_real_grid()
     for (const RealSeat &s : seats) {
         std::string team = team_by_stat(s.team);
         // My Team: the player's own team uses the custom slot Konnersport would use; it's his team, not Konnersport
-        if (have_human && s.team == human_team)
+        if (own_team && s.team == own_team)
             if (const ss::Team *x = g_state.team(team); x && x->optional)
                 team.clear();
         if (!team.empty())
@@ -1856,8 +1869,10 @@ bool sync_real_grid()
             driver = driver_for_stat(s.driver);
         }
         if (team.empty()) {
-            if (have_human && s.team == human_team && !s.human) {
-                own_mate = driver; // the player's own team
+            if (own_team && s.team == own_team) {
+                // the player's own team; 1.2.3: without a human row, the telemetry's human car is the player, not his mate
+                if (!s.human && (have_human || s.driver != g_my_team_human))
+                    own_mate = driver;
             } else if (!s.human) {
                 ++unknown_teams;
                 elsewhere.push_back(driver);
@@ -1889,6 +1904,15 @@ bool sync_real_grid()
     g_state.own_mate = own_mate;
     if (!own_mate.empty())
         g_state.protected_ids.insert(own_mate);
+    // 1.2.3 (players' reports): the human racing as a driver of the game in his own team (My Team): his and his
+    // team-mate's are the player's seats, not a free agent's, an F2 driver's or another team's academy driver's
+    if (have_human && player_team.empty() && !player.empty() && player != "player")
+        g_state.protected_ids.insert(player);
+    for (const std::string &own : {player, own_mate})
+        if (ss::Driver *d = player_team.empty() && !own.empty() ? g_state.driver(own) : nullptr; d && !d->academy.empty()) {
+            d->academy.clear();
+            d->reserve_of.clear();
+        }
     for (const std::string &id : elsewhere)
         g_state.protected_ids.insert(id); // they race for a team the market doesn't plan: not free agents
     g_own_team_name.clear();
@@ -1940,6 +1964,10 @@ bool sync_real_grid()
         for (size_t i = 0; i < moved.size() && i < 8; ++i)
             list += (i ? ", " : "") + moved[i];
         log("[silly-season] real grid: %s%s%s", said, moved.empty() ? "" : "; the market follows the game: ", list.c_str());
+        // 1.2.3: said plainly for reports: a running market's seats changed by someone else than Silly Season
+        if (!moved.empty() && g_state.season_index >= 0 && !g_state.observer)
+            log("[silly-season] diagnostics: %zu seat(s) changed in the game since the last read without Silly Season "
+                "writing them (the game's own move, an editor or another addon)", moved.size());
     }
     if (!have_human)
         sync_player(); // no row says who the human is: the career state does
@@ -1951,6 +1979,7 @@ bool sync_real_grid()
             told == 0 ? " (none: a partial read, or too many at once to be this career's)" : winter ? " (the winter's)" : "");
     }
     g_grid_valid_now = true;
+    g_grid_valid_at = std::time(nullptr);
     return true;
 }
 
@@ -2115,6 +2144,34 @@ bool feed_snapshot(SwoftyTelemetryFeed &out)
             return out.size == sizeof out;
     }
     return false;
+}
+
+// g_lock held, at a session start: the feed's participants marked as the player's My Team
+void note_my_team_cars()
+{
+    if (!g_state.observer) // My Team only
+        return;
+    SwoftyTelemetryFeed f;
+    if (!feed_snapshot(f))
+        return;
+    std::set<uint32_t> cars;
+    uint32_t human = 0;
+    for (const SwoftyParticipant &p : f.participants)
+        if (p.version >= 2 && p.my_team && p.driver_id) {
+            cars.insert(p.driver_id);
+            if (!p.ai_controlled)
+                human = p.driver_id;
+        }
+    if (cars.empty() || (cars == g_my_team_cars && g_my_team_owner == rows_owner()))
+        return;
+    g_my_team_cars = std::move(cars);
+    g_my_team_human = human;
+    g_my_team_owner = rows_owner();
+    std::string list;
+    for (uint32_t c : g_my_team_cars)
+        list += (list.empty() ? "" : ", ") + std::to_string(c);
+    log("[silly-season] My Team: the telemetry marks the player's own cars (driver stat %s); they tell his team when the "
+        "rows don't", list.c_str());
 }
 
 // the market's driver for a telemetry participant; "" when it can't be told
@@ -2728,6 +2785,25 @@ struct UiDeal {
     int from = 0; // 1.2.2: the season the deal starts
 };
 
+// 1.2.3: Seat Audit, each seat in the market against the game's rows at the last read
+struct UiAuditSeat {
+    std::string driver, driver_id, game; // game: who the rows hold when it isn't the market's driver
+    int state = 4; // 0 the same, 1 the same and still to confirm for next season, 2 different, 3 a stand-in, 4 not read, 5 you
+};
+struct UiAuditTeam {
+    std::string id, name, code, reserve;
+    uint32_t col = 0;
+    UiAuditSeat seat[2];
+};
+struct UiAudit {
+    bool read = false;            // a read of this career's rows passed every check in this visit
+    std::string at;               // when the last such read was (local time), "" never
+    int same = 0, waiting = 0, differ = 0, unread = 0;
+    int free_seatable = 0;        // drivers without a seat the game lets race
+    std::vector<std::string> free_best; // the best of them
+    std::vector<UiAuditTeam> teams;
+};
+
 // 1.2.2: a stand-in for a race or a few, with the round the regular driver is expected back
 struct UiStandin {
     std::string driver, out, team, code, driver_id;
@@ -2998,6 +3074,7 @@ struct OverlayData {
     std::vector<UiRumour> rumours;
     std::vector<UiDeal> deals;
     std::vector<UiStandin> standins; // 1.2.2: this season's stand-ins, current and coming
+    UiAudit audit;                    // 1.2.3: Seat Audit
     std::vector<UiMove> moves_year, history;
     std::vector<UiTeam> grid;  // next season, projected or final
     std::vector<UiTeam> teams; // this season, with their technical directors
@@ -3128,6 +3205,14 @@ std::atomic<bool> g_press_from_hub{false};
 // 1.2.2: a team to follow or stop following, from Your Future (the render thread asks, the flow thread does it)
 std::mutex g_follow_lock;
 std::string g_follow_request;
+// 1.2.3: Roster Recovery, from F7's Seat Audit page (R, twice within 15 s): the render thread asks, the flow thread
+// rebuilds at Team HQ. (Team HQ's tab takes six rows at most, all in use.)
+std::atomic<bool> g_rebuild_request{false}, g_rebuild_armed{false};
+std::atomic<int64_t> g_rebuild_armed_ms{0};
+int64_t ms_now()
+{
+    return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
+}
 bool g_overlay_ready = false;
 
 std::string team_name_of(const ss::State &st, const std::string &id)
@@ -3229,6 +3314,76 @@ void update_overlay(const ss::Settings &s) // flow thread, g_lock held
         o.press_id = q->id;
         o.press_question = q->question;
         o.press_answers = q->answers;
+    }
+
+    // 1.2.3: Seat Audit: the market's seats against the game's rows at the last valid read
+    {
+        UiAudit &a = o.audit;
+        const bool ours = g_last_seats_owner == rows_owner();
+        a.read = g_grid_valid_now && ours;
+        if (g_grid_valid_at) {
+            char at[16];
+            std::tm tm{};
+            localtime_s(&tm, &g_grid_valid_at);
+            std::strftime(at, sizeof at, "%H:%M:%S", &tm);
+            a.at = at;
+        }
+        for (const ss::Team &t : st.teams) {
+            if (!t.active)
+                continue;
+            UiAuditTeam u;
+            u.id = t.id;
+            u.name = t.name;
+            u.code = t.code;
+            u.col = t.colour;
+            if (const ss::Driver *r = st.driver(t.reserve))
+                u.reserve = dname(r->id);
+            auto row_team = g_row_team_stat.find(t.id);
+            for (int k = 0; k < 2; ++k) {
+                UiAuditSeat &seat = u.seat[k];
+                const std::string &who = t.seats[static_cast<size_t>(k)];
+                seat.driver_id = who;
+                seat.driver = who.empty() ? std::string() : dname(who);
+                const RealSeat *row = nullptr;
+                if (ours && row_team != g_row_team_stat.end())
+                    for (const RealSeat &s : g_last_seats)
+                        if (s.team == row_team->second && s.seat == k)
+                            row = &s;
+                if (!row) {
+                    seat.state = who == st.player && !who.empty() ? 5 : 4;
+                    a.unread += seat.state == 4;
+                    continue;
+                }
+                if (row->human || (!who.empty() && who == st.player)) {
+                    seat.state = 5;
+                    continue;
+                }
+                std::string game = driver_for_stat(row->driver);
+                if (game == who) {
+                    bool waiting = std::any_of(st.seat_checks.begin(), st.seat_checks.end(), [&](const ss::State::SeatCheck &c) {
+                        return c.team == t.id && c.driver == who && c.state < 2;
+                    });
+                    seat.state = waiting ? 1 : 0;
+                    (waiting ? a.waiting : a.same) += 1;
+                    continue;
+                }
+                bool standin = std::any_of(st.standins.begin(), st.standins.end(), [&](const ss::State::Standin &sb) {
+                    return sb.team == t.id && sb.seat == k && sb.in == game;
+                });
+                seat.game = game.empty() ? std::string("#") + std::to_string(row->driver) : dname(game);
+                seat.state = standin ? 3 : 2;
+                (standin ? a.same : a.differ) += 1;
+            }
+            a.teams.push_back(std::move(u));
+        }
+        std::vector<const ss::Driver *> free;
+        for (const std::string &id : st.game_seatable)
+            if (const ss::Driver *d = st.driver(id); d && d->team.empty() && !d->retired && id != st.player)
+                free.push_back(d);
+        a.free_seatable = static_cast<int>(free.size());
+        std::sort(free.begin(), free.end(), [](const ss::Driver *x, const ss::Driver *y) { return x->overall() > y->overall(); });
+        for (size_t i = 0; i < free.size() && i < 8; ++i)
+            a.free_best.push_back(dname(free[i]->id));
     }
 
     // 1.2.2: the season's stand-ins: the market's own and, in history mode, the real season's told so far
@@ -3439,6 +3594,7 @@ void update_overlay(const ss::Settings &s) // flow thread, g_lock held
                 u.team = g_own_team_name;
                 u.code = "MYT";
                 u.col = 0x5E5CE6;
+                u.role.clear(); // 1.2.3: never shown as another team's academy or reserve
                 if (who == st.player)
                     as_player(u, *d);
                 o.drivers.push_back(std::move(u));
@@ -3446,7 +3602,8 @@ void update_overlay(const ss::Settings &s) // flow thread, g_lock held
     std::sort(o.drivers.begin(), o.drivers.end(), [](const UiDriver &a, const UiDriver &b) { return a.value > b.value; });
 
     for (const auto &[id, d] : st.drivers)
-        if (d.team.empty() && !d.retired && !d.retiring && d.kind != "player" && !st.shielded(id) && (d.kind != "legend" || s.legends)) {
+        if (d.team.empty() && !d.retired && !d.retiring && d.kind != "player" && id != st.player && id != st.own_mate &&
+            !st.shielded(id) && (d.kind != "legend" || s.legends)) {
             UiDriver u = ui_driver(d);
             for (auto it = st.history.rbegin(); it != st.history.rend(); ++it)
                 if (it->driver == id && !it->from.empty()) {
@@ -3462,7 +3619,7 @@ void update_overlay(const ss::Settings &s) // flow thread, g_lock held
         o.free_agents.resize(30);
 
     for (const std::string &id : st.f2_table)
-        if (const ss::Driver *d = st.driver(id))
+        if (const ss::Driver *d = st.driver(id); d && id != st.player && id != st.own_mate)
             if (o.f2.size() < 22)
                 o.f2.push_back(ui_driver(*d));
 
@@ -4318,6 +4475,124 @@ bool realign_year(int season_index)
     return true;
 }
 
+// 1.2.3: the market as it stood at each of the last GPs, for a career the player restores from an older backup
+// (launcher 1.11.9: Saves > Careers > Restore). Each is its own file in storage, listed in an index:
+// careers/snap/<id>.index.json [{season, round, path}], oldest first. Never in the career's own save.
+constexpr size_t kSnapshots = 8;
+
+struct Snapshot {
+    int season = -1, round = 0;
+    std::string path;
+};
+
+std::string snapshot_index(const std::string &id) { return "careers/snap/" + safe_name(id) + ".index.json"; }
+
+std::vector<Snapshot> read_snapshots(const std::string &id)
+{
+    std::vector<Snapshot> out;
+    std::string text;
+    if (!storage::available() || storage::read(snapshot_index(id), text) != storage::Result::ok)
+        return out;
+    json::Error err;
+    json::Value v = json::parse(text, &err);
+    if (const json::Array *a = v.if_array())
+        for (const json::Value &o : *a)
+            if (o["path"].is_string())
+                out.push_back({static_cast<int>(o["season"].as_int(-1)), static_cast<int>(o["round"].as_int()),
+                               std::string(o["path"].as_string())});
+    return out;
+}
+
+void write_snapshots(const std::string &id, const std::vector<Snapshot> &list)
+{
+    json::Value a = json::Value::array();
+    for (const Snapshot &s : list)
+        a.push_back(json::Value::object({{"season", s.season}, {"round", s.round}, {"path", s.path}}));
+    storage::write(snapshot_index(id), json::dump(a));
+}
+
+// g_lock held, at the end of a Team HQ visit: the market at this season and round, once. A point at or before one
+// already kept replaces the later ones (the career went back and goes on from here).
+void take_snapshot()
+{
+    if (!storage::available() || g_state.career.empty() || g_state.season_index < 0)
+        return;
+    const std::string id = g_state.career;
+    std::vector<Snapshot> list = read_snapshots(id);
+    const std::pair<int, int> now{g_state.season_index, g_state.round};
+    if (!list.empty() && std::pair{list.back().season, list.back().round} == now)
+        return;
+    for (auto it = list.begin(); it != list.end();) {
+        if (std::pair{it->season, it->round} >= now) {
+            storage::remove(it->path);
+            it = list.erase(it);
+        } else {
+            ++it;
+        }
+    }
+    Snapshot s{now.first, now.second,
+               "careers/snap/" + safe_name(id) + "." + std::to_string(now.first) + "." + std::to_string(now.second) + ".json"};
+    // the text save_state built a moment ago at this Team HQ is this very market: no second to_json and dump (1.2.3
+    // bench: about 2 ms a Team HQ visit)
+    const std::string text = g_saved_career == id && !g_saved_text.empty() ? g_saved_text : ss::dump_save(ss::to_json(g_state));
+    if (storage::write(s.path, text) != storage::Result::ok)
+        return;
+    list.push_back(s);
+    while (list.size() > kSnapshots) {
+        storage::remove(list.front().path);
+        list.erase(list.begin());
+    }
+    write_snapshots(id, list);
+}
+
+// g_lock held: the market goes back to the newest snapshot of `season` at or before `round_done` (the rounds the game
+// has completed now). True when one was taken; the snapshots after it go.
+bool restore_snapshot(int season, int round_done)
+{
+    if (!storage::available() || g_state.career.empty())
+        return false;
+    const std::string id = g_state.career;
+    std::vector<Snapshot> list = read_snapshots(id);
+    const Snapshot *pick = nullptr;
+    for (const Snapshot &s : list)
+        if (s.season == season && s.round <= round_done && (!pick || s.round > pick->round))
+            pick = &s;
+    if (!pick)
+        return false;
+    std::string text;
+    if (storage::read(pick->path, text) != storage::Result::ok)
+        return false;
+    json::Error err;
+    ss::State st;
+    if (!ss::from_json(st, json::parse(text, &err)) || (!st.career.empty() && st.career != id))
+        return false;
+    // a copy of the market it leaves behind, as a reset keeps one
+    std::string backup = "careers/backup/" + safe_name(id) + "." + std::to_string(g_state.revision % 3) + ".json";
+    storage::write(backup, ss::dump_save(ss::to_json(g_state)));
+    log("[silly-season] restore: the game is back at season index %d round %d; the market goes back to its snapshot of "
+        "round %d (it was at season index %d round %d; that market is kept in %s)", season, round_done + 1, pick->round,
+        g_state.season_index, g_state.round, backup.c_str());
+    uint64_t revision = g_state.revision; // the restored market's copies stay newer than the one it replaces
+    bool observer = g_state.observer;
+    std::string group = g_state.group;
+    const int kept_round = pick->round;
+    g_state = std::move(st);
+    g_state.revision = revision;
+    g_state.career = id;
+    g_state.group = group;
+    g_state.observer = observer;
+    for (auto it = list.begin(); it != list.end();) {
+        if (it->season > season || (it->season == season && it->round > kept_round)) {
+            storage::remove(it->path);
+            it = list.erase(it);
+        } else {
+            ++it;
+        }
+    }
+    write_snapshots(id, list);
+    return true;
+}
+
 // g_lock held: a fresh market for the loaded career, when the saved one turns out to be another career's
 void reset_market(const char *why, int season_index)
 {
@@ -4347,6 +4622,101 @@ void reset_market(const char *why, int season_index)
     g_state.season_index = -1; // the first visit takes the career where it is
     if (!sync_real_grid())
         sync_player();
+}
+
+// 1.2.3: Roster Recovery (the Team HQ row, picked twice). g_lock held, at Team HQ: the market takes the grid loaded
+// now as its own. A copy of the market is kept first; the drivers' values, contracts and history stay. What waited
+// on the old grid goes: the seat checks, the stand-ins, the pending moves, the winter's record and the open talks.
+void rebuild_from_grid()
+{
+    const std::string id = g_state.career;
+    std::string backup;
+    if (storage::available() && !id.empty()) {
+        backup = "careers/backup/" + safe_name(id) + "." + std::to_string(g_state.revision % 3) + ".json";
+        storage::write(backup, ss::dump_save(ss::to_json(g_state)));
+    }
+    size_t checks = g_state.seat_checks.size(), standins = g_state.standins.size(), pending = g_state.pending.size();
+    int talks = 0;
+    for (ss::Deal &d : g_state.deals)
+        if (d.stage != ss::Stage::official && d.stage != ss::Stage::collapsed) {
+            d.stage = ss::Stage::collapsed;
+            ++talks;
+        }
+    g_state.seat_checks.clear();
+    g_state.standins.clear();
+    g_state.pending.clear();
+    g_state.winter_moves.clear();
+    g_state.winter_grid_before.clear();
+    g_state.foreign_keys.clear(); // the standings are read again as this career's own
+    bool read = sync_real_grid();
+    log("[silly-season] roster recovery: the market takes the grid loaded now (%s); dropped %zu seat check(s), %zu "
+        "stand-in(s), %zu pending move(s) and %d open talk(s); the market before is kept in %s", read ? "read" : "NOT read: "
+        "the market keeps its own seats until the next Team HQ", checks, standins, pending, talks,
+        backup.empty() ? "(no storage)" : backup.c_str());
+    ss::Settings s = settings();
+    ss::localize(g_state, s.lang != "en");
+    update_overlay(s);
+    save_state("roster recovery");
+}
+
+// 1.2.3: the launcher core's file version (its DLL's version resource, read with KERNEL32 alone), "" when it has none
+std::string core_file_version()
+{
+    HMODULE core = GetModuleHandleW(L"swofty_core.dll");
+    HRSRC res = core ? FindResourceW(core, MAKEINTRESOURCEW(1), MAKEINTRESOURCEW(16)) : nullptr; // RT_VERSION
+    HGLOBAL h = res ? LoadResource(core, res) : nullptr;
+    const uint8_t *p = h ? static_cast<const uint8_t *>(LockResource(h)) : nullptr;
+    DWORD n = res ? SizeofResource(core, res) : 0;
+    for (DWORD i = 0; p && i + 16 <= n; i += 4) {
+        uint32_t sig = 0;
+        std::memcpy(&sig, p + i, 4);
+        if (sig != 0xFEEF04BDu) // VS_FIXEDFILEINFO
+            continue;
+        uint32_t ms = 0, ls = 0;
+        std::memcpy(&ms, p + i + 8, 4);
+        std::memcpy(&ls, p + i + 12, 4);
+        char v[48];
+        std::snprintf(v, sizeof v, "%u.%u.%u", ms >> 16, ms & 0xFFFF, ls >> 16);
+        return v;
+    }
+    return {};
+}
+
+// 1.2.3: once a career, the context a player's report needs in one line: the launcher, the mode, the data group, the
+// season the market took and the seats it couldn't match with the game
+void log_context()
+{
+    static std::string said;
+    if (said == g_state.career || g_state.season_index < 0)
+        return;
+    said = g_state.career;
+    int unresolved = 0, unread = 0;
+    const bool ours = g_last_seats_owner == rows_owner();
+    for (const ss::Team &t : g_state.teams) {
+        if (!t.active)
+            continue;
+        auto row_team = g_row_team_stat.find(t.id);
+        for (int k = 0; k < 2; ++k) {
+            const RealSeat *row = nullptr;
+            if (ours && row_team != g_row_team_stat.end())
+                for (const RealSeat &s : g_last_seats)
+                    if (s.team == row_team->second && s.seat == k)
+                        row = &s;
+            if (!row) {
+                ++unread;
+                continue;
+            }
+            const std::string &who = t.seats[static_cast<size_t>(k)];
+            if (!row->human && who != g_state.player && driver_for_stat(row->driver) != who)
+                ++unresolved;
+        }
+    }
+    std::string core = core_file_version();
+    log("[silly-season] diagnostics: launcher core %s (API %u), %s career, data group %s, %s %d (season index %d, round %d), "
+        "%d seat(s) unlike the game, %d not read",
+        core.empty() ? "?" : core.c_str(), swofty::api ? swofty::api->version : 0u, g_state.observer ? "My Team" : "Driver",
+        g_state.group.c_str(), g_state.real ? "real season" : "season", g_state.year, g_state.season_index, g_state.round,
+        unresolved, unread);
 }
 
 // Team HQ is idle: catch up with the season, apply seat changes, queue the news
@@ -4806,6 +5176,12 @@ void on_hub()
     if (same_season && g_results_differ && !another)
         log("[silly-season] results: a round the market took reads differently now (a correction, not another career): the "
             "market is kept");
+    // 1.2.3: two GPs back (a restored backup): the market is one round past the tolerance a race counted before the
+    // calendar moves allows, and the standings agree they're shorter. Only with a snapshot to go back to: without one
+    // the market is kept, as before
+    if (same_season && !another && g_results_short && g_state.round == pos->round + 1 &&
+        restore_snapshot(pos->season_index, std::max(0, pos->round - 1)))
+        read_season_results();
     if (pos && g_state.season_index >= 0 &&
         (g_state.season_index > pos->season_index || another ||
          (g_state.season_index == pos->season_index && g_state.round > pos->round + 1))) {
@@ -4814,10 +5190,13 @@ void on_hub()
                       "(season index %d, round %d, %d in its standings)", g_state.season_index, g_state.round,
                       g_state.results_read, another ? "another career's, by its results, than" : "ahead of",
                       pos->season_index, pos->round, g_results_rounds);
-        reset_market(why, pos->season_index);
+        // 1.2.3: a market ahead of its own career (a backup restored): back to the snapshot of where the game is now,
+        // its news and moves after that undone, instead of a new market
+        if (another || !restore_snapshot(pos->season_index, std::max(0, pos->round - 1)))
+            reset_market(why, pos->season_index);
         if (!g_loaded)
             return;
-        read_season_results(); // the new market reads the table as its own
+        read_season_results(); // the market reads the table as its own
     }
     if (!g_adopted_from.empty()) {
         // the adopted market checked out: it lives under the real id from now on. 1.1.3 (15 Nov): its old copy goes
@@ -5013,6 +5392,10 @@ void on_hub()
     g_popup_wait = 1.5; // let Team HQ settle before a popup
     save_state("team hq");
     tm.mark("save");
+    take_snapshot(); // 1.2.3: the market at this GP, for a restored backup
+    tm.mark("snapshot");
+    log_context(); // 1.2.3: once a career
+    tm.mark("diagnostics");
 }
 
 void on_hub_event(const SwoftyEvent *ev, void *)
@@ -5067,6 +5450,17 @@ void frame_tick(double dt, void *)
         g_reset_press_row = false;
         hub::set_option(kAddon, "press_answer", "-"); // ready for the next question
         tm.mark("press row");
+    }
+    // 1.2.3: an armed Roster Recovery expires after 15 s
+    if (g_rebuild_armed && ms_now() - g_rebuild_armed_ms.load() > 15000)
+        g_rebuild_armed = false;
+    if (g_rebuild_request.exchange(false)) {
+        std::lock_guard lock(g_lock);
+        if (g_loaded && g_at_hq)
+            rebuild_from_grid();
+        else
+            log("[silly-season] roster recovery: only at Team HQ with a career loaded; nothing done");
+        tm.mark("roster recovery");
     }
     if (g_reset_open_row) {
         g_reset_open_row = false;
@@ -5350,6 +5744,14 @@ SWOFTY_ON_CHANGE(press_answer, std::string_view v)
 {
     if (v.size() != 1 || v[0] < '1' || v[0] > '3')
         return;
+    // 1.2.3 (players' reports): the tab can still be opened on the loading screen to the next session; nothing
+    // happens there (the question waits for the next Team HQ)
+    if (!g_at_hq) {
+        g_reset_press_row = true;
+        hq_tab::g_rewrite = true;
+        log("[silly-season] team hq tab: a press answer outside Team HQ (the loading screen?) is ignored");
+        return;
+    }
     std::lock_guard lock(g_lock);
     const ss::State::Press *q = g_loaded ? ss::press_pending(g_state) : nullptr;
     if (q) {
@@ -5370,6 +5772,12 @@ SWOFTY_ON_CHANGE(open_market, std::string_view v)
 {
     if (v == "-")
         return;
+    if (!g_at_hq) { // 1.2.3: not over the loading screen
+        g_reset_open_row = true;
+        hq_tab::g_rewrite = true;
+        log("[silly-season] team hq tab: opening the market outside Team HQ (the loading screen?) is ignored");
+        return;
+    }
     g_open_request = true;
     g_reset_open_row = true;
     hq_tab::g_rewrite = true;
@@ -5631,6 +6039,8 @@ SWOFTY_ON_LOAD
         if (!take_grid(ctx.participants(), "session start"))
             g_grid_wanted = true;
         tm.mark("grid");
+        note_my_team_cars(); // 1.2.3
+        tm.mark("my team cars");
     });
     // the lap event's context always has the participants: the first crossing reads the grid when the
     // session start could not

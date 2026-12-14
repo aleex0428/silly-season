@@ -1617,6 +1617,256 @@ void standin_stays_out_when_rows_disagree(::fake::Game &g, const json::Value &ba
     end();
 }
 
+// 1.2.3: the player restores an older backup of his career (launcher 1.11.9): the game is back some GPs, the market's
+// save is ahead. The market goes back to its snapshot of that GP instead of starting again, and nothing is told twice.
+void restored_backup(::fake::Game &g, const json::Value &baseline)
+{
+    begin("1.2.3: a restored backup takes the market back to that GP, without a new market");
+    Career c(g, baseline, "f1_career_2025", "f1_career_2025.driver_career:{restore}", "lando_norris");
+    c.load();
+    c.enter_hub();
+    g.frames(2.5);
+    std::map<int, int> news_at; // the market's next news id after each round
+    for (int r = 1; r <= 10; ++r) {
+        c.weekend(false);
+        news_at[g_state.round] = g_state.next_news_id;
+    }
+    check(g_state.round == 10, "ten GPs run: " + std::to_string(g_state.round));
+    auto back_to = [&](int completed) {
+        c.unload();
+        while (static_cast<int>(::fake::sessions.size()) > completed) {
+            ::fake::sessions.pop_back();
+            ::fake::records.pop_back();
+        }
+        ::fake::publish_standings();
+        g.round = completed + 1;
+        c.load();
+        c.enter_hub();
+        g.frames(2.5);
+    };
+    size_t from = ::fake::log_lines.size();
+    back_to(4); // a backup of six GPs before
+    check(::fake::Game::logged("the market goes back to its snapshot of round 4", from) == 1,
+          "the market goes back to round 4: " + ::fake::Game::last_line("restore:"));
+    check(::fake::Game::logged("a new market starts", from) == 0, "and no new market starts");
+    check(g_state.round == 4 && g_state.next_news_id == news_at[4],
+          "its news end where they did at round 4: " + std::to_string(g_state.next_news_id) + " / " + std::to_string(news_at[4]));
+    for (int r = 5; r <= 7; ++r)
+        c.weekend(false);
+    std::map<std::string, int> titles;
+    int twice = 0;
+    for (const ss::NewsItem &n : g_state.news)
+        if (n.year == g_state.year && (n.kind == "official" || n.kind == "sacking" || n.kind == "standin"))
+            twice += ++titles[n.title] > 1;
+    check(g_state.round == 7 && twice == 0, "three GPs on, no signing or change is told twice: " + std::to_string(twice));
+    from = ::fake::log_lines.size();
+    back_to(5); // two GPs back
+    check(g_state.round == 5 && ::fake::Game::logged("snapshot of round 5", from) == 1, "a second restore works too: " +
+                                                                                          std::to_string(g_state.round));
+    for (int r = 6; r <= 14; ++r)
+        c.weekend(false);
+    from = ::fake::log_lines.size();
+    back_to(1); // further back than the eight kept
+    check(::fake::Game::logged("a new market starts", from) == 1, "a GP no snapshot covers any more: a new market, as before");
+    c.unload();
+    end();
+}
+
+// 1.2.3 (launcher 1.11.9): My Team when no row says who the human is: the 2026 telemetry marks the player's own cars,
+// and they tell his team and his team-mate
+void my_team_from_telemetry(::fake::Game &g, const json::Value &baseline)
+{
+    begin("1.2.3: My Team: the telemetry's own-team marks tell the player's team without a human row");
+    Career c(g, baseline, "f1_career_2025", "f1_career_2025.my_team:{mt-feed}", "", SWOFTY_CAREER_MY_TEAM);
+    c.load();
+    c.enter_hub();
+    g.frames(2.5);
+    c.session_start();
+    uint32_t mate_stat = g.driver_stats["victor_martins"];
+    g.write_feed([&](SwoftyTelemetryFeed &f) {
+        for (SwoftyParticipant &p : f.participants)
+            if (p.driver_id == 9000 || p.driver_id == mate_stat)
+                p.my_team = 1;
+    });
+    {
+        std::lock_guard lock(g_lock);
+        note_my_team_cars();
+    }
+    check(::fake::Game::last_line("the telemetry marks the player's own cars").find("9000") != std::string::npos,
+          "the marks are read: " + ::fake::Game::last_line("My Team: the telemetry"));
+    // the rows lose the human's mark (a read the game hasn't finished)
+    for (size_t off = 0; off + 0x88 <= ::fake::rows.size(); off += 0x88) {
+        uint32_t ordinal = 0;
+        std::memcpy(&ordinal, ::fake::rows.data() + off + 0x48, 4);
+        ordinal &= ~0x10000000u;
+        std::memcpy(::fake::rows.data() + off + 0x48, &ordinal, 4);
+    }
+    {
+        std::lock_guard lock(g_lock);
+        g_state.own_mate.clear();
+    }
+    c.session_end();
+    c.enter_hub();
+    g.frames(2.5);
+    check(g_state.own_mate == "victor_martins", "his team-mate is still Martins: " + g_state.own_mate);
+    c.unload();
+    end();
+}
+
+// 1.2.3 (players' reports): My Team racing as a driver of the game (Jak Crawford, signed at the start): he is the
+// player's, never a free agent, an F2 driver or another team's academy driver
+void my_team_stock_driver(::fake::Game &g, const json::Value &baseline)
+{
+    begin("1.2.3: My Team racing as Jak Crawford: never listed as a free agent or an F2 or academy driver");
+    Career c(g, baseline, "f1_career_2025", "f1_career_2025.my_team:{crawford}", "", SWOFTY_CAREER_MY_TEAM);
+    // the human's row takes Crawford's driver id; the created driver's id goes to Crawford's old free-agent row
+    size_t human = SIZE_MAX, his = SIZE_MAX;
+    uint32_t crawford = g.driver_stats["jak_crawford"];
+    for (size_t off = 0; off + 0x88 <= ::fake::rows.size(); off += 0x88) {
+        uint32_t ordinal = 0, d = 0;
+        std::memcpy(&ordinal, ::fake::rows.data() + off + 0x48, 4);
+        std::memcpy(&d, ::fake::rows.data() + off + 0x50, 4);
+        if (ordinal & 0x10000000u)
+            human = off;
+        else if ((d >> 16) == crawford)
+            his = off;
+    }
+    check(human != SIZE_MAX && his != SIZE_MAX, "the fake career has the human's row and Crawford's");
+    if (human != SIZE_MAX && his != SIZE_MAX) {
+        uint32_t a = 0, b = 0;
+        std::memcpy(&a, ::fake::rows.data() + human + 0x50, 4);
+        std::memcpy(&b, ::fake::rows.data() + his + 0x50, 4);
+        std::memcpy(::fake::rows.data() + human + 0x50, &b, 4);
+        std::memcpy(::fake::rows.data() + his + 0x50, &a, 4);
+        ::fake::publish();
+        ::fake::career_state.player_driver = crawford << 16;
+    }
+    if (ss::Driver *d = g_state.driver("jak_crawford"))
+        d->academy = "williams"; // what a save of 1.2.1 could hold
+    c.load();
+    c.enter_hub();
+    g.frames(2.5);
+    for (int r = 1; r <= 2; ++r)
+        c.weekend(false);
+    {
+        std::lock_guard lock(g_lock);
+        update_overlay(settings());
+    }
+    adopt_overlay();
+    auto listed = [](const std::vector<UiDriver> &list) {
+        return std::any_of(list.begin(), list.end(), [](const UiDriver &u) { return u.id == "jak_crawford"; });
+    };
+    check(g_state.player == "jak_crawford", "the market takes him as the player: " + g_state.player);
+    check(!listed(g_ov.free_agents), "he isn't a free agent");
+    check(!listed(g_ov.f2), "nor in the F2 table");
+    const ss::Driver *d = g_state.driver("jak_crawford");
+    bool role = false;
+    for (const UiDriver &u : g_ov.drivers)
+        if (u.id == "jak_crawford")
+            role = !u.role.empty();
+    check(d && d->academy.empty() && !role, "nor another team's academy driver");
+    c.unload();
+    end();
+}
+
+// 1.2.3 (players' reports): the Team HQ tab on the loading screen to the next session: its rows do nothing there
+void hq_tab_outside_hq(::fake::Game &g, const json::Value &baseline)
+{
+    begin("1.2.3: the Team HQ tab's rows do nothing outside Team HQ");
+    Career c(g, baseline, "f1_career_2025", "f1_career_2025.driver_career:{loading}", "lando_norris");
+    c.load();
+    c.enter_hub();
+    g.frames(2.5);
+    c.leave_hub(); // the loading screen to the next session
+    size_t from = ::fake::log_lines.size();
+    g_open_request = false;
+    g.pick("open_market", "open");
+    g.pick("press_answer", "1");
+    g.frames(0.2);
+    check(!g_open_request && ::fake::Game::logged("outside Team HQ", from) == 2,
+          "opening the market and answering the press are ignored: " + ::fake::Game::last_line("outside Team HQ"));
+    g.pick("open_market", "-");
+    g.pick("press_answer", "-");
+    c.enter_hub();
+    g.frames(2.5);
+    g.pick("open_market", "open");
+    check(g_open_request.load(), "back at Team HQ the tab opens the market again");
+    g_open_request = false;
+    g.pick("open_market", "-");
+    c.unload();
+    end();
+}
+
+// 1.2.3: Roster Recovery: R pressed twice on Seat Audit at Team HQ rebuilds the market from the loaded grid, with a copy
+// kept first; pressed once, nothing happens
+void roster_recovery(::fake::Game &g, const json::Value &baseline)
+{
+    begin("1.2.3: Roster Recovery rebuilds the market from the loaded grid only when pressed twice");
+    Career c(g, baseline, "f1_career_2025", "f1_career_2025.driver_career:{rebuild}", "lando_norris");
+    c.load();
+    c.enter_hub();
+    g.frames(2.5);
+    for (int r = 1; r <= 3; ++r)
+        c.weekend(false);
+    size_t from = ::fake::log_lines.size();
+    int starts_before = 0;
+    for (const auto &[id, d] : g_state.drivers)
+        starts_before += d.starts;
+    request_rebuild(); // R on Seat Audit
+    g.frames(0.5);
+    check(::fake::Game::logged("roster recovery:", from) == 0 && g_rebuild_armed, "one press only arms it");
+    // the editor moves two drivers while the player looks at Team HQ
+    c.game_moves("lewis_hamilton", "alex_albon");
+    request_rebuild();
+    g.frames(0.5);
+    check(::fake::Game::logged("roster recovery: the market takes the grid loaded now (read)", from) == 1,
+          "the second press rebuilds it: " + ::fake::Game::last_line("roster recovery:"));
+    check(grid_difference(c).empty(), "the market's grid is the loaded one: " + grid_difference(c));
+    int starts_after = 0;
+    for (const auto &[id, d] : g_state.drivers)
+        starts_after += d.starts;
+    check(starts_after == starts_before && g_state.round == 3, "and the season so far stays: " + std::to_string(starts_after));
+    bool copy = false;
+    for (const auto &[path, text] : g.files)
+        copy = copy || path.find("careers/backup/") == 0;
+    check(copy, "a copy of the market before it is kept");
+    c.unload();
+    end();
+}
+
+// 1.2.3: Seat Audit: each seat of the market against the game's rows, and when they were last read
+void seat_audit(::fake::Game &g, const json::Value &baseline)
+{
+    begin("1.2.3: Seat Audit shows each seat in the market and in the game");
+    Career c(g, baseline, "f1_career_2025", "f1_career_2025.driver_career:{audit}", "lando_norris");
+    size_t from = ::fake::log_lines.size();
+    c.load();
+    c.enter_hub();
+    g.frames(2.5);
+    visit(c, g);
+    check(::fake::Game::logged("diagnostics: launcher core", from) == 1 &&
+              ::fake::Game::last_line("diagnostics: launcher core").find("0 seat(s) unlike the game, 0 not read") != std::string::npos,
+          "one diagnostics line for the career: " + ::fake::Game::last_line("diagnostics: launcher core"));
+    {
+        std::lock_guard lock(g_lock);
+        update_overlay(settings());
+    }
+    adopt_overlay();
+    const UiAudit &a = g_ov.audit;
+    int you = 0, seats = 0;
+    for (const UiAuditTeam &t : a.teams)
+        for (const UiAuditSeat &s : t.seat) {
+            ++seats;
+            you += s.state == 5;
+        }
+    check(a.read && !a.at.empty(), "this visit's read, with its time: " + a.at);
+    check(you == 1 && a.same == seats - 1 && a.differ == 0 && a.unread == 0,
+          "every seat the same in the game, yours apart: " + std::to_string(a.same) + " of " + std::to_string(seats));
+    check(a.free_seatable > 0 && !a.free_best.empty(), "and the free drivers the game lets race: " + std::to_string(a.free_seatable));
+    c.unload();
+    end();
+}
+
 // 1.2.2: Your Future's followed teams: up to three, kept in the save, each with its interest's move since the last GP
 void followed_teams(::fake::Game &g, const json::Value &baseline)
 {
@@ -2333,7 +2583,8 @@ void edited_identities(::fake::Game &g, const json::Value &baseline)
         std::string_view key(field);
         if (row->table == 2)
             out->s = key == "display_name" ? "lng_edited_haas" : key == "display_name_code" ? "CSE" :
-                     key == "timing_tower_texture_path" ? "editor_haas_26" : nullptr;
+                     key == "timing_tower_texture_path" ? "editor_haas_26" :
+                     key == "ui_team_colour" ? "-13340417" : nullptr; // 1.2.3: 0xFF3470FF, the Grid Editor's
         else if (row->index == 0)
             out->s = key == "first_name" ? "Dino" : key == "last_name" ? "Beganović" : nullptr;
         else
@@ -2341,7 +2592,7 @@ void edited_identities(::fake::Game &g, const json::Value &baseline)
         return out->s ? int(SWOFTY_ASSET_OK) : int(SWOFTY_ASSET_INVALID);
     };
     g.lang_t.text = [](const char *key, char *out, size_t cap, size_t *len) {
-        std::string_view value = std::string_view(key) == "lng_edited_haas" ? "Campos Racing" :
+        std::string_view value = std::string_view(key) == "lng_edited_haas" ? "{o:upper}M{/o}{o:lower}c{/o}{o:upper}L{/o}aren Racing" :
                                  std::string_view(key) == "lng_edited_lando" ? "Álex" : "";
         if (value.empty() || cap < value.size())
             return int(SWOFTY_ASSET_INVALID);
@@ -2356,8 +2607,13 @@ void edited_identities(::fake::Game &g, const json::Value &baseline)
     check(g_state.driver("dm_212")->name == "Dino Beganović" && g_state.driver("dm_212")->stat == 212,
           "Driver Manager uses the literal name and keeps the dm_212 id");
     check(g_state.driver("lando_norris")->name == "Álex de la Rosa", "an existing driver can mix a text key and a literal name");
-    check(g_state.team("haas_26")->name == "Campos Racing" && g_state.team("haas_26")->code == "CSE",
-          "the grid uses the edited name and code for the same team row");
+    check(g_state.team("haas_26")->name == "McLaren Racing" && g_state.team("haas_26")->code == "CSE",
+          "the grid uses the edited name and code for the same team row, the game's markup rendered (1.2.3): " +
+              g_state.team("haas_26")->name);
+    check(g_state.team("haas_26")->colour == 0x3470FFu, "and the colour the Grid Editor set (1.2.3)");
+    check(ss::clean_markup("{O:UPPER}M{/O}{O:LOWER}C{/O}{O:UPPER}L{/O}AREN") == "McLAREN" &&
+              ss::clean_markup("Kimi {o:bold}Räikkönen{/o} {x}") == "Kimi Räikkönen {x}" && ss::clean_markup("Ferrari") == "Ferrari",
+          "markup in a headline and in other tags is cleaned, a plain brace left alone");
     check(g_badge_refs["haas_26"] == "#overrides.osd.timing_tower.team_badges_hud.editor_haas_26",
           "the grid requests the badge from the effective team row");
     check(game_pool::driver_display_name("lng_missing", "Norris").empty(), "an unresolved key never becomes a display name");
@@ -2616,7 +2872,7 @@ void panel_sections()
             check(section_of(page) == s, std::string("page ") + kPages[page].en + " is in its section");
         }
     }
-    check(covered == kPageCount && static_cast<int>(seen.size()) == kPageCount, "the sections hold the 17 pages, each once");
+    check(covered == kPageCount && static_cast<int>(seen.size()) == kPageCount, "the sections hold the 18 pages, each once");
     int at = P_PADDOCK, steps = 0;
     std::set<int> visited;
     do {
@@ -2841,6 +3097,13 @@ int main(int argc, char **argv)
     my_team_edited_grid(g, baseline);
     standin_shown_late(g, baseline);
     followed_teams(g, baseline);
+    // 1.2.3
+    restored_backup(g, baseline);
+    seat_audit(g, baseline);
+    my_team_from_telemetry(g, baseline);
+    roster_recovery(g, baseline);
+    my_team_stock_driver(g, baseline);
+    hq_tab_outside_hq(g, baseline);
 
     std::printf("\n%s\n", failures ? "plugin_test: FAILURES" : "all plugin checks passed");
     return failures ? 1 : 0;

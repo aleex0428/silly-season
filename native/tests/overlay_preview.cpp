@@ -596,6 +596,40 @@ int main(int argc, char **argv)
                 }
             break;
         }
+    // 1.2.3: the game's rows for Seat Audit: the market's grid, one seat that differs and one still unread
+    {
+        g_last_seats.clear();
+        g_row_team_stat.clear();
+        int n = 0;
+        for (const ss::Team &t : g_state.teams) {
+            if (!t.active || t.id == "sauber")
+                continue; // Sauber: no row read
+            g_row_team_stat[t.id] = static_cast<uint32_t>(t.stat);
+            for (int k = 0; k < 2; ++k) {
+                const ss::Driver *d = g_state.driver(t.seats[static_cast<size_t>(k)]);
+                RealSeat s;
+                s.team = static_cast<uint32_t>(t.stat);
+                s.seat = k;
+                s.human = t.seats[static_cast<size_t>(k)] == "player";
+                s.driver = d ? static_cast<uint32_t>(d->stat) : 0;
+                if (t.id == "alpine" && k == 1)
+                    for (auto &[id, fd] : g_state.drivers)
+                        if (fd.team.empty() && fd.kind == "f1" && !fd.retired && fd.stat > 0) {
+                            s.driver = static_cast<uint32_t>(fd.stat); // the game holds someone else there
+                            break;
+                        }
+                g_last_seats.push_back(s);
+                ++n;
+            }
+        }
+        g_last_seats_owner = rows_owner();
+        g_grid_valid_now = true;
+        g_grid_valid_at = std::time(nullptr);
+        for (auto &[id, d] : g_state.drivers)
+            if (d.team.empty() && !d.retired && d.kind == "f1")
+                g_state.game_seatable.insert(id);
+        (void)n;
+    }
     // 1.2.2: two followed teams, with their interest at the GP before
     g_state.followed = {"ferrari", "haas"};
     ss::snapshot_interest(g_state, s);

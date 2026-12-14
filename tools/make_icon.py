@@ -1,5 +1,7 @@
 """Draws icon.png: Silly Season's own artwork (no game, EA or F1 assets).
 
+1.2.3: no longer used. The icon is the SS monogram from tools/make_logo.py (build B).
+
 Uso: python -I tools/make_icon.py icon.png
 """
 import sys

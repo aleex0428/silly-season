@@ -643,6 +643,9 @@ struct Suitor {
     bool seat_open = false; // a seat there runs out this season
 };
 std::vector<Suitor> player_suitors(const State &st, const Settings &s);
+// 1.2.3 (players' reports): the game's text markup rendered as the game shows it: {o:upper}M{/o}{o:lower}c{/o}
+// {o:upper}L{/o}aren -> McLaren. Any other {x:...} / {/x} tag is dropped, its text kept.
+std::string clean_markup(const std::string &s);
 // 1.2.2: each team's interest kept once a GP (State::interest_now / interest_prev), and the followed teams
 void snapshot_interest(State &st, const Settings &s);
 bool toggle_follow(State &st, const std::string &team); // false: three are followed already
