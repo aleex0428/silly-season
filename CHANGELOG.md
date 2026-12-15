@@ -1,3 +1,13 @@
+# 1.2.4
+
+A maintenance release: the market works as in 1.2.3.
+
+- **Built with the Swofty Launcher 1.12.11 SDK.** Still needs Swofty Launcher 1.10.86 or later.
+- **Checked with the newest versions of the mods it shares careers with:**
+  - Progressive Career 0.12.9: history mode reads its line-ups, and every driver of its 2008 to 2026 seasons has his name, nationality and age in the market.
+  - Team & Driver Editor 4.0.0: its team names, now stored as text keys, are read like any edited name.
+  - Career Mode Editor 0.4.16 and F2 Revamp 0.9.3.
+
 # 1.2.3
 
 Added
