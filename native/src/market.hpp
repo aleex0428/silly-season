@@ -452,7 +452,9 @@ struct State {
 struct Tuning {
     float value_form = 4.0f;                 // a driver's value: overall + this x form (-1..+1)
     int retire_from_age = 34;                // no age retirement before this age
-    std::array<double, 12> retire_by_age = {0.05, 0.10, 0.16, 0.23, 0.30, 0.36, 0.42, 0.48, 0.54, 0.60, 0.65, 0.70};
+    // 1.2.5 (tools/ajuste_ss.py, 16 Dec): retirement x1.25, poaching x1.25, a driver weighs the car and the money a
+    // little less and his own team more: turnover nearer the real F1's, fewer absurd stories
+    std::array<double, 12> retire_by_age = {0.0625, 0.125, 0.2, 0.2875, 0.375, 0.45, 0.525, 0.6, 0.675, 0.75, 0.8125, 0.875};
     float retire_weak_below = 76;            // an overall under this retires more often...
     double retire_weak_mult = 1.5;           // ...by this much
     float retire_strong_above = 88;          // an overall above this retires less often...
@@ -462,14 +464,14 @@ struct Tuning {
     double retire_max = 0.9;                 // the most a retirement chance can be
     double retire_no_car = 0.09;             // a veteran in a car that can't win, out of contract: added chance
     std::array<double, 3> noise_sigma = {2.5, 4.5, 8.0};  // realistic, lively, chaos: noise in a team's choice
-    std::array<double, 3> poach_chance = {0.30, 0.45, 0.65}; // realistic, lively, chaos: a rival poaches a target
+    std::array<double, 3> poach_chance = {0.375, 0.5625, 0.8125}; // realistic, lively, chaos: a rival poaches a target
     std::array<int, 3> midseason_cap = {2, 3, 4};          // realistic, lively, chaos: mid-season changes a season
     float appeal_car_base = 0.35f;           // a team's appeal to a driver: weight of the car...
-    float appeal_car_ambition = 0.4f;        // ...plus this x his ambition
+    float appeal_car_ambition = 0.3f;        // ...plus this x his ambition
     float appeal_brand = 0.3f;               // weight of the brand
-    float appeal_money_base = 0.1f;          // weight of the money...
+    float appeal_money_base = 0.075f;         // weight of the money...
     float appeal_money_greed = 0.35f;        // ...plus this x his love of money
-    float appeal_home = 12.0f;               // his own team: + this x his loyalty
+    float appeal_home = 15.0f;               // his own team: + this x his loyalty
     float appeal_academy = 6.0f;             // the family that raised him: + this x his loyalty
     float appeal_junior_step_back = 6.0f;    // a second team, for an established driver: - this x his ambition
 };

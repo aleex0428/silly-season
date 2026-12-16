@@ -103,7 +103,9 @@ int main(int argc, char **argv)
                     last_news = n.id;
                     news.push_back(Value::object({{"kind", n.kind}, {"title", n.title_en}, {"body", n.body_en},
                                                   {"title_es", n.title_es}, {"body_es", n.body_es}, {"career", c},
-                                                  {"season", season}, {"official", n.official}, {"big", n.big}}));
+                                                  {"season", season}, {"year", n.year}, {"round", n.round},
+                                                  {"official", n.official},
+                                                  {"big", n.big}}));
                     ++items;
                 }
             // 16 Dec: the mails in Spanish too (refresh_mails gives the same letters again within a round), then back

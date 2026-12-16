@@ -1,3 +1,11 @@
+# 1.2.5 (in progress)
+
+Fixed
+- **A sacked driver back at the same team.** A team that sacked a driver mid-season could sign him again for the next season (in simulated careers, a third of all sackings ended that way). Now the team that let him go looks elsewhere; other teams can still sign him.
+
+Improved
+- **A livelier, more believable market.** Drivers retire a little more often as they age, rivals try to steal a signing a little more often, and a driver values staying with his own team a bit more and the car and the money a bit less. The numbers come from an automatic search against the real F1 of 2012-2025: more new faces and team changes each winter (closer to the real ones), every measure still within the real range, and in simulated careers far fewer absurd stories (11 per 100 seasons, from 38) and more eventful seasons.
+
 # 1.2.4
 
 A maintenance release: the market works as in 1.2.3.

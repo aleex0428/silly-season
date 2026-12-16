@@ -1135,6 +1135,15 @@ float seat_score(const State &st, const Settings &s, const Team &t, const Driver
 
 float team_floor(const Team &t) { return 0.60f * t.performance + 0.25f * t.prestige + 8.0f; }
 
+// 1.2.5: the team sacked him this season (a mid-season sacking): it doesn't sign him back for the next one
+bool sacked_by(const State &st, const std::string &driver, const std::string &team)
+{
+    for (const Move &m : st.history)
+        if (m.year == st.year && m.kind == "sacked" && m.driver == driver && m.from == team)
+            return true;
+    return false;
+}
+
 std::string move_kind(const State &st, const Driver &d, const Team &to)
 {
     if (d.team == to.id)
@@ -1165,7 +1174,8 @@ Plan plan_market(const State &st, const Settings &s, uint64_t seed)
 
     // 2. deals already agreed or official
     for (const Deal &deal : st.deals) {
-        if (deal.fake || (deal.stage != Stage::agreed && deal.stage != Stage::official) || assigned.count(deal.driver))
+        if (deal.fake || (deal.stage != Stage::agreed && deal.stage != Stage::official) || assigned.count(deal.driver) ||
+            sacked_by(st, deal.driver, deal.team))
             continue;
         const Team *t = st.team(deal.team);
         const Driver *d = st.driver(deal.driver);
@@ -1236,7 +1246,7 @@ Plan plan_market(const State &st, const Settings &s, uint64_t seed)
         bool pick_poached = false;
         for (const auto &[id, d] : st.drivers) {
             // the game takes race drivers and free agents only: a reserve would be refused at the new season
-            if (!eligible(d, st, s) || declined.count({id, t.id}) || !st.seatable(id))
+            if (!eligible(d, st, s) || declined.count({id, t.id}) || !st.seatable(id) || sacked_by(st, id, t.id))
                 continue;
             bool poach = false;
             if (assigned.count(id)) {

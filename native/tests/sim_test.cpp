@@ -1084,6 +1084,46 @@ static void duplicate_driver_test(const Value &baseline)
     std::printf("duplicate driver: %s seated once in %s\n", twice.c_str(), team.c_str());
 }
 
+// 1.2.5 (tools/absurdos_ss.py, 16 Dec): a team that sacks a driver mid-season doesn't sign him back for the next one
+// (it happened in about 32 of every 100 simulated seasons: Alpine sacked Colapinto at round 7 and re-signed him)
+static void sacked_return_test(const Value &baseline)
+{
+    int sackings = 0, returns = 0;
+    std::string example;
+    for (uint64_t seed = 1; seed <= 20; ++seed) {
+        State st;
+        CHECK(init(st, baseline, seed % 2 ? "f1_career_2025" : "f1_career_2026", seed * 1009, nullptr), "init failed");
+        std::vector<GridCar> cars;
+        for (const Team &t : st.teams)
+            if (t.active)
+                for (const std::string &who : t.seats)
+                    cars.push_back({who, t.id, false});
+        sync_grid(st, cars);
+        Settings s;
+        Lcg rng{seed * 7 + 1};
+        for (int season = 0; season < 4; ++season) {
+            size_t h0 = st.history.size();
+            play_season(st, s, rng);
+            start_new_season(st, s);
+            for (size_t i = h0; i < st.history.size(); ++i) {
+                const Move &m = st.history[i];
+                if (m.kind != "sacked" || m.from.empty())
+                    continue;
+                ++sackings;
+                if (const Team *t = st.team(m.from); t && (t->seats[0] == m.driver || t->seats[1] == m.driver)) {
+                    ++returns;
+                    if (example.empty())
+                        example = m.driver + " back at " + m.from + " in " + std::to_string(st.year);
+                }
+            }
+        }
+    }
+    std::printf("sacked drivers: %d sacked in 80 seasons, %d back at the team that sacked them%s%s\n", sackings, returns,
+                example.empty() ? "" : " (", example.empty() ? "" : (example + ")").c_str());
+    CHECK(sackings > 0, "no sacking in 80 seasons");
+    CHECK(returns == 0, "%d of %d sacked drivers race for the team that sacked them the next season", returns, sackings);
+}
+
 // 1.1.3: overtakes, collisions and breakdowns from the game's telemetry move the market and make news
 static void track_events_test(const Value &baseline)
 {
@@ -1300,6 +1340,7 @@ int main(int argc, char **argv)
     game_ratings_test(baseline);
     track_events_test(baseline);
     save_format_test(baseline);
+    sacked_return_test(baseline);
     realism_test(baseline);
     // the phase 3 blocks turned off
     for (uint64_t seed = 1; seed <= 4; ++seed)
