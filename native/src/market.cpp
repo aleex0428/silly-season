@@ -4,6 +4,7 @@
 #include <charconv>
 #include <cmath>
 #include <cstdio>
+#include <type_traits>
 #include <functional>
 #include <set>
 
@@ -63,11 +64,12 @@ struct StateRng {
 
 float clampf(float v, float lo, float hi) { return std::max(lo, std::min(hi, v)); }
 
-double noise_sigma(Intensity i) { return i == Intensity::chaos ? 8.0 : i == Intensity::lively ? 4.5 : 2.5; }
-double poach_chance(Intensity i) { return i == Intensity::chaos ? 0.65 : i == Intensity::lively ? 0.45 : 0.30; } // 1.1.5: was 0.20 in realistic
-int midseason_cap(Intensity i) { return i == Intensity::chaos ? 4 : i == Intensity::lively ? 3 : 2; } // 1.1.5: real F1 has 0-3 a season
+size_t intensity_index(Intensity i) { return i == Intensity::chaos ? 2 : i == Intensity::lively ? 1 : 0; }
+double noise_sigma(Intensity i) { return tuning().noise_sigma[intensity_index(i)]; }
+double poach_chance(Intensity i) { return tuning().poach_chance[intensity_index(i)]; } // 1.1.5: was 0.20 in realistic
+int midseason_cap(Intensity i) { return tuning().midseason_cap[intensity_index(i)]; } // 1.1.5: real F1 has 0-3 a season
 
-float value(const Driver &d) { return d.overall() + 4.0f * d.form; }
+float value(const Driver &d) { return d.overall() + tuning().value_form * d.form; }
 
 std::string team_name(const State &st, std::string_view id)
 {
@@ -182,22 +184,22 @@ double retire_chance(const Driver &d, int year, bool contracted_beyond, Intensit
 {
     if (d.kind == "legend")
         return 0;
+    const Tuning &k = tuning();
     int age = d.age(year);
-    if (age < 34)
+    if (age < k.retire_from_age)
         return 0;
     // 1.1.5: a touch earlier (the real retirements of 2012-2022 came at 37 on average)
-    static const double table[] = {0.05, 0.10, 0.16, 0.23, 0.30, 0.36, 0.42, 0.48, 0.54, 0.60, 0.65, 0.70};
-    double p = table[std::min(age - 34, 11)];
+    double p = k.retire_by_age[static_cast<size_t>(std::min(age - k.retire_from_age, 11))];
     float v = d.overall();
-    if (v < 76)
-        p *= 1.5;
-    else if (v > 88)
-        p *= 0.6;
+    if (v < k.retire_weak_below)
+        p *= k.retire_weak_mult;
+    else if (v > k.retire_strong_above)
+        p *= k.retire_strong_mult;
     if (contracted_beyond)
-        p *= 0.25;
+        p *= k.retire_contracted_mult;
     if (in == Intensity::chaos)
-        p *= 1.3;
-    return std::min(p, 0.9);
+        p *= k.retire_chaos_mult;
+    return std::min(p, k.retire_max);
 }
 
 // 1.1.5: why a driver with a seat retires this season, and how likely (p): the age table, plus a veteran out of
@@ -210,10 +212,10 @@ std::string retire_reason(const State &st, const Driver &d, double &p, Intensity
         return why;
     int age = d.age(st.year);
     if (age >= 33 && d.contract <= st.year && d.overall() >= 82 && team_rank(st, d.team) >= 5) {
-        double extra = 0.09 * (in == Intensity::chaos ? 1.4 : in == Intensity::lively ? 1.2 : 1.0);
+        double extra = tuning().retire_no_car * (in == Intensity::chaos ? 1.4 : in == Intensity::lively ? 1.2 : 1.0);
         if (extra >= p)
             why = "no_car";
-        p = std::min(0.9, p + extra);
+        p = std::min(tuning().retire_max, p + extra);
     }
     return why;
 }
@@ -4973,15 +4975,16 @@ namespace {
 float appeal_with(const State &st, const Driver &d, const Team &t, float amb, float loy, float mon)
 {
     // ambition looks at the car, everyone at the brand, the money-minded at the budget
-    float wp = 0.35f + 0.4f * amb, wb = 0.3f, wm = 0.1f + 0.35f * mon;
+    const Tuning &k = tuning();
+    float wp = k.appeal_car_base + k.appeal_car_ambition * amb, wb = k.appeal_brand, wm = k.appeal_money_base + k.appeal_money_greed * mon;
     float money_level = clampf(t.budget * 0.8f, 40.0f, 100.0f);
     float a = (wp * t.performance + wb * t.prestige + wm * money_level) / (wp + wb + wm);
     if (d.team == t.id)
-        a += 12.0f * loy; // home
+        a += k.appeal_home * loy; // home
     if (in_academy(t, d))
-        a += 6.0f * loy; // the family that raised him (or its partner team)
+        a += k.appeal_academy * loy; // the family that raised him (or its partner team)
     if (t.junior && d.age(st.year + 1) > 22)
-        a -= 6.0f * amb; // a second team is a step back for an established driver
+        a -= k.appeal_junior_step_back * amb; // a second team is a step back for an established driver
     return a;
 }
 } // namespace
@@ -5382,6 +5385,113 @@ std::string report_driver_market(const State &st, const Settings &s)
         out += line;
     }
     return out;
+}
+
+// ---------------------------------------------------------------------------------------------------
+// Tuning (16 Dec): the defaults the addon always uses, and the lab's way to change them
+
+Tuning &tuning()
+{
+    static Tuning t;
+    return t;
+}
+
+namespace {
+// Calls f(name, field, note) for every field of the tuning, in order
+template <class F> void each_tuning_field(Tuning &t, F &&f)
+{
+    f("value_form", t.value_form, "a driver's value: overall + this x form (-1..+1)");
+    f("retire_from_age", t.retire_from_age, "no age retirement before this age");
+    f("retire_by_age", t.retire_by_age, "retirement chance a season from retire_from_age on, one per year (12)");
+    f("retire_weak_below", t.retire_weak_below, "an overall under this retires more often");
+    f("retire_weak_mult", t.retire_weak_mult, "...by this much");
+    f("retire_strong_above", t.retire_strong_above, "an overall above this retires less often");
+    f("retire_strong_mult", t.retire_strong_mult, "...by this much");
+    f("retire_contracted_mult", t.retire_contracted_mult, "a contract beyond this season: retirement chance times this");
+    f("retire_chaos_mult", t.retire_chaos_mult, "Chaos intensity: retirement chance times this");
+    f("retire_max", t.retire_max, "the most a retirement chance can be");
+    f("retire_no_car", t.retire_no_car, "a veteran out of contract in a car that can't win: added chance");
+    f("noise_sigma", t.noise_sigma, "realistic, lively, chaos: noise in a team's choice of driver");
+    f("poach_chance", t.poach_chance, "realistic, lively, chaos: chance a rival poaches a target");
+    f("midseason_cap", t.midseason_cap, "realistic, lively, chaos: mid-season changes a season at most");
+    f("appeal_car_base", t.appeal_car_base, "a team's appeal to a driver: weight of the car");
+    f("appeal_car_ambition", t.appeal_car_ambition, "...plus this x his ambition");
+    f("appeal_brand", t.appeal_brand, "weight of the brand");
+    f("appeal_money_base", t.appeal_money_base, "weight of the money");
+    f("appeal_money_greed", t.appeal_money_greed, "...plus this x his love of money");
+    f("appeal_home", t.appeal_home, "his own team: + this x his loyalty");
+    f("appeal_academy", t.appeal_academy, "the family that raised him: + this x his loyalty");
+    f("appeal_junior_step_back", t.appeal_junior_step_back, "a second team, for an established driver: - this x his ambition");
+}
+
+template <class T> void set_number(T &field, const Value &v)
+{
+    if constexpr (std::is_same_v<T, int>)
+        field = static_cast<int>(v.as_int(field));
+    else
+        field = static_cast<T>(v.as_double(static_cast<double>(field)));
+}
+
+std::string number_text(double v)
+{
+    char buf[32];
+    std::snprintf(buf, sizeof buf, "%.17g", v);
+    return buf;
+}
+} // namespace
+
+std::vector<std::string> set_tuning(const Value &overrides)
+{
+    std::vector<std::string> unknown;
+    const auto *obj = overrides.if_object();
+    if (!obj)
+        return {"(not an object)"};
+    for (const auto &[key, v] : *obj) {
+        if (!key.empty() && key[0] == '_')
+            continue;
+        bool found = false;
+        each_tuning_field(tuning(), [&](const char *name, auto &field, const char *) {
+            if (key != name)
+                return;
+            found = true;
+            using T = std::decay_t<decltype(field)>;
+            if constexpr (std::is_arithmetic_v<T>) {
+                set_number(field, v);
+            } else {
+                const auto *a = v.if_array();
+                if (!a || a->size() != field.size()) {
+                    unknown.push_back(key + " (needs " + std::to_string(field.size()) + " numbers)");
+                    return;
+                }
+                for (size_t i = 0; i < field.size(); ++i)
+                    set_number(field[i], (*a)[i]);
+            }
+        });
+        if (!found)
+            unknown.push_back(key);
+    }
+    return unknown;
+}
+
+std::string tuning_template()
+{
+    Tuning defaults;
+    std::string values, notes;
+    each_tuning_field(defaults, [&](const char *name, auto &field, const char *note) {
+        using T = std::decay_t<decltype(field)>;
+        std::string text;
+        if constexpr (std::is_arithmetic_v<T>) {
+            text = number_text(static_cast<double>(field));
+        } else {
+            text = "[";
+            for (size_t i = 0; i < field.size(); ++i)
+                text += (i ? ", " : "") + number_text(static_cast<double>(field[i]));
+            text += "]";
+        }
+        values += std::string(values.empty() ? "" : ",\n") + " \"" + name + "\": " + text;
+        notes += std::string(notes.empty() ? "" : ",\n") + "  \"" + name + "\": \"" + note + "\"";
+    });
+    return "{\n \"_about\": {\n" + notes + "\n },\n" + values + "\n}\n";
 }
 
 } // namespace ss

@@ -8,3 +8,6 @@ native/*.obj
 native/*.pdb
 *.swoftyaddon
 __pycache__/
+
+# copies tools/baseline.py and tools/editor.py keep before writing (tools/backups, never data/)
+tools/backups/

@@ -1,0 +1,115 @@
+{
+ "_note": "The real 2026 grid's birth years and contract ends, kept by hand: tools/baseline.py real compares them with data/baseline.json. Set reviewed (YYYY-MM-DD) when you check a driver against the real world; more than six months without a check is flagged. Started on 16 Dec 2026 with the baseline's own values, none reviewed yet.",
+ "drivers": {
+  "oscar_piastri": {
+   "born": 2001,
+   "contract_until": 2028,
+   "reviewed": ""
+  },
+  "lando_norris": {
+   "born": 1999,
+   "contract_until": 2027,
+   "reviewed": ""
+  },
+  "george_russell": {
+   "born": 1998,
+   "contract_until": 2026,
+   "reviewed": ""
+  },
+  "andrea-kimi_antonelli": {
+   "born": 2006,
+   "contract_until": 2026,
+   "reviewed": ""
+  },
+  "max_verstappen": {
+   "born": 1997,
+   "contract_until": 2028,
+   "reviewed": ""
+  },
+  "isack_hadjar": {
+   "born": 2004,
+   "contract_until": 2026,
+   "reviewed": ""
+  },
+  "charles_leclerc": {
+   "born": 1997,
+   "contract_until": 2029,
+   "reviewed": ""
+  },
+  "lewis_hamilton": {
+   "born": 1985,
+   "contract_until": 2026,
+   "reviewed": ""
+  },
+  "alex_albon": {
+   "born": 1996,
+   "contract_until": 2027,
+   "reviewed": ""
+  },
+  "carlos_sainz-jr": {
+   "born": 1994,
+   "contract_until": 2026,
+   "reviewed": ""
+  },
+  "arvid_lindblad": {
+   "born": 2007,
+   "contract_until": 2026,
+   "reviewed": ""
+  },
+  "liam_lawson": {
+   "born": 2002,
+   "contract_until": 2026,
+   "reviewed": ""
+  },
+  "lance_stroll": {
+   "born": 1998,
+   "contract_until": 2027,
+   "reviewed": ""
+  },
+  "fernando_alonso": {
+   "born": 1981,
+   "contract_until": 2026,
+   "reviewed": ""
+  },
+  "esteban_ocon": {
+   "born": 1996,
+   "contract_until": 2026,
+   "reviewed": ""
+  },
+  "oliver_bearman": {
+   "born": 2005,
+   "contract_until": 2027,
+   "reviewed": ""
+  },
+  "nico_hulkenberg": {
+   "born": 1987,
+   "contract_until": 2026,
+   "reviewed": ""
+  },
+  "gabriel_bortoleto": {
+   "born": 2004,
+   "contract_until": 2027,
+   "reviewed": ""
+  },
+  "pierre_gasly": {
+   "born": 1996,
+   "contract_until": 2028,
+   "reviewed": ""
+  },
+  "franco_colapinto": {
+   "born": 2003,
+   "contract_until": 2026,
+   "reviewed": ""
+  },
+  "sergio_perez": {
+   "born": 1990,
+   "contract_until": 2027,
+   "reviewed": ""
+  },
+  "valtteri_bottas": {
+   "born": 1989,
+   "contract_until": 2026,
+   "reviewed": ""
+  }
+ }
+}

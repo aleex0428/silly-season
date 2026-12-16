@@ -101,21 +101,38 @@ int main(int argc, char **argv)
             for (const NewsItem &n : st.news)
                 if (n.id > last_news) {
                     last_news = n.id;
-                    news.push_back(Value::object({{"kind", n.kind}, {"title", n.title_en}, {"body", n.body_en}, {"career", c},
+                    news.push_back(Value::object({{"kind", n.kind}, {"title", n.title_en}, {"body", n.body_en},
+                                                  {"title_es", n.title_es}, {"body_es", n.body_es}, {"career", c},
                                                   {"season", season}, {"official", n.official}, {"big", n.big}}));
                     ++items;
                 }
+            // 16 Dec: the mails in Spanish too (refresh_mails gives the same letters again within a round), then back
+            Settings s_es = s;
+            s_es.lang = "es";
+            st.player_name = "Tú";
+            localize(st, true);
+            refresh_mails(st, s_es);
+            const State::Mail es_mails[] = {st.mail_preview, st.mail_radar, st.mail_grid};
+            st.player_name = "You";
+            localize(st, false);
             refresh_mails(st, s);
+            int k = 0;
             for (const auto &[which, m] : {std::pair<const char *, const State::Mail &>{"preview", st.mail_preview},
-                                           {"radar", st.mail_radar}, {"grid", st.mail_grid}})
+                                           {"radar", st.mail_radar}, {"grid", st.mail_grid}}) {
+                const State::Mail &e = es_mails[k++];
                 if (!m.subject.empty() || !m.body.empty())
-                    mails.push_back(Value::object({{"which", which}, {"subject", m.subject}, {"body", m.body}, {"career", c}}));
+                    mails.push_back(Value::object({{"which", which}, {"subject", m.subject}, {"body", m.body},
+                                                   {"subject_es", e.subject}, {"body_es", e.body}, {"career", c}}));
+            }
             if (const State::Press *q = press_pending(st); q && q->id != last_press) {
                 last_press = q->id;
-                Value answers = Value::array();
+                Value answers = Value::array(), answers_es = Value::array();
                 for (const std::string &a : q->answers_en)
                     answers.push_back(a);
+                for (const std::string &a : q->answers_es)
+                    answers_es.push_back(a);
                 press.push_back(Value::object({{"topic", q->topic}, {"question", q->question_en}, {"answers", std::move(answers)},
+                                               {"question_es", q->question_es}, {"answers_es", std::move(answers_es)},
                                                {"career", c}}));
                 answer_press(st, s, static_cast<int>(rng.next() * 3));
             }
@@ -125,13 +142,24 @@ int main(int argc, char **argv)
                 race(st, rng);
                 complete_round(st, s, r, 24);
                 take(season);
-                if (r == 12 || r == 24)
-                    for (const auto &[which, body] :
-                         {std::pair<const char *, std::string>{"stock", report_stock(st, s)}, {"rumours", report_rumours(st, s)},
-                          {"deals", report_deals(st, s)}, {"grid", report_grid(st, s)}, {"contracts", report_contracts(st, s)},
-                          {"market", report_driver_market(st, s)}, {"history", report_history(st, s)}, {"f2", report_f2(st, s)},
-                          {"staff", report_staff(st, s)}})
-                        reports.push_back(Value::object({{"which", which}, {"text", body}, {"career", c}}));
+                if (r == 12 || r == 24) {
+                    auto all_reports = [&](const Settings &x) {
+                        return std::vector<std::pair<const char *, std::string>>{
+                            {"stock", report_stock(st, x)}, {"rumours", report_rumours(st, x)}, {"deals", report_deals(st, x)},
+                            {"grid", report_grid(st, x)}, {"contracts", report_contracts(st, x)},
+                            {"market", report_driver_market(st, x)}, {"history", report_history(st, x)},
+                            {"f2", report_f2(st, x)}, {"staff", report_staff(st, x)}};
+                    };
+                    auto en = all_reports(s);
+                    Settings s_es = s;
+                    s_es.lang = "es";
+                    localize(st, true);
+                    auto es = all_reports(s_es);
+                    localize(st, false);
+                    for (size_t i = 0; i < en.size(); ++i)
+                        reports.push_back(Value::object({{"which", en[i].first}, {"text", en[i].second},
+                                                         {"text_es", es[i].second}, {"career", c}}));
+                }
             }
             start_new_season(st, s);
             take(season);

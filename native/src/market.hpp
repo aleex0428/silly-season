@@ -444,6 +444,43 @@ struct State {
 };
 
 // ---------------------------------------------------------------------------------------------------
+// Tuning (16 Dec): the numbers that move signings, retirements, values and appeal, in one place. The addon always
+// uses these defaults (it reads no file); tools/balance_lab.py --tuning changes them in its own runs only, to try a
+// balance change before touching the code. Each field keeps the exact type of the literal it replaced, so the
+// defaults give the very same results as before.
+#define SS_HAS_TUNING 1
+struct Tuning {
+    float value_form = 4.0f;                 // a driver's value: overall + this x form (-1..+1)
+    int retire_from_age = 34;                // no age retirement before this age
+    std::array<double, 12> retire_by_age = {0.05, 0.10, 0.16, 0.23, 0.30, 0.36, 0.42, 0.48, 0.54, 0.60, 0.65, 0.70};
+    float retire_weak_below = 76;            // an overall under this retires more often...
+    double retire_weak_mult = 1.5;           // ...by this much
+    float retire_strong_above = 88;          // an overall above this retires less often...
+    double retire_strong_mult = 0.6;         // ...by this much
+    double retire_contracted_mult = 0.25;    // a contract beyond this season: retirement chance times this
+    double retire_chaos_mult = 1.3;          // Chaos intensity: retirement chance times this
+    double retire_max = 0.9;                 // the most a retirement chance can be
+    double retire_no_car = 0.09;             // a veteran in a car that can't win, out of contract: added chance
+    std::array<double, 3> noise_sigma = {2.5, 4.5, 8.0};  // realistic, lively, chaos: noise in a team's choice
+    std::array<double, 3> poach_chance = {0.30, 0.45, 0.65}; // realistic, lively, chaos: a rival poaches a target
+    std::array<int, 3> midseason_cap = {2, 3, 4};          // realistic, lively, chaos: mid-season changes a season
+    float appeal_car_base = 0.35f;           // a team's appeal to a driver: weight of the car...
+    float appeal_car_ambition = 0.4f;        // ...plus this x his ambition
+    float appeal_brand = 0.3f;               // weight of the brand
+    float appeal_money_base = 0.1f;          // weight of the money...
+    float appeal_money_greed = 0.35f;        // ...plus this x his love of money
+    float appeal_home = 12.0f;               // his own team: + this x his loyalty
+    float appeal_academy = 6.0f;             // the family that raised him: + this x his loyalty
+    float appeal_junior_step_back = 6.0f;    // a second team, for an established driver: - this x his ambition
+};
+Tuning &tuning();
+// The lab's only way in: sets the fields named in overrides ({"field": value}; keys starting with "_" are notes) and
+// gives back the names it doesn't know. Never called by the addon.
+std::vector<std::string> set_tuning(const Value &overrides);
+// Every field with its value, and a note on what it moves, as JSON (balance_lab --tuning-template)
+std::string tuning_template();
+
+// ---------------------------------------------------------------------------------------------------
 // Engine
 
 // A new career from data/baseline.json. False when the baseline has no such career group.

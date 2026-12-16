@@ -1,0 +1,389 @@
+{
+ "_note": "Silly Season's own data on top of the game database, read by tools/make_baseline.py (and tools/editor.py). Edit it, then run tools/baseline.py build --apply.",
+ "careers": {
+  "_note": "The careers the addon knows: the grid list and the lists whose drivers have career rows.",
+  "f1_career_2026": {
+   "year": 2026,
+   "grid": "f1_2026",
+   "pools": [
+    "f1_2026_driver_pool",
+    "f1_career_2026_reserve_drivers",
+    "career_f2_2025_for_f1_2026"
+   ]
+  },
+  "f1_career_2025": {
+   "year": 2025,
+   "grid": "f1_2025",
+   "pools": [
+    "f1_2025_driver_pool",
+    "f1_career_2025_reserve_drivers",
+    "career_f2_2024_for_f1_2025"
+   ]
+  }
+ },
+ "teams": {
+  "_note": "Per team label: display name, prestige (how attractive it is), car performance, family (a constructor's teams and academy) and patience (0-1, how long it keeps a struggling driver).",
+  "mclaren_26": {
+   "name": "McLaren",
+   "prestige": 92,
+   "performance": 92,
+   "family": "mclaren",
+   "patience": 0.55
+  },
+  "mercedes_26": {
+   "name": "Mercedes",
+   "prestige": 93,
+   "performance": 90,
+   "family": "mercedes",
+   "patience": 0.6
+  },
+  "ferrari_26": {
+   "name": "Ferrari",
+   "prestige": 96,
+   "performance": 86,
+   "family": "ferrari",
+   "patience": 0.35
+  },
+  "redbull_26": {
+   "name": "Red Bull Racing",
+   "prestige": 90,
+   "performance": 85,
+   "family": "redbull",
+   "patience": 0.25
+  },
+  "williams_26": {
+   "name": "Williams",
+   "prestige": 72,
+   "performance": 75,
+   "family": "williams",
+   "patience": 0.7
+  },
+  "forceindia_26": {
+   "name": "Aston Martin",
+   "prestige": 82,
+   "performance": 78,
+   "family": "astonmartin",
+   "patience": 0.55
+  },
+  "tororosso_26": {
+   "name": "Racing Bulls",
+   "prestige": 64,
+   "performance": 68,
+   "family": "redbull",
+   "patience": 0.3
+  },
+  "haas_26": {
+   "name": "Haas",
+   "prestige": 60,
+   "performance": 66,
+   "family": "haas",
+   "patience": 0.6
+  },
+  "sauber_26": {
+   "name": "Audi",
+   "prestige": 76,
+   "performance": 66,
+   "family": "audi",
+   "patience": 0.6
+  },
+  "renault_26": {
+   "name": "Alpine",
+   "prestige": 66,
+   "performance": 63,
+   "family": "alpine",
+   "patience": 0.35
+  },
+  "gm_cadillac_26": {
+   "name": "Cadillac",
+   "prestige": 63,
+   "performance": 55,
+   "family": "cadillac",
+   "patience": 0.7
+  },
+  "mclaren": {
+   "name": "McLaren",
+   "prestige": 92,
+   "performance": 95,
+   "family": "mclaren",
+   "patience": 0.55
+  },
+  "mercedes": {
+   "name": "Mercedes",
+   "prestige": 93,
+   "performance": 86,
+   "family": "mercedes",
+   "patience": 0.6
+  },
+  "ferrari": {
+   "name": "Ferrari",
+   "prestige": 96,
+   "performance": 86,
+   "family": "ferrari",
+   "patience": 0.35
+  },
+  "redbull": {
+   "name": "Red Bull Racing",
+   "prestige": 90,
+   "performance": 87,
+   "family": "redbull",
+   "patience": 0.25
+  },
+  "williams": {
+   "name": "Williams",
+   "prestige": 72,
+   "performance": 74,
+   "family": "williams",
+   "patience": 0.7
+  },
+  "forceindia": {
+   "name": "Aston Martin",
+   "prestige": 80,
+   "performance": 70,
+   "family": "astonmartin",
+   "patience": 0.55
+  },
+  "tororosso": {
+   "name": "Racing Bulls",
+   "prestige": 64,
+   "performance": 70,
+   "family": "redbull",
+   "patience": 0.3
+  },
+  "haas": {
+   "name": "Haas",
+   "prestige": 60,
+   "performance": 70,
+   "family": "haas",
+   "patience": 0.6
+  },
+  "sauber": {
+   "name": "Kick Sauber",
+   "prestige": 66,
+   "performance": 66,
+   "family": "audi",
+   "patience": 0.6
+  },
+  "renault": {
+   "name": "Alpine",
+   "prestige": 66,
+   "performance": 62,
+   "family": "alpine",
+   "patience": 0.35
+  },
+  "konnersport": {
+   "name": "Konnersport",
+   "prestige": 55,
+   "performance": 64,
+   "family": "konnersport",
+   "patience": 0.45
+  }
+ },
+ "optional_teams": {
+  "_note": "Teams only some careers have, with their two race drivers: the market plans them once the game shows them on the grid.",
+  "f1_career_2025": {
+   "konnersport": [
+    "aiden_jackson",
+    "callie_mayer"
+   ]
+  }
+ },
+ "team_stat": {
+  "_note": "A team's stat id when the game races it under another one (Konnersport in the custom team's slot, 104).",
+  "konnersport": 104
+ },
+ "team_code": {
+  "_note": "A team's three-letter code when the database has none.",
+  "konnersport": "KON"
+ },
+ "academy": {
+  "_note": "Junior academies, driver -> family. A family's teams prefer their own juniors.",
+  "isack_hadjar": "redbull",
+  "liam_lawson": "redbull",
+  "arvid_lindblad": "redbull",
+  "yuki_tsunoda": "redbull",
+  "max_verstappen": "redbull",
+  "andrea-kimi_antonelli": "mercedes",
+  "george_russell": "mercedes",
+  "oliver_bearman": "ferrari",
+  "charles_leclerc": "ferrari",
+  "dino_beganovic": "ferrari",
+  "franco_colapinto": "alpine",
+  "lando_norris": "mclaren",
+  "oscar_piastri": "mclaren",
+  "alexander_dunne": "mclaren",
+  "gabriel_bortoleto": "audi",
+  "luke_browning": "williams",
+  "paul_aron": "alpine",
+  "victor_martins": "williams",
+  "zane_maloney": "audi",
+  "gabriele_mini": "alpine",
+  "jak_crawford": "astonmartin",
+  "pepe_marti": "redbull",
+  "leonardo_fornaroli": "mclaren",
+  "sebastian_montoya": "redbull",
+  "callum_voisin": "mclaren"
+ },
+ "junior_teams": {
+  "_note": "A family's second team, which brings on its juniors.",
+  "teams": [
+   "tororosso",
+   "tororosso_26"
+  ]
+ },
+ "born": {
+  "_note": "Real birth years; the database's own is used when a driver isn't here.",
+  "lando_norris": 1999,
+  "oscar_piastri": 2001,
+  "george_russell": 1998,
+  "andrea-kimi_antonelli": 2006,
+  "max_verstappen": 1997,
+  "isack_hadjar": 2004,
+  "charles_leclerc": 1997,
+  "lewis_hamilton": 1985,
+  "alex_albon": 1996,
+  "carlos_sainz-jr": 1994,
+  "liam_lawson": 2002,
+  "arvid_lindblad": 2007,
+  "fernando_alonso": 1981,
+  "lance_stroll": 1998,
+  "oliver_bearman": 2005,
+  "esteban_ocon": 1996,
+  "nico_hulkenberg": 1987,
+  "gabriel_bortoleto": 2004,
+  "pierre_gasly": 1996,
+  "franco_colapinto": 2003,
+  "sergio_perez": 1990,
+  "valtteri_bottas": 1989,
+  "yuki_tsunoda": 2000,
+  "leonardo_fornaroli": 2004,
+  "roman_stanek": 2004,
+  "pepe_marti": 2005,
+  "oliver_goethe": 2004,
+  "richard_verschoor": 2000,
+  "luke_browning": 2002,
+  "dino_beganovic": 2004,
+  "sebastian_montoya": 2005,
+  "gabriele_mini": 2005,
+  "jak_crawford": 2005,
+  "kush_maini": 2000,
+  "victor_martins": 2001,
+  "ritomo_miyata": 1999,
+  "amaury_cordeel": 2002,
+  "alexander_dunne": 2005,
+  "joshua_duerksen": 2003,
+  "cian_shields": 2005,
+  "sami_meguetounif": 2003,
+  "max_esterson": 2006,
+  "john_bennett": 2005,
+  "rafael_villagomez": 2001,
+  "zane_maloney": 2003,
+  "dennis_hauger": 2003,
+  "enzo_fittipaldi": 2001,
+  "paul_aron": 2004,
+  "taylor_barnard": 2004,
+  "callum_voisin": 2006,
+  "matias_zagazeta": 2003,
+  "nikola_tsolov": 2006,
+  "tim_tramnitz": 2004,
+  "ayrton_senna": 1960,
+  "micheal_schumacher": 1969,
+  "jacques_villeneuve": 1971,
+  "jenson_button": 1980,
+  "mika_hakkinen": 1968,
+  "felipe_massa": 1981,
+  "mark_webber": 1976,
+  "david_coulthard": 1971
+ },
+ "contracts": {
+  "_note": "Contract end season (inclusive), per career start year: estimates of the real deals.",
+  "2026": {
+   "max_verstappen": 2028,
+   "isack_hadjar": 2026,
+   "lando_norris": 2027,
+   "oscar_piastri": 2028,
+   "george_russell": 2026,
+   "andrea-kimi_antonelli": 2026,
+   "charles_leclerc": 2029,
+   "lewis_hamilton": 2026,
+   "alex_albon": 2027,
+   "carlos_sainz-jr": 2026,
+   "liam_lawson": 2026,
+   "arvid_lindblad": 2026,
+   "fernando_alonso": 2026,
+   "lance_stroll": 2027,
+   "oliver_bearman": 2027,
+   "esteban_ocon": 2026,
+   "nico_hulkenberg": 2026,
+   "gabriel_bortoleto": 2027,
+   "pierre_gasly": 2028,
+   "franco_colapinto": 2026,
+   "sergio_perez": 2027,
+   "valtteri_bottas": 2026
+  },
+  "2025": {
+   "aiden_jackson": 2026,
+   "callie_mayer": 2026,
+   "max_verstappen": 2028,
+   "yuki_tsunoda": 2025,
+   "lando_norris": 2027,
+   "oscar_piastri": 2026,
+   "george_russell": 2025,
+   "andrea-kimi_antonelli": 2025,
+   "charles_leclerc": 2029,
+   "lewis_hamilton": 2026,
+   "alex_albon": 2026,
+   "carlos_sainz-jr": 2026,
+   "liam_lawson": 2025,
+   "isack_hadjar": 2025,
+   "fernando_alonso": 2026,
+   "lance_stroll": 2026,
+   "oliver_bearman": 2026,
+   "esteban_ocon": 2026,
+   "nico_hulkenberg": 2026,
+   "gabriel_bortoleto": 2026,
+   "pierre_gasly": 2028,
+   "franco_colapinto": 2025
+  }
+ },
+ "name_fix": {
+  "_note": "Display names the driver label doesn't give right.",
+  "carlos_sainz-jr": "Carlos Sainz",
+  "andrea-kimi_antonelli": "Kimi Antonelli",
+  "micheal_schumacher": "Michael Schumacher",
+  "alex_albon": "Alex Albon",
+  "nico_hulkenberg": "Nico Hülkenberg",
+  "sergio_perez": "Sergio Pérez",
+  "sami_meguetounif": "Sami Meguetounif"
+ },
+ "entrant_fix": {
+  "_note": "Entrant references of a grid that are entrant labels, not driver labels.",
+  "kimi_antonelli": "andrea-kimi_antonelli",
+  "jr": "carlos_sainz-jr"
+ },
+ "skip": {
+  "_note": "My Team and story drivers that never race in Driver Career (Konnersport's two come in through optional_teams).",
+  "drivers": [
+   "aiden_jackson",
+   "arron_barnes_konnersport",
+   "arron_barnes_zenith",
+   "callie_mayer",
+   "default_driver",
+   "default_player",
+   "noah_visser_konnersport",
+   "noah_visser_zenith"
+  ]
+ },
+ "legends": {
+  "_note": "Icons the market can sign only with the legends setting on.",
+  "drivers": [
+   "ayrton_senna",
+   "david_coulthard",
+   "felipe_massa",
+   "jacques_villeneuve",
+   "jenson_button",
+   "mark_webber",
+   "micheal_schumacher",
+   "mika_hakkinen"
+  ]
+ }
+}

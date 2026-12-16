@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Silly Season · datos propios</title>
+<style>
+  :root { --bg: #15161b; --panel: #1f2129; --line: #2e313c; --text: #ececf1; --dim: #9a9eab; --red: #e10600; --ok: #3ccf6e; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.4 "Segoe UI", system-ui, sans-serif; background: var(--bg); color: var(--text); }
+  header { display: flex; align-items: center; gap: 12px; padding: 12px 20px; border-bottom: 3px solid var(--red); background: var(--panel); }
+  header h1 { font-size: 17px; margin: 0; font-style: italic; letter-spacing: .5px; }
+  header .spacer { flex: 1; }
+  button { background: #2c2f3a; color: var(--text); border: 1px solid var(--line); border-radius: 4px; padding: 6px 12px; cursor: pointer; font: inherit; }
+  button:hover { border-color: var(--dim); }
+  button.main { background: var(--red); border-color: var(--red); }
+  nav { display: flex; gap: 4px; padding: 10px 20px 0; }
+  nav button { border-radius: 4px 4px 0 0; border-bottom: none; }
+  nav button.on { background: var(--panel); border-color: var(--red); }
+  main { padding: 0 20px 40px; }
+  .bar { display: flex; gap: 8px; align-items: center; padding: 10px 0; }
+  input, select { background: #12131a; color: var(--text); border: 1px solid var(--line); border-radius: 3px; padding: 4px 6px; font: inherit; }
+  input.num { width: 80px; }
+  table { border-collapse: collapse; width: 100%; background: var(--panel); }
+  th, td { text-align: left; padding: 5px 8px; border-bottom: 1px solid var(--line); }
+  th { color: var(--dim); font-weight: 600; font-size: 12px; text-transform: uppercase; }
+  td.del button { padding: 2px 8px; }
+  #msg { padding: 8px 20px; white-space: pre-wrap; }
+  #msg.err { color: #ff8a80; }
+  #msg.ok { color: var(--ok); }
+  pre { background: #0f1015; padding: 10px; overflow: auto; max-height: 50vh; }
+  .note { color: var(--dim); font-size: 12px; padding: 4px 0 8px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>SILLY SEASON · datos propios</h1>
+  <span class="spacer"></span>
+  <button id="regen" hidden>Regenerar baseline</button>
+  <button id="save" class="main">Guardar</button>
+</header>
+<div id="msg"></div>
+<nav id="tabs"></nav>
+<main id="view"></main>
+<datalist id="drivers"></datalist><datalist id="teams"></datalist><datalist id="families"></datalist>
+<script>
+"use strict";
+let real = null, base = null, tab = "contracts", filter = "";
+const $ = (s) => document.querySelector(s);
+const TABS = [["contracts", "Contratos"], ["born", "Nacimientos"], ["academy", "Academias"], ["teams", "Equipos"]];
+
+function say(text, kind) { const m = $("#msg"); m.textContent = text; m.className = kind || ""; }
+function el(tag, attrs, ...kids) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (k.startsWith("on")) e.addEventListener(k.slice(2), v); else if (k === "hidden") e.hidden = v; else e.setAttribute(k, v);
+  }
+  for (const c of kids) e.append(c);
+  return e;
+}
+function entries(obj) { return Object.entries(obj).filter(([k]) => k !== "_note"); }
+function matches(...vals) { return !filter || vals.some((v) => String(v).toLowerCase().includes(filter)); }
+function numInput(value, onset, step) {
+  return el("input", { type: "number", class: "num", value, step: step || "1", onchange: (e) => onset(Number(e.target.value)) });
+}
+function rename(obj, oldKey, newKey) {
+  if (!newKey || newKey === oldKey || newKey in obj || !(oldKey in obj)) return false;
+  const out = {};
+  for (const [k, v] of Object.entries(obj)) out[k === oldKey ? newKey : k] = v;
+  for (const k of Object.keys(obj)) delete obj[k];
+  Object.assign(obj, out);
+  return true;
+}
+
+function pairTable(obj, keyList, valueCell, header) {
+  const rows = entries(obj).filter(([k, v]) => matches(k, v)).map(([k, v]) => el("tr", {},
+    el("td", {}, el("input", { list: keyList, value: k, onchange: (e) => { if (rename(obj, k, e.target.value)) draw(); else e.target.value = k; } })),
+    el("td", {}, valueCell(k, v)),
+    el("td", { class: "del" }, el("button", { onclick: () => { delete obj[k]; draw(); } }, "quitar"))));
+  return el("table", {}, el("tr", {}, ...header.map((h) => el("th", {}, h)), el("th", {}, "")), ...rows);
+}
+function addRow(obj, fresh) {
+  return el("button", { onclick: () => { let k = "nuevo_piloto", i = 1; while (k in obj) k = "nuevo_piloto_" + (++i); obj[k] = fresh; draw(); } }, "+ añadir");
+}
+
+function draw() {
+  const v = $("#view");
+  v.replaceChildren();
+  const search = el("input", { placeholder: "buscar…", value: filter, oninput: (e) => { filter = e.target.value.toLowerCase(); draw(); $("#view input").focus(); } });
+  const bar = el("div", { class: "bar" }, search);
+  v.append(bar, el("div", { class: "note" }, real[tab]._note || ""));
+  if (tab === "contracts") {
+    for (const [year, deals] of entries(real.contracts)) {
+      v.append(el("h3", {}, "Carrera que empieza en " + year), el("div", { class: "bar" }, addRow(deals, Number(year) + 1)),
+        pairTable(deals, "drivers", (k, val) => numInput(val, (n) => { deals[k] = n; }), ["Piloto", "Contrato hasta (incluida)"]));
+    }
+  } else if (tab === "born") {
+    bar.append(addRow(real.born, 2000));
+    v.append(pairTable(real.born, "drivers", (k, val) => numInput(val, (n) => { real.born[k] = n; }), ["Piloto", "Año de nacimiento"]));
+  } else if (tab === "academy") {
+    bar.append(addRow(real.academy, ""));
+    v.append(pairTable(real.academy, "drivers",
+      (k, val) => el("input", { list: "families", value: val, onchange: (e) => { real.academy[k] = e.target.value; } }), ["Piloto", "Familia"]));
+  } else {
+    const rows = entries(real.teams).filter(([k, t]) => matches(k, t.name, t.family)).map(([k, t]) => el("tr", {},
+      el("td", {}, k),
+      el("td", {}, el("input", { value: t.name, onchange: (e) => { t.name = e.target.value; } })),
+      el("td", {}, numInput(t.prestige, (n) => { t.prestige = n; })),
+      el("td", {}, numInput(t.performance, (n) => { t.performance = n; })),
+      el("td", {}, el("input", { list: "families", value: t.family, onchange: (e) => { t.family = e.target.value; } })),
+      el("td", {}, numInput(t.patience, (n) => { t.patience = n; }, "0.05"))));
+    v.append(el("table", {}, el("tr", {}, ...["Equipo", "Nombre", "Prestigio", "Coche", "Familia", "Paciencia"].map((h) => el("th", {}, h))), ...rows));
+  }
+}
+
+async function load() {
+  const [r, k] = await Promise.all([fetch("/api/real").then((x) => x.json()), fetch("/api/known").then((x) => x.json())]);
+  real = r.real; base = r.base;
+  for (const [id, list] of [["drivers", k.drivers], ["teams", k.teams], ["families", k.families]])
+    $("#" + id).replaceChildren(...list.map((x) => el("option", { value: x })));
+  $("#regen").hidden = !k.regen;
+  $("#tabs").replaceChildren(...TABS.map(([id, name]) => el("button", { class: id === tab ? "on" : "", onclick: () => { tab = id; filter = ""; load_tabs(); draw(); } }, name)));
+  draw();
+}
+function load_tabs() { [...$("#tabs").children].forEach((b, i) => { b.className = TABS[i][0] === tab ? "on" : ""; }); }
+
+$("#save").addEventListener("click", async () => {
+  const r = await fetch("/api/real", { method: "POST", headers: { "Content-Type": "application/json", "X-SS-Editor": "1" }, body: JSON.stringify({ base, real }) });
+  const got = await r.json();
+  if (r.ok) { base = got.base; say("Guardado. La copia anterior está en tools/backups/.", "ok"); }
+  else say((r.status === 409 ? "No guardado.\n" : "No guardado: corrige esto.\n") + got.errors.join("\n"), "err");
+});
+$("#regen").addEventListener("click", async () => {
+  say("Comparando con el juego…");
+  const got = await (await fetch("/api/regen?apply=0", { method: "POST", headers: { "X-SS-Editor": "1" }, body: "{}" })).json();
+  if (got.errors) return say(got.errors.join("\n"), "err");
+  const v = $("#view");
+  v.replaceChildren(el("pre", {}, got.output));
+  if (got.code === 1) v.append(el("button", { class: "main", onclick: async () => {
+    const done = await (await fetch("/api/regen?apply=1", { method: "POST", headers: { "X-SS-Editor": "1" }, body: "{}" })).json();
+    say(done.output, done.code === 0 ? "ok" : "err");
+  } }, "Aplicar a data/baseline.json"));
+  say(got.code === 0 ? "data/baseline.json ya está igual." : got.code === 1 ? "Esto cambiaría (guarda antes lo que hayas editado):" : "No se pudo comparar.", got.code === 2 ? "err" : "");
+});
+load().catch((e) => say("No se pudo cargar: " + e, "err"));
+</script>
+</body>
+</html>

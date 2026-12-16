@@ -3,7 +3,7 @@
 Both are white with the shape in the alpha channel, so the overlay tints them with any colour. They are drawn
 from scratch here: nothing comes from the game.
 
-    python -I tools/make_ui_textures.py
+    python -I tools/make_ui_textures.py [--out <dir>]     (default: data/ui)
 """
 import os
 
@@ -38,11 +38,15 @@ def glow():
     return img
 
 
-def main():
-    os.makedirs(OUT, exist_ok=True)
-    shadow().save(os.path.join(OUT, 'shadow.png'), optimize=True)
-    glow().save(os.path.join(OUT, 'glow.png'), optimize=True)
-    print('wrote', os.path.normpath(OUT))
+def main(argv=None):
+    import argparse
+    ap = argparse.ArgumentParser(description="Draws data/ui/shadow.png and glow.png.")
+    ap.add_argument("--out", default=OUT, help="where to write them (default: data/ui)")
+    out = ap.parse_args(argv).out
+    os.makedirs(out, exist_ok=True)
+    shadow().save(os.path.join(out, 'shadow.png'), optimize=True)
+    glow().save(os.path.join(out, 'glow.png'), optimize=True)
+    print('wrote', os.path.normpath(out))
 
 
 if __name__ == '__main__':
