@@ -11,6 +11,12 @@ struct Lang {
 
 inline Lang lang_of(std::string_view code) { return Lang{code != "en"}; }
 
+// 1.2.5: every text with variants picks one by `pick`; the market can move that pick along (variant_shift) so a
+// story doesn't come out in the same words as one of its kind a few rounds earlier, and read which variant the first
+// choice of a text took (last_variant: -1 when it had none). Texts only: the market's decisions never depend on them.
+void variant_shift(int shift);
+int first_variant();
+
 // news titles
 std::string t_rumour(Lang l);
 std::string t_talks(Lang l);
@@ -31,7 +37,7 @@ std::string h_signing(Lang l, int pick, const std::string &driver, const std::st
 std::string h_renewal(Lang l, int pick, const std::string &driver, const std::string &team);
 std::string h_renewals(Lang l, int count);
 std::string h_collapse(Lang l, int pick, const std::string &driver, const std::string &team, bool fake);
-std::string h_left(Lang l, const std::string &driver);
+std::string h_left(Lang l, const std::string &driver, int pick = 0);
 std::string h_retirement(Lang l, int pick, const std::string &driver);
 std::string h_sacking(Lang l, int pick, const std::string &driver, const std::string &team);
 std::string h_pressure(Lang l, int pick, const std::string &driver);
@@ -235,7 +241,7 @@ std::string h_mail_chains(Lang l);
 std::string mail_media(Lang l, const std::string &outlet, int hits, int stories);
 std::string h_mail_farewells(Lang l);
 // 1.1.0 phase 6: academies and reserves
-std::string h_academy(Lang l, const std::string &driver, const std::string &team);
+std::string h_academy(Lang l, const std::string &driver, const std::string &team, int pick = 0);
 std::string academy(Lang l, int pick, const std::string &driver, const std::string &team, int age);
 std::string h_reserves(Lang l, int year);
 std::string reserve_line(Lang l, const std::string &team, const std::string &driver, bool renewed);

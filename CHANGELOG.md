@@ -1,10 +1,14 @@
-# 1.2.5 (in progress)
+# 1.2.5
 
 Fixed
 - **A sacked driver back at the same team.** A team that sacked a driver mid-season could sign him again for the next season (in simulated careers, a third of all sackings ended that way). Now the team that let him go looks elsewhere; other teams can still sign him.
+- **A driver in four teams in four seasons.** A rival could buy out a driver in his very first season with a team, so some drivers changed team every winter. Teams now respect a fresh deal for its first season; the four-teams-in-four-seasons careers dropped by a third in simulated careers.
 
 Improved
-- **A livelier, more believable market.** Drivers retire a little more often as they age, rivals try to steal a signing a little more often, and a driver values staying with his own team a bit more and the car and the money a bit less. The numbers come from an automatic search against the real F1 of 2012-2025: more new faces and team changes each winter (closer to the real ones), every measure still within the real range, and in simulated careers far fewer absurd stories (11 per 100 seasons, from 38) and more eventful seasons.
+- **Fewer repeated headlines.** A story no longer comes out in the same words as one of its kind a few rounds earlier, and the most common stories (rumours, talks, called-off deals, signings, drivers left without a seat, academy signings) have new ways to be told. In simulated careers a player sees well under half as many repeated headlines.
+- **Shorter Spanish headlines.** The few headlines that only went past the panel's width in Spanish (the domino, deadline-day and academy stories) are shorter now.
+- **A livelier, more believable market.** Drivers retire a little more often as they age, rivals try to steal a signing a little more often, and a driver values staying with his own team a bit more and the car and the money a bit less. The numbers come from an automatic search against the real F1 of 2012-2025: more new faces and team changes each winter (closer to the real ones), every measure still within the real range, and in simulated careers far fewer absurd stories (with the fixes above, 6.5 per 100 seasons, from 38) and more eventful seasons.
+- **Built with the Swofty Launcher 1.12.22 SDK.** Checked with Progressive Career 0.12.11 and Driver Manager 0.1.4: its custom drivers join the market as free agents in 2025 and 2026 careers (with their names); in Progressive careers the market follows the real line-ups, as before.
 
 # 1.2.4
 

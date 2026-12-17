@@ -214,9 +214,12 @@ std::string h_mail_farewells(Lang l) { return l.es ? "SE DESPIDEN" : "FAREWELLS"
 
 // --- academies and reserves (phase 6) ----------------------------------------------------------------------------
 
-std::string h_academy(Lang l, const std::string &driver, const std::string &team)
+std::string h_academy(Lang l, const std::string &driver, const std::string &team, int pick)
 {
-    return fmt(l.es ? "%2 FICHA A %1 PARA SU ACADEMIA" : "%2 SIGN %1 TO THEIR ACADEMY", who(driver), where(team));
+    // 1.2.5: "%2 FICHA A %1 PARA SU ACADEMIA" went past the panel's 44 characters in Spanish only
+    static const char *const es[] = {"%1, A LA ACADEMIA DE %2", "%2 SUMA A %1 A SU CANTERA", "LA CANTERA DE %2 FICHA A %1"};
+    static const char *const en[] = {"%1 TO %2'S ACADEMY", "%1 JOINS %2'S ACADEMY", "%2 ACADEMY ADDS %1"};
+    return fmt(l.es ? choose(es, pick) : choose(en, pick), who(driver), where(team));
 }
 std::string academy(Lang l, int pick, const std::string &driver, const std::string &team, int age)
 {

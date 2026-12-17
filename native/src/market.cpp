@@ -126,10 +126,34 @@ void add_news(State &st, int round, std::string kind, const Words &title, const 
     n.year = st.year;
     n.round = round;
     n.kind = std::move(kind);
+    // 1.2.5 (tools/texts.py: a player saw some 42 headlines a season in the same words as one a few rounds before):
+    // move the text's variant along until it differs from the ones its kind took in the last 4 rounds
+    const int at = st.year * 100 + round;
+    auto &recent = st.recent_variants[n.kind];
+    recent.erase(std::remove_if(recent.begin(), recent.end(), [&](const auto &x) { return at - x.first >= 4 || at < x.first; }),
+                 recent.end());
+    int shift = 0, variant = -1;
+    for (int k = 0; k < 4; ++k) {
+        text::variant_shift(k);
+        n.title_en = title(kEn);
+        int v = text::first_variant();
+        bool clash = v >= 0 && std::any_of(recent.begin(), recent.end(), [&](const auto &x) { return x.second == v; });
+        if (k == 0)
+            variant = v;
+        if (!clash) {
+            shift = k;
+            variant = v;
+            break;
+        }
+    }
+    text::variant_shift(shift);
     n.title_en = title(kEn);
     n.body_en = body(kEn);
     n.title_es = title(kEs);
     n.body_es = body(kEs);
+    text::variant_shift(0);
+    if (variant >= 0)
+        recent.push_back({at, variant});
     // 1.1.3: a list written line by line (the grid, the reserves, the awards) ended in a line break, an empty line
     // under the text wherever it is shown (tools/texts.py found it)
     for (std::string *t : {&n.title_en, &n.body_en, &n.title_es, &n.body_es})
@@ -1135,13 +1159,26 @@ float seat_score(const State &st, const Settings &s, const Team &t, const Driver
 
 float team_floor(const Team &t) { return 0.60f * t.performance + 0.25f * t.prestige + 8.0f; }
 
-// 1.2.5: the team sacked him this season (a mid-season sacking): it doesn't sign him back for the next one
-bool sacked_by(const State &st, const std::string &driver, const std::string &team)
+// 1.2.5: this season's moves the market plans around, read from the history once per plan (bench_ab: scanning the
+// history for every candidate and seat made a round 17 % slower)
+struct RecentMoves {
+    std::set<std::pair<std::string, std::string>> sacked; // driver, team: the team sacked him this season
+    std::set<std::string> arrived;                          // drivers in their first season with their team
+    bool sacked_by(const std::string &driver, const std::string &team) const { return sacked.count({driver, team}) > 0; }
+    bool new_arrival(const Driver &d) const { return !d.team.empty() && arrived.count(d.id) > 0; }
+};
+
+RecentMoves recent_moves(const State &st)
 {
-    for (const Move &m : st.history)
-        if (m.year == st.year && m.kind == "sacked" && m.driver == driver && m.from == team)
-            return true;
-    return false;
+    RecentMoves out;
+    for (const Move &m : st.history) {
+        if (m.year == st.year && m.kind == "sacked")
+            out.sacked.insert({m.driver, m.from});
+        if (m.year == st.year - 1 && (m.kind == "transfer" || m.kind == "comeback" || m.kind == "promotion"))
+            if (const Driver *d = st.driver(m.driver); d && d->team == m.to) // signed for the team he races for now
+                out.arrived.insert(m.driver);
+    }
+    return out;
 }
 
 std::string move_kind(const State &st, const Driver &d, const Team &to)
@@ -1159,6 +1196,7 @@ Plan plan_market(const State &st, const Settings &s, uint64_t seed)
 {
     Rng r(seed);
     Plan plan;
+    const RecentMoves recent = recent_moves(st);
     std::set<std::string> assigned;
     std::set<std::string> by_contract; // drivers held by contract (poachable)
     for (const Team &t : st.teams)
@@ -1175,7 +1213,7 @@ Plan plan_market(const State &st, const Settings &s, uint64_t seed)
     // 2. deals already agreed or official
     for (const Deal &deal : st.deals) {
         if (deal.fake || (deal.stage != Stage::agreed && deal.stage != Stage::official) || assigned.count(deal.driver) ||
-            sacked_by(st, deal.driver, deal.team))
+            recent.sacked_by(deal.driver, deal.team))
             continue;
         const Team *t = st.team(deal.team);
         const Driver *d = st.driver(deal.driver);
@@ -1246,14 +1284,15 @@ Plan plan_market(const State &st, const Settings &s, uint64_t seed)
         bool pick_poached = false;
         for (const auto &[id, d] : st.drivers) {
             // the game takes race drivers and free agents only: a reserve would be refused at the new season
-            if (!eligible(d, st, s) || declined.count({id, t.id}) || !st.seatable(id) || sacked_by(st, id, t.id))
+            if (!eligible(d, st, s) || declined.count({id, t.id}) || !st.seatable(id) || recent.sacked_by(id, t.id))
                 continue;
             bool poach = false;
             if (assigned.count(id)) {
                 if (!by_contract.count(id) || d.team.empty())
                     continue;
                 const Team *cur = st.team(d.team);
-                if (!cur || cur->id == t.id || t.attraction() - cur->attraction() < 8.0f || value(d) < 82.0f) // 1.1.5: 10, 84
+                if (!cur || cur->id == t.id || t.attraction() - cur->attraction() < 8.0f || value(d) < 82.0f || // 1.1.5: 10, 84
+                    recent.new_arrival(d)) // 1.2.5
                     continue;
                 poach = true;
             }

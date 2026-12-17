@@ -414,7 +414,7 @@ static int run(const Value &baseline, int seasons, Intensity in, bool legends, b
             if (n.year == st.year && blocks_off)
                 CHECK(n.kind != "refusal" && n.kind != "wants_out" && n.kind != "deadline" && n.kind != "strategy" &&
                           n.kind != "swap" && n.kind != "sponsor" && n.kind != "principal" && n.kind != "academy" && n.kind != "reserve" &&
-                          n.title.rfind("DEADLINE-DAY SWOOP", 0) != 0,
+                          n.title.rfind("LATE SWOOP", 0) != 0,
                       "a story of a block that is off: %s", n.title.c_str());
         for (const NewsItem &n : st.news)
             if (n.year == st.year) {
@@ -466,7 +466,7 @@ static int run(const Value &baseline, int seasons, Intensity in, bool legends, b
                 g_awards += n.kind == "awards";
                 g_media += n.kind == "media";
                 g_refusals += n.kind == "refusal";
-                g_swoops += n.title.rfind("DEADLINE-DAY SWOOP", 0) == 0;
+                g_swoops += n.title.rfind("LATE SWOOP", 0) == 0;
             }
         // next grid is complete and has no duplicates
         std::set<std::string> next;
@@ -1124,6 +1124,56 @@ static void sacked_return_test(const Value &baseline)
     CHECK(returns == 0, "%d of %d sacked drivers race for the team that sacked them the next season", returns, sackings);
 }
 
+// 1.2.5 (tools/absurdos_ss.py, 17 Dec): a driver doesn't race for four different teams in four seasons more than now
+// and then (after the 1.2.5 tuning it happened 10 times per 100 seasons: Norris at McLaren, Aston Martin, Red Bull and
+// Mercedes)
+static void hopper_test(const Value &baseline)
+{
+    int hoppers = 0, seasons_played = 0;
+    std::string example;
+    for (uint64_t seed = 1; seed <= 20; ++seed) {
+        State st;
+        CHECK(init(st, baseline, seed % 2 ? "f1_career_2025" : "f1_career_2026", seed * 2003, nullptr), "init failed");
+        std::vector<GridCar> cars;
+        for (const Team &t : st.teams)
+            if (t.active)
+                for (const std::string &who : t.seats)
+                    cars.push_back({who, t.id, false});
+        sync_grid(st, cars);
+        Settings s;
+        Lcg rng{seed * 11 + 5};
+        std::vector<std::map<std::string, std::string>> grids; // driver -> team, each season's start
+        for (int season = 0; season < 8; ++season) {
+            std::map<std::string, std::string> g;
+            for (const Team &t : st.teams)
+                if (t.active)
+                    for (const std::string &who : t.seats)
+                        if (!who.empty())
+                            g[who] = t.id;
+            grids.push_back(g);
+            play_season(st, s, rng);
+            start_new_season(st, s);
+            ++seasons_played;
+        }
+        for (size_t i = 0; i + 3 < grids.size(); ++i)
+            for (const auto &[who, team] : grids[i]) {
+                std::set<std::string> teams;
+                for (size_t k = i; k < i + 4; ++k)
+                    if (auto it = grids[k].find(who); it != grids[k].end())
+                        teams.insert(it->second);
+                if (teams.size() == 4) {
+                    ++hoppers;
+                    if (example.empty())
+                        example = who + " from " + std::to_string(st.year - 8 + static_cast<int>(i));
+                }
+            }
+    }
+    double rate = 100.0 * hoppers / seasons_played;
+    std::printf("four teams in four seasons: %d in %d seasons (%.1f per 100)%s%s\n", hoppers, seasons_played, rate,
+                example.empty() ? "" : ", e.g. ", example.c_str());
+    CHECK(rate <= 4.0, "%.1f drivers per 100 seasons race for four different teams in four seasons (at most 4)", rate);
+}
+
 // 1.1.3: overtakes, collisions and breakdowns from the game's telemetry move the market and make news
 static void track_events_test(const Value &baseline)
 {
@@ -1341,6 +1391,7 @@ int main(int argc, char **argv)
     track_events_test(baseline);
     save_format_test(baseline);
     sacked_return_test(baseline);
+    hopper_test(baseline);
     realism_test(baseline);
     // the phase 3 blocks turned off
     for (uint64_t seed = 1; seed <= 4; ++seed)

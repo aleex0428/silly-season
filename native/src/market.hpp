@@ -249,6 +249,9 @@ struct State {
     // the game's results waiting for their round in complete_round (round -> driver ids and positions): each round's
     // results go in before that round's market decisions. Not saved.
     std::map<int, std::vector<std::pair<std::string, int>>> incoming;
+    // 1.2.5: the text variant each kind of story took lately (when = year * 100 + round), so the next one of its kind
+    // comes out in other words (add_news). Not saved: after a load the first stories may repeat a variant once.
+    std::map<std::string, std::vector<std::pair<int, int>>> recent_variants;
     // 1.1.3: the new season's seat writes, from the news to the game's rows: announced (the market's plan), requested
     // (the game said ok) and confirmed (a later read of the rows shows the driver in that team's seat)
     struct SeatCheck {

@@ -25,8 +25,14 @@ std::string fmt(const char *f, const std::string &a = {}, const std::string &b =
 
 std::string num(int n) { return std::to_string(n); }
 
+thread_local int g_shift = 0;
+thread_local int g_first = -1;
+
 template <size_t N> const char *choose(const char *const (&list)[N], int pick)
 {
+    pick += g_shift;
+    if (g_first < 0)
+        g_first = static_cast<int>(static_cast<unsigned>(pick < 0 ? -pick : pick) % N);
     return list[static_cast<size_t>(pick < 0 ? -pick : pick) % N];
 }
 
@@ -61,14 +67,16 @@ std::string where(const std::string &team) { return upper(team); }
 
 std::string h_rumour(Lang l, int pick, const std::string &driver, const std::string &team)
 {
-    static const char *const es[] = {"¿%1 A %2?", "%2 SIGUE A %1", "%1, EN LA LISTA DE %2", "¿%2 VA A POR %1?"};
-    static const char *const en[] = {"%1 TO %2?", "%2 EYE %1", "%1 LINKED WITH %2", "%2 MOVE FOR %1?"};
+    static const char *const es[] = {"¿%1 A %2?", "%2 SIGUE A %1", "%1, EN LA LISTA DE %2", "¿%2 VA A POR %1?",
+                                     "%2 VA TRAS %1", "%1, EN EL RADAR DE %2", "RUMOR: %1 A %2"};
+    static const char *const en[] = {"%1 TO %2?", "%2 EYE %1", "%1 LINKED WITH %2", "%2 MOVE FOR %1?",
+                                     "%2 CHASE %1", "%1 ON %2'S RADAR", "WHISPERS: %1 TO %2"};
     return fmt(l.es ? choose(es, pick) : choose(en, pick), who(driver), where(team));
 }
 
 std::string h_talks(Lang l, int pick, const std::string &driver, const std::string &team)
 {
-    static const char *const es[] = {"%1 NEGOCIA CON %2", "%2 Y %1 YA HABLAN", "AVANZAN LAS CHARLAS %1-%2"};
+    static const char *const es[] = {"%1 NEGOCIA CON %2", "%2 Y %1 YA HABLAN", "CHARLAS %1-%2 EN MARCHA"};
     static const char *const en[] = {"%1 IN TALKS WITH %2", "%2 AND %1 TALKING", "%1-%2 TALKS MOVE ON"};
     return fmt(l.es ? choose(es, pick) : choose(en, pick), who(driver), where(team));
 }
@@ -76,9 +84,9 @@ std::string h_talks(Lang l, int pick, const std::string &driver, const std::stri
 std::string h_signing(Lang l, int pick, const std::string &driver, const std::string &team, bool bombshell)
 {
     if (bombshell)
-        return fmt(l.es ? "BOMBAZO: %1 FICHA POR %2" : "BOMBSHELL: %1 TO %2", who(driver), where(team));
-    static const char *const es[] = {"OFICIAL: %1 FICHA POR %2", "%2 FICHA A %1", "HECHO: %1 A %2"};
-    static const char *const en[] = {"OFFICIAL: %1 JOINS %2", "%2 SIGN %1", "IT'S DONE: %1 TO %2"};
+        return fmt(l.es ? "BOMBAZO: %1 A %2" : "BOMBSHELL: %1 TO %2", who(driver), where(team));
+    static const char *const es[] = {"OFICIAL: %1 FICHA POR %2", "%2 FICHA A %1", "HECHO: %1 A %2", "%1 FIRMA CON %2"};
+    static const char *const en[] = {"OFFICIAL: %1 JOINS %2", "%2 SIGN %1", "IT'S DONE: %1 TO %2", "%1 SIGNS FOR %2"};
     return fmt(l.es ? choose(es, pick) : choose(en, pick), who(driver), where(team));
 }
 
@@ -98,17 +106,22 @@ std::string h_renewals(Lang l, int count)
 
 std::string h_collapse(Lang l, int pick, const std::string &driver, const std::string &team, bool fake)
 {
-    static const char *const es_fake[] = {"¿%1 A %2? NADA DE NADA", "%2 DESMIENTE LO DE %1"};
-    static const char *const en_fake[] = {"%1 TO %2? NOT SO FAST", "%2 DENY %1 STORY"};
-    static const char *const es[] = {"SE ENFRÍA EL %1-%2", "%1 Y %2 ROMPEN LAS CHARLAS"};
-    static const char *const en[] = {"%1-%2 TALKS COOL OFF", "%1 DEAL WITH %2 IS OFF"};
+    static const char *const es_fake[] = {"¿%1 A %2? NADA DE NADA", "%2 DESMIENTE LO DE %1", "NADA ENTRE %1 Y %2",
+                                          "%2 SE RÍE DE LO DE %1"};
+    static const char *const en_fake[] = {"%1 TO %2? NOT SO FAST", "%2 DENY %1 STORY", "NOTHING IN %1-%2 STORY",
+                                          "%2 LAUGH OFF %1 TALK"};
+    static const char *const es[] = {"SE ENFRÍA EL %1-%2", "%1 Y %2 ROMPEN", "%1 Y %2: NO HAY ACUERDO", "%2 SE OLVIDA DE %1"};
+    static const char *const en[] = {"%1-%2 TALKS COOL OFF", "%1 DEAL WITH %2 IS OFF", "%1 AND %2: NO DEAL",
+                                     "%2 WALK AWAY FROM %1"};
     const char *f = fake ? (l.es ? choose(es_fake, pick) : choose(en_fake, pick)) : (l.es ? choose(es, pick) : choose(en, pick));
     return fmt(f, who(driver), where(team));
 }
 
-std::string h_left(Lang l, const std::string &driver)
+std::string h_left(Lang l, const std::string &driver, int pick)
 {
-    return fmt(l.es ? "%1 SE QUEDA SIN ASIENTO" : "%1 OFF THE GRID", who(driver));
+    static const char *const es[] = {"%1 SE QUEDA SIN ASIENTO", "SIN SITIO PARA %1", "%1, FUERA DE LA PARRILLA"};
+    static const char *const en[] = {"%1 OFF THE GRID", "NO SEAT FOR %1", "%1 LEFT WITHOUT A DRIVE"};
+    return fmt(l.es ? choose(es, pick) : choose(en, pick), who(driver));
 }
 
 std::string h_retirement(Lang l, int pick, const std::string &driver)
@@ -237,12 +250,14 @@ std::string rumour(Lang l, int pick, const std::string &driver, const std::strin
         "%2 tiene a %1 en lo más alto de su lista para el año que viene, según varios medios.",
         "El entorno de %1 no descarta nada: %2 aparece como destino para la próxima temporada.",
         "Se vio al mánager de %1 en el motorhome de %2. El paddock ya habla de un posible fichaje.",
+        "%2 sigue de cerca a %1 de cara a la próxima temporada.",
     };
     static const char *const en[] = {
         "Paddock sources say %1 has held talks with %2 about next season.",
         "%2 have %1 at the top of their list for next year, according to several reports.",
         "%1's camp rules nothing out: %2 is mentioned as a destination for next season.",
         "%1's manager was seen in the %2 motorhome. The paddock is already talking about a move.",
+        "%2 are watching %1 closely ahead of next season.",
     };
     std::string s = fmt(l.es ? choose(es, pick) : choose(en, pick), driver, team);
     if (!from.empty())
@@ -256,11 +271,15 @@ std::string fake_rumour(Lang l, int pick, const std::string &driver, const std::
         "Un medio sensacionalista sitúa a %1 en %2 la próxima temporada. Nadie lo ha confirmado.",
         "Rumor sin confirmar: %2 estaría tanteando a %1.",
         "Las redes arden con una supuesta reunión entre %1 y %2. Ninguna de las partes comenta.",
+        "En el paddock vinculan a %1 con %2, aunque nada está confirmado.",
+        "Dicen que %2 quiere a %1. El equipo guarda silencio.",
     };
     static const char *const en[] = {
         "A tabloid places %1 at %2 next season. Nobody has confirmed it.",
         "Unconfirmed rumour: %2 are said to be sounding out %1.",
         "Social media is buzzing about an alleged meeting between %1 and %2. Neither side comments.",
+        "Word in the paddock links %1 with %2, though nothing is confirmed.",
+        "%2 are rumoured to want %1. The team keeps quiet.",
     };
     return fmt(l.es ? choose(es, pick) : choose(en, pick), driver, team);
 }
@@ -271,11 +290,15 @@ std::string talks(Lang l, int pick, const std::string &driver, const std::string
         "Las conversaciones entre %1 y %2 avanzan: ya se discuten la duración y las cláusulas del contrato.",
         "%2 y %1 estarían cerca de un acuerdo. Falta la firma.",
         "Según el paddock, %1 ya ha visitado la fábrica de %2. El acuerdo parece encaminado.",
+        "%1 y %2 ya hablan de los detalles del contrato.",
+        "Las negociaciones entre %2 y %1 siguen a puerta cerrada.",
     };
     static const char *const en[] = {
         "Talks between %1 and %2 are moving forward: length and clauses are on the table.",
         "%2 and %1 are said to be close to an agreement. Only the signature is missing.",
         "According to the paddock, %1 has already visited the %2 factory. A deal looks on track.",
+        "%1 and %2 have moved on to the details of a contract.",
+        "Negotiations between %2 and %1 continue behind closed doors.",
     };
     return fmt(l.es ? choose(es, pick) : choose(en, pick), driver, team);
 }
@@ -304,15 +327,19 @@ std::string signing(Lang l, int pick, const std::string &driver, const std::stri
     std::string years = num(until);
     if (kind == "promotion") {
         static const char *const es[] = {"%2 confirma el ascenso de %1 a la Fórmula 1. Contrato hasta %3.",
-                                         "¡Debutante! %1 pilotará para %2 con un contrato hasta %3."};
+                                         "¡Debutante! %1 pilotará para %2 con un contrato hasta %3.",
+                                         "%1 da el salto a la Fórmula 1 con %2, hasta %3."};
         static const char *const en[] = {"%2 confirm %1's promotion to Formula 1. Contract until %3.",
-                                         "Rookie alert! %1 will race for %2 on a deal until %3."};
+                                         "Rookie alert! %1 will race for %2 on a deal until %3.",
+                                         "%1 steps up to Formula 1 with %2, signed until %3."};
         return fmt(l.es ? choose(es, pick) : choose(en, pick), driver, team, years);
     }
     if (kind == "comeback") {
-        return fmt(l.es ? "¡Vuelve! %1 regresa a la parrilla con %2 hasta %3."
-                        : "He's back! %1 returns to the grid with %2 until %3.",
-                   driver, team, years);
+        static const char *const es[] = {"¡Vuelve! %1 regresa a la parrilla con %2 hasta %3.",
+                                         "%1 vuelve a la Fórmula 1: %2 lo ficha hasta %3."};
+        static const char *const en[] = {"He's back! %1 returns to the grid with %2 until %3.",
+                                         "%1 is back in Formula 1: %2 sign him until %3."};
+        return fmt(l.es ? choose(es, pick) : choose(en, pick), driver, team, years);
     }
     static const char *const es[] = {"%1 firma con %2 hasta %3. Deja %4 al final de temporada.",
                                      "Es oficial: %1 será piloto de %2 hasta %3, tras su etapa en %4.",
@@ -913,12 +940,12 @@ std::string trait_line(Lang l, int pick, const std::string &trait, const std::st
 
 std::string h_swoop(Lang l, const std::string &driver, const std::string &team)
 {
-    return fmt(l.es ? "GOLPE DE ÚLTIMA HORA: %1 A %2" : "DEADLINE-DAY SWOOP: %1 TO %2", who(driver), where(team));
+    return fmt(l.es ? "ÚLTIMA HORA: %1 A %2" : "LATE SWOOP: %1 TO %2", who(driver), where(team));
 }
 
 std::string h_domino(Lang l, int pick, const std::string &next, const std::string &team)
 {
-    static const char *const es[] = {"EFECTO DOMINÓ: %1 EN LA RECÁMARA DE %2", "%2 MUEVE FICHA: %1"};
+    static const char *const es[] = {"EFECTO DOMINÓ: %2 VA A POR %1", "%2 MUEVE FICHA: %1"};
     static const char *const en[] = {"DOMINO EFFECT: %1 NEXT FOR %2", "%2 MOVE FAST: %1"};
     return fmt(l.es ? choose(es, pick) : choose(en, pick), who(next), where(team));
 }
@@ -1123,5 +1150,13 @@ std::string number_line(Lang l, const std::string &driver, const std::string &te
 
 // 1.1.0 phase 5
 #include "text5.inl"
+
+void variant_shift(int shift)
+{
+    g_shift = shift;
+    g_first = -1;
+}
+
+int first_variant() { return g_first; }
 
 } // namespace ss::text
