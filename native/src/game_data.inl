@@ -100,12 +100,41 @@ struct Meeting {
     uint32_t id = 0, team = 0, reason = 0; // team: the stat id
 };
 
+void *contracts_manager()
+{
+    void *c = career::component("DriverCareerContractsManagerComponent");
+    return c ? c : career::component("k_Career_DriverCareerContractsManagerComponentDesc");
+}
+
+// 1.2.7: a driver's running contract in the game (Driver Career only): the SDK's DriverCareerContractsManagerComponent
+// (contract_owner), DriverCareerContractOwner (its slots of {?, DriverContract *}) and DriverContract, whose record
+// says the seasons signed (+0x20) and the season index it ends in (+0x24, as Career_Build_DriverContract fills it).
+struct Contract {
+    uint32_t team = 0; // the stat id
+    int seasons = 0, end_season = 0;
+};
+bool read_contract(uint32_t driver_key, Contract &out)
+{
+    void *c = contracts_manager();
+    uintptr_t owner = c ? ptr(reinterpret_cast<uintptr_t>(c) + 0x350) : 0;
+    if (!owner)
+        return false;
+    uintptr_t b = ptr(owner + 0x298), e = ptr(owner + 0x2a0);
+    size_t n = count(b, e, 0x10, 4096);
+    for (size_t i = 0; i < n; ++i) {
+        uintptr_t k = ptr(b + i * 0x10 + 8);
+        if (!k || !u8(k + 0x2c) || u32(k + 0x50) != driver_key)
+            continue;
+        out = {u32(k) >> 16, i32(k + 0x20), i32(k + 0x24)};
+        return true;
+    }
+    return false;
+}
+
 // the player's current secret meeting with another team, when the game has one on his calendar
 bool read_meeting(uint32_t player_stat, Meeting &out)
 {
-    void *c = career::component("DriverCareerContractsManagerComponent");
-    if (!c)
-        c = career::component("k_Career_DriverCareerContractsManagerComponentDesc");
+    void *c = contracts_manager();
     if (!c)
         return false;
     uintptr_t comp = reinterpret_cast<uintptr_t>(c);

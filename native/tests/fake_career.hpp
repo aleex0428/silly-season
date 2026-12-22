@@ -165,6 +165,33 @@ void set_meeting(uint32_t driver, uint32_t id, uint32_t team)
     putp(manager, 0x3b0, meeting_list.data() + meeting_list.size());
 }
 
+// the contracts manager's contracts: one per driver key (his kind in the low byte), its team and the season index it
+// ends in; an ended contract stays in the list, not active
+std::vector<uint8_t> contract_owner(0x2b0), contract_slots;
+std::vector<std::vector<uint8_t>> contracts;
+void set_contract(uint32_t driver_key, uint32_t team, int seasons, int end_season, bool active = true)
+{
+    contracts.emplace_back(0x58);
+    std::vector<uint8_t> &c = contracts.back();
+    put32(c, 0x00, team << 16);
+    c[0x12] = active ? 12 : 4;
+    put32(c, 0x20, static_cast<uint32_t>(seasons));
+    put32(c, 0x24, static_cast<uint32_t>(end_season));
+    c[0x2c] = active ? 1 : 0;
+    put32(c, 0x50, driver_key);
+    contract_slots.assign(contracts.size() * 0x10, 0);
+    for (size_t i = 0; i < contracts.size(); ++i)
+        putp(contract_slots, i * 0x10 + 8, contracts[i].data());
+    putp(contract_owner, 0x298, contract_slots.data());
+    putp(contract_owner, 0x2a0, contract_slots.data() + contract_slots.size());
+    putp(manager, 0x350, contract_owner.data());
+}
+void clear_contracts()
+{
+    contracts.clear();
+    putp(manager, 0x350, nullptr);
+}
+
 void *component(const char *name)
 {
     return std::string_view(name) == "DriverCareerContractsManagerComponent" ? manager.data() : nullptr;

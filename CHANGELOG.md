@@ -1,4 +1,11 @@
-# 1.2.7 (in progress)
+# 1.2.7
+
+Fixed
+- **Your created driver's rating.** A created driver could be given the ratings of a stock driver of the game who has the same internal number, so Silly Season showed 85 for a driver the game rates 99, and his value, potential and offers came out too low. Silly Season now reads his own. A career where he had been taken for that driver is mended at the next Team HQ visit and keeps this season's results.
+- **A race that wasn't counted.** If you closed the game after a race and before Team HQ, that race stayed out until the next weekend. It now counts at your next Team HQ visit.
+- **Your contract.** Your own contract now ends when the game says (Driver Career). Before, Silly Season estimated it.
+- **Points on the driver cards** are the game's own, sprints and fastest laps included, as in the standings.
+- **"No races yet this season"** no longer shows in the value chart when you add Silly Season with the season already under way.
 
 Improved
 - **Settings in sections.** The 32 settings are now grouped under Market, Teams and drivers, News and press, Team HQ screens, and Panel and language, in the launcher and in the game. Your values stay as they were.

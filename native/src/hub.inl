@@ -1383,7 +1383,8 @@ void value_chart(ov::Paint *p, float x, float y, float w, float h, float k, cons
             }
     if (hi <= 0) {
         ov::text(p, x + w / 2, y + h / 2, ui::ts(14 * k, ui::kMuted, ov::align::center | ov::align::middle),
-                 tr(lang, "No races yet this season"));
+                 c.starts > 0 ? tr(lang, "The chart starts after the next race") // the market came mid-season
+                              : tr(lang, "No races yet this season"));
         return;
     }
     lo = std::floor(lo - 2), hi = std::ceil(hi + 2);
@@ -3924,6 +3925,7 @@ float page_future(const Ctx &c, float y0)
         UiDriverCard chart;
         chart.values = f.values;
         chart.values_last = f.values_last;
+        chart.starts = f.starts;
         value_chart(c.p, rx, ry, rw, 220 * k, k, chart, c.lang, c.grow());
     }
     ry += 236 * k;

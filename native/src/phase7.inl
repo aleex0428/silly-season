@@ -178,6 +178,64 @@ int observe_grid(State &st, const Settings &s, const std::map<std::string, std::
     return static_cast<int>(moves.size());
 }
 
+void hand_over(State &st, const std::string &from, const std::string &to)
+{
+    if (from == to || !st.driver(from))
+        return;
+    if (!st.driver(to)) {
+        Driver d;
+        d.id = d.name = to;
+        d.kind = "player";
+        draw_traits(st.seed, st.year, d);
+        st.drivers.emplace(to, d);
+    }
+    Driver &a = *st.driver(from), &b = *st.driver(to);
+    auto give = [](auto &x, auto &y) { // y takes x's, x goes back to nothing
+        y = std::move(x);
+        x = {};
+    };
+    give(a.contract, b.contract);
+    give(a.salary, b.salary);
+    give(a.form, b.form);
+    give(a.points, b.points);
+    give(a.starts, b.starts);
+    give(a.wins, b.wins);
+    give(a.podiums, b.podiums);
+    give(a.last_value, b.last_value);
+    give(a.trend, b.trend);
+    give(a.value_start, b.value_start);
+    give(a.values, b.values);
+    give(a.values_last, b.values_last);
+    give(a.race_pos, b.race_pos);
+    give(a.race_team, b.race_team);
+    give(a.c_starts, b.c_starts);
+    give(a.c_wins, b.c_wins);
+    give(a.c_podiums, b.c_podiums);
+    give(a.c_points, b.c_points);
+    give(a.titles, b.titles);
+    give(a.s_overtakes, b.s_overtakes);
+    give(a.s_overtaken, b.s_overtaken);
+    give(a.s_incidents, b.s_incidents);
+    give(a.s_failures, b.s_failures);
+    give(a.failed_round, b.failed_round);
+    give(a.s_track_rounds, b.s_track_rounds);
+    // his ratings until the game's are read (the same visit); a ceiling that was the other's isn't his
+    b.game_overall = a.game_overall;
+    b.pace = b.pace_peak = a.pace;
+    b.racecraft = b.racecraft_peak = a.racecraft;
+    b.awareness = b.awareness_peak = a.awareness;
+    b.experience = b.experience_peak = a.experience;
+    for (Deal &d : st.deals)
+        if (d.driver == from)
+            d.driver = to;
+    for (Move &m : st.history)
+        if (m.driver == from)
+            m.driver = to;
+    for (State::Award &w : st.awards)
+        if (w.who == from)
+            w.who = to;
+}
+
 bool observe_game_ratings(State &st, const std::string &driver, float overall, float experience, float racecraft, float focus,
                           float awareness, float pace)
 {

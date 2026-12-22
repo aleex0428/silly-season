@@ -1265,6 +1265,244 @@ void borrowed_identity(::fake::Game &g, const json::Value &baseline)
     end();
 }
 
+// 1.2.7 (a player's report, 22 Dec): what the launcher's championship snapshot says of the season (raced: the rounds
+// whose main race has results)
+SwoftyStandingsSeason g_table_season{};
+std::vector<SwoftyStandingsRow> g_table_rows;
+void season_table(int season_index, int round, int raced, std::vector<SwoftyStandingsRow> rows = {})
+{
+    g_table_season = SwoftyStandingsSeason{};
+    g_table_season.season_index = season_index;
+    g_table_season.round = round;
+    g_table_season.rounds = 24;
+    g_table_season.scored = g_table_season.raced = raced;
+    g_table_season.drivers = static_cast<uint32_t>(rows.size());
+    g_table_rows = std::move(rows);
+    static SwoftyStandings table{};
+    table.version = 1;
+    table.available = []() -> int { return 1; };
+    table.season = [](SwoftyStandingsSeason *out) -> int {
+        *out = g_table_season;
+        return SWOFTY_ASSET_OK;
+    };
+    table.drivers = [](SwoftyStandingsRow *out, uint32_t cap, uint32_t *count) -> int {
+        *count = static_cast<uint32_t>(g_table_rows.size());
+        for (uint32_t i = 0; out && i < cap && i < *count; ++i)
+            out[i] = g_table_rows[i];
+        return SWOFTY_ASSET_OK;
+    };
+    table.constructors = [](SwoftyStandingsRow *, uint32_t, uint32_t *count) -> int {
+        *count = 0;
+        return SWOFTY_ASSET_OK;
+    };
+    swofty::standings::detail::set_table(&table);
+}
+void no_season_table() { swofty::standings::detail::set_table(nullptr); }
+
+int player_starts();
+void visit(Career &c, ::fake::Game &g);
+std::vector<uint32_t> race_order(Career &c);
+
+game_ratings::Reading reading(uint8_t kind, uint32_t stat, float overall, float v)
+{
+    game_ratings::Reading r;
+    r.kind = kind;
+    r.stat = stat;
+    r.overall = overall;
+    for (float &x : r.v)
+        x = v;
+    return r;
+}
+
+// 1.2.7 (the same report: 85 in Silly Season, 99 in the game): a created driver's key is his own kind with a small
+// number, and a stock driver has that number too (his was 2, Daniel Ricciardo's). His ratings are his key's.
+void created_driver_ratings(::fake::Game &g, const json::Value &baseline)
+{
+    begin("a created driver has his own ratings, not those of the stock driver with his number");
+    Career c(g, baseline, "f1_career_2026", "f1_career_2026.driver_career:{created-ratings}", "lance_stroll");
+    size_t hr = human_row();
+    ::fake::put32(::fake::rows, hr + 0x50, (4u << 16) | 1u); // number 4 of the created drivers; Felipe Massa is the game's 4
+    ::fake::career_state.player_driver = (4u << 16) | 1u;
+    c.load();
+    c.enter_hub();
+    g.frames(2.5);
+    check(g_state.player == "player", "he is his own driver, not Felipe Massa: " + g_state.player);
+    std::lock_guard lock(g_lock);
+    size_t from = ::fake::log_lines.size();
+    // the game's table: the stock drivers first, then the created one
+    apply_game_ratings({reading(0, 4, 85, 80), reading(0, 3, 88, 84), reading(1, 4, 99, 97), reading(1, 3, 40, 40)});
+    const ss::Driver *me = g_state.driver("player"), *massa = g_state.driver("felipe_massa"),
+                     *alonso = g_state.driver("fernando_alonso");
+    check(me && std::lround(me->game_overall) == 99 && std::lround(me->pace) == 97,
+          "the player shows 99: " + (me ? std::to_string(me->game_overall) : std::string("-")));
+    check(massa && std::lround(massa->game_overall) == 85, "and Massa his own 85");
+    check(alonso && std::lround(alonso->game_overall) == 88, "a created entry with Alonso's number says nothing of Alonso");
+    check(::fake::Game::logged("the player is a created driver (player 99:", from) == 1, "the log says his");
+    // a stock driver as the player: as before
+    g_player_key = 3u << 16;
+    g_player_stat = 3;
+    std::string was = g_state.player;
+    g_state.player = "fernando_alonso";
+    apply_game_ratings({reading(0, 3, 90, 86), reading(1, 3, 40, 40)});
+    check(alonso && std::lround(alonso->game_overall) == 90, "a stock player keeps reading his own entry");
+    g_state.player = was;
+    c.unload();
+    ::fake::career_state.player_driver = 0;
+    end();
+}
+
+// a market that took the created driver for the stock driver of his number (Massa isn't in another car, so 1.2.6 saw
+// nothing odd): he is himself again and keeps his season
+void created_driver_identity(::fake::Game &g, const json::Value &baseline)
+{
+    begin("a created driver saved as the stock driver of his number is himself again, with his season");
+    Career c(g, baseline, "f1_career_2026", "f1_career_2026.driver_career:{created-id}", "lance_stroll");
+    size_t hr = human_row();
+    ::fake::put32(::fake::rows, hr + 0x50, 4u << 16); // as 1.2.6 read it: Massa's number, no kind
+    c.load();
+    c.enter_hub();
+    g.frames(2.5);
+    check(g_state.player == "felipe_massa", "(set up: the market has him as Massa: " + g_state.player + ")");
+    c.weekend(false);
+    c.weekend(false);
+    int starts = player_starts();
+    const int points = g_state.driver(g_state.player)->points;
+    check(starts == 2, "(set up: two races)");
+    c.leave_hub();
+    ::fake::put32(::fake::rows, human_row() + 0x50, (4u << 16) | 1u);
+    c.enter_hub();
+    g.frames(2.5);
+    const ss::Driver *me = g_state.driver("player"), *massa = g_state.driver("felipe_massa");
+    check(g_state.player == "player" && me && me->starts == 2 && me->points == points && me->race_pos.size() == 2,
+          "he is himself, with his races and points: " + g_state.player + ", " + std::to_string(player_starts()));
+    check(massa && massa->starts == 0 && massa->points == 0 && massa->team.empty(), "and Massa has none of them");
+    c.weekend(false);
+    check(player_starts() == 3, "the next race goes to him");
+    c.unload();
+    end();
+}
+
+// 1.2.7 (the same report: 8 races driven, 7 counted): the race ends, the game closes before Team HQ and the calendar
+// stays on that round until the weekend is left. Nothing of this run says a race ended; the standings do.
+void race_before_a_restart(::fake::Game &g, const json::Value &baseline)
+{
+    begin("a race run before the game was closed counts at the next Team HQ, with the calendar still on its round");
+    Career c(g, baseline, "f1_career_2026", "f1_career_2026.driver_career:{restart}", "oscar_piastri");
+    season_table(0, 1, 0);
+    c.load();
+    c.enter_hub();
+    g.frames(2.5);
+    c.weekend(false);
+    season_table(0, 3, 2);
+    c.weekend(false);
+    check(player_starts() == 2 && g_state.round == 2, "(set up: two rounds)");
+    // round 3: only its qualifying is in the table
+    c.leave_hub();
+    ::fake::add_round(race_order(c));
+    ::fake::publish_standings();
+    c.enter_hub();
+    g.frames(2.5);
+    check(player_starts() == 2 && g_state.round == 2, "a round without its main race still waits: " + std::to_string(player_starts()));
+    // the race: the launcher's snapshot says three rounds have it
+    c.unload();
+    season_table(0, 3, 3);
+    c.load();
+    c.enter_hub();
+    g.frames(2.5);
+    check(player_starts() == 3 && g_state.round == 3 && g_state.results_read == 3,
+          "the third race counts: " + std::to_string(player_starts()) + " starts, round " + std::to_string(g_state.round));
+    c.leave_hub();
+    c.enter_hub();
+    g.frames(2.5);
+    check(player_starts() == 3 && g_state.round == 3, "once");
+    // another season's snapshot (not refreshed yet) says nothing
+    c.leave_hub();
+    ++g.round;
+    ::fake::add_round(race_order(c));
+    ::fake::publish_standings();
+    season_table(1, 4, 9);
+    c.enter_hub();
+    g.frames(2.5);
+    check(player_starts() == 3, "a snapshot of another season counts nothing: " + std::to_string(player_starts()));
+    no_season_table();
+    c.unload();
+    end();
+}
+
+// 1.2.7 (the same report: 2030 in Silly Season, 2031 in the game): the player's contract is the game's
+void player_contract(::fake::Game &g, const json::Value &baseline)
+{
+    begin("the player's contract is the game's own");
+    Career c(g, baseline, "f1_career_2026", "f1_career_2026.driver_career:{contract}", "oscar_piastri");
+    uint32_t stat = 0, team = 0;
+    for (const Career::Seat &s : c.seats())
+        if (s.human) {
+            stat = s.driver;
+            team = s.team;
+        }
+    g.season_index = 4; // 2030
+    ::fake::set_contract(stat << 16, team, 1, 3, false);            // last year's, ended
+    ::fake::set_contract((stat << 16) | 1u, team, 9, 12);           // a created driver with his number
+    ::fake::set_contract(stat << 16, team, 2, 5);                   // to the end of 2031
+    c.load();
+    c.enter_hub();
+    g.frames(2.5);
+    const ss::Driver *me = g_state.driver(g_state.player);
+    check(g_state.year == 2030 && me && me->contract == 2031, "until 2031: " + (me ? std::to_string(me->contract) : std::string("-")));
+    check(g_ov.future.contract == 2031, "and F7 says so: " + std::to_string(g_ov.future.contract));
+    // nonsense isn't taken
+    ::fake::clear_contracts();
+    ::fake::set_contract(stat << 16, team, 2, 400);
+    visit(c, g);
+    me = g_state.driver(g_state.player);
+    check(me && me->contract == 2031, "a contract that makes no sense is left out: " + std::to_string(me->contract));
+    // another team's (a move the game hasn't made yet) isn't this seat's
+    ::fake::clear_contracts();
+    ::fake::set_contract(stat << 16, team + 1, 3, 7);
+    visit(c, g);
+    me = g_state.driver(g_state.player);
+    check(me && me->contract == 2031, "nor one with another team: " + std::to_string(me->contract));
+    ::fake::clear_contracts();
+    c.unload();
+    end();
+}
+
+// 1.2.7: a driver's card says the game's points (its sprints and fastest laps included), as the standings page does
+void card_points(::fake::Game &g, const json::Value &baseline)
+{
+    begin("a driver's card has the game's points");
+    Career c(g, baseline, "f1_career_2026", "f1_career_2026.driver_career:{cards}", "oscar_piastri");
+    c.load();
+    c.enter_hub();
+    g.frames(2.5);
+    c.weekend(false);
+    std::vector<SwoftyStandingsRow> rows;
+    for (const Career::Seat &s : c.seats()) {
+        SwoftyStandingsRow r{};
+        r.driver = s.driver;
+        r.team = s.team;
+        r.position = static_cast<int32_t>(rows.size()) + 1;
+        r.points = 300 - r.position;
+        r.wins = 1;
+        r.podiums = 2;
+        r.flags = s.human ? SWOFTY_STANDINGS_PLAYER : 0;
+        rows.push_back(r);
+    }
+    season_table(0, 2, 1, rows);
+    visit(c, g);
+    int wrong = 0, seen = 0;
+    for (const UiDriverCard &d : g_ov.cards)
+        for (const SwoftyStandingsRow &r : rows)
+            if (known_driver(r.driver) == d.id) {
+                ++seen;
+                wrong += d.points != r.points || d.wins != 1 || d.podiums != 2;
+            }
+    check(seen >= 20 && wrong == 0, std::to_string(seen) + " cards, " + std::to_string(wrong) + " unlike the game");
+    no_season_table();
+    c.unload();
+    end();
+}
+
 // A new market whose first Team HQ finds a race in the standings while the calendar hasn't run one (a player's
 // screenshot: "after 1 races" before his first race): those results aren't taken
 void results_before_the_first_race(::fake::Game &g, const json::Value &baseline)
@@ -3788,6 +4026,11 @@ int main(int argc, char **argv)
     timing_lines(g, baseline);
     f2_revamp_without_service(g, baseline);
     borrowed_identity(g, baseline);
+    created_driver_ratings(g, baseline); // 1.2.7
+    created_driver_identity(g, baseline);
+    race_before_a_restart(g, baseline);
+    player_contract(g, baseline);
+    card_points(g, baseline);
     results_before_the_first_race(g, baseline);
     progressive_career(g, baseline);
     progressive_my_team(g, baseline);

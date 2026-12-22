@@ -767,6 +767,9 @@ void apply_track_events(State &st, const Settings &s, const std::vector<TrackEve
 // what the game shows for a driver now (its ratings screen): the overall and experience, racecraft, focus, awareness
 // and pace. The market's model takes them, so it never drifts from the game. A new talent keeps the market's own
 // numbers (his game row still holds the old reserve's until the plugin writes his). False: unknown driver or skipped.
+// 1.2.7: the player was kept under another driver's id (a created driver, taken for the stock driver whose number he
+// has): this season's figures, his deal and what was told of him go to his own id, and `from` keeps none of them
+void hand_over(State &st, const std::string &from, const std::string &to);
 bool observe_game_ratings(State &st, const std::string &driver, float overall, float experience, float racecraft, float focus,
                           float awareness, float pace);
 // 1.1.3: after the game's ratings were read, the drivers it doesn't rate (F2, some free agents, new talents) are moved

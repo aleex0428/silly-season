@@ -1521,6 +1521,7 @@ std::string team_by_stat(uint32_t stat)
 
 std::string known_driver(uint32_t stat); // the real grid's lookup (below)
 uint32_t g_player_stat = 0;               // the human's driver stat id, from the rows or the career state (0: not known)
+uint32_t g_player_key = 0xffffffffu;      // 1.2.7: his whole key as his row holds it: kind | stat << 16 (none: not read)
 
 // g_lock held. Puts the player in his team in the model (once, or when he changes team)
 void sync_player()
@@ -1528,16 +1529,19 @@ void sync_player()
     career::State cs{};
     if (career::state(&cs) != career::Result::ok || !cs.loaded || !cs.has_player)
         return;
-    // the career state carries each stat id in its high 16 bits (driver 7 arrives as 0x70000)
+    // the career state carries each stat id in its high 16 bits (driver 7 arrives as 0x70000), and a created driver's
+    // key its kind in the low ones (1.2.7)
     auto stat_of = [](uint32_t v) { return v >= 0x10000 && (v & 0xFFFF) == 0 ? v >> 16 : v; };
-    uint32_t team_stat = stat_of(cs.player_team), driver_stat = stat_of(cs.player_driver);
+    const uint32_t kind = cs.player_driver >= 0x10000 && (cs.player_driver & 0xffffu) <= 0xffu ? cs.player_driver & 0xffu : 0;
+    uint32_t team_stat = stat_of(cs.player_team), driver_stat = kind ? cs.player_driver >> 16 : stat_of(cs.player_driver);
     std::string team = team_by_stat(team_stat);
     if (team.empty())
         team = team_by_stat(cs.player_team);
     if (const ss::Team *x = g_state.team(team); x && x->optional)
         team.clear(); // the player's own My Team team sits in the custom slot, as Konnersport does
-    std::string driver = known_driver(driver_stat);
+    std::string driver = kind ? std::string() : known_driver(driver_stat); // a created driver is no stock driver
     g_player_stat = driver_stat;
+    g_player_key = (driver_stat << 16) | kind;
     const ss::Team *t = g_state.team(team);
     // 1.1.3: a stock driver is the player only when the market already has him in the player's team. A created
     // driver's career state can carry another driver's stat id (Felipe Massa's, a legend's): 1.1.2 made the player
@@ -1597,6 +1601,7 @@ struct RealSeat {
     int seat = 0;
     bool human = false;
     uint32_t look = kNoLook; // 1.1.3: the look the row dresses him in (its stat id; kNoLook when the row has none)
+    uint8_t kind = 0;        // 1.2.7: the driver key's kind: 0 a driver of the game, else a created one (his own numbers)
 };
 
 // history mode (history.inl). 1.1.3: a row holds the driver at +0x50 and his look at +0x54, each its own stat id
@@ -1731,7 +1736,8 @@ bool read_real_grid(std::vector<RealSeat> &out, std::string &why)
         }
         if (teamless || !car || seat < 0 || seat > 1)
             continue; // a reserve, a free agent or a driver without a car
-        RealSeat s{driver >> 16, team >> 16, seat, (ordinal & rows::kHumanBit) != 0, look};
+        RealSeat s{driver >> 16, team >> 16, seat, (ordinal & rows::kHumanBit) != 0, look,
+                   static_cast<uint8_t>(driver & 0xffu)};
         if (!seats.insert({s.team, s.seat}).second) {
             why = "two drivers on one seat";
             return false;
@@ -2032,6 +2038,7 @@ bool sync_real_grid()
             human_team = s.team;
             have_human = true;
             g_player_stat = s.driver;
+            g_player_key = (s.driver << 16) | s.kind;
         }
     // 1.2.3: My Team without a human row: the cars the telemetry marks as the player's own tell his team
     uint32_t own_team = have_human ? human_team : 0;
@@ -2056,7 +2063,9 @@ bool sync_real_grid()
             row_stats[team] = s.team;
         std::string driver;
         if (s.human) {
-            driver = known_driver(s.driver);
+            // 1.2.7: a created driver's number is his own: the stock driver with the same one is somebody else (1.2.6
+            // took him for Felipe Massa, or showed him Daniel Ricciardo's ratings)
+            driver = s.kind ? std::string() : known_driver(s.driver);
             // 1.1.2: the human's row can name the same driver as another car's row (a created driver in a 2025
             // career): then he is a driver of his own, never the team-mate, or the hub showed "You" in both seats
             bool shared = std::any_of(seats.begin(), seats.end(), [&](const RealSeat &o) {
@@ -2073,12 +2082,16 @@ bool sync_real_grid()
                 // borrowed for him earlier (a save of 1.1.2 or before where he became Felipe Massa): he is "player"
                 // again, and the borrowed driver is himself once more
                 const ss::Driver *was = g_state.driver(g_state.player);
-                bool borrowed = was && was->kind != "player" && static_cast<uint32_t>(was->stat) != s.driver;
+                const bool same_number = was && was->kind != "player" && static_cast<uint32_t>(was->stat) == s.driver;
+                bool borrowed = was && was->kind != "player" && (s.kind || !same_number);
                 if (borrowed && g_dup_logged++ < 3)
                     log("[silly-season] real grid: the player went by %s, another driver's identity; he is his own driver again",
                         g_state.player.c_str());
                 driver = g_state.player.empty() || !was || borrowed || shared_player(g_state.player, seats) ? std::string("player")
                                                                                                           : g_state.player;
+                // 1.2.7: he raced under that name until now: his season is his (not when the seat is another car's too)
+                if (borrowed && same_number && !shared_player(g_state.player, seats))
+                    ss::hand_over(g_state, g_state.player, driver);
             }
             player = driver;
             player_team = team;
@@ -2212,6 +2225,8 @@ bool sync_real_grid()
 
 std::string g_ratings_said; // the last outcome logged
 
+void apply_game_ratings(const std::vector<game_ratings::Reading> &list);
+
 // g_lock held, at an idle Team HQ: the market takes what the game shows for each driver (the overall and four of
 // its five statistics; focus only for the hub), so values, interest and the cards match the game's screens
 void take_game_ratings()
@@ -2226,6 +2241,12 @@ void take_game_ratings()
         }
         return;
     }
+    apply_game_ratings(list);
+}
+
+// g_lock held: what the game's statistics table said, each entry to its driver (plugin_test calls it with its own)
+void apply_game_ratings(const std::vector<game_ratings::Reading> &list)
+{
     // stat id -> the market's driver (the player by his stat; the baseline's, then any the market added)
     std::unordered_map<uint32_t, std::string> who;
     for (const auto &[id, d] : g_state.drivers)
@@ -2236,13 +2257,20 @@ void take_game_ratings()
     std::string player_line;
     for (const game_ratings::Reading &r : list) {
         kinds += r.kind != 0 ? 1 : 0;
-        if (!seen.insert(r.stat).second)
+        // 1.2.7 (a player's report: 85 here, 99 in the game): a key is its kind and its number. The player's entry is the
+        // one with his whole key; another created driver's says nothing of the stock driver with the same number
+        const bool player = ((r.stat << 16) | r.kind) == g_player_key && !g_state.player.empty();
+        if (r.kind && !player)
+            continue;
+        if (!player && !seen.insert(r.stat).second)
             continue; // a second entry of one driver: the first is the one the game shows
-        std::string id = r.stat == g_player_stat && g_player_stat && !g_state.player.empty() ? g_state.player : known_driver(r.stat);
+        std::string id = player ? g_state.player : known_driver(r.stat);
         if (id.empty())
             if (auto it = who.find(r.stat); it != who.end())
                 id = it->second;
         using namespace game_ratings;
+        if (!player && id == g_state.player)
+            continue; // the stock driver with a created player's number: not him
         if (id.empty() || !ss::observe_game_ratings(g_state, id, r.overall, r.v[kExperience], r.v[kRacecraft], r.v[kFocus],
                                                     r.v[kAwareness], r.v[kPace]))
             continue;
@@ -2258,7 +2286,8 @@ void take_game_ratings()
     float shift = ss::calibrate_ratings(g_state);
     char said[360];
     std::snprintf(said, sizeof said, "%zu entries read, %zu drivers of the market take them, the rest shifted by %+.1f%s%s",
-                  list.size(), taken, shift, kinds ? ", some entries of another kind" : "", player_line.c_str());
+                  list.size(), taken, shift, g_player_key != 0xffffffffu && (g_player_key & 0xffu) ? ", the player is a created driver"
+                                                               : kinds ? ", some entries of another kind" : "", player_line.c_str());
     if (said != g_ratings_said) {
         g_ratings_said = said;
         log("[silly-season] game ratings: %s", said);
@@ -2838,6 +2867,13 @@ void read_season_results()
     if (pos) {
         bool this_season = g_weekend_season < 0 || g_weekend_season == pos->season_index;
         int raced = g_race_ended && this_season && g_weekend_raced > 0 ? g_weekend_raced : 0;
+        // 1.2.7 (a player's report: 8 races driven, 7 counted): the game closed after the race and before Team HQ, so
+        // nothing of this run says it ended, and the calendar stays on its round until the weekend is left. The
+        // launcher's championship snapshot counts the rounds whose main race has results (a sprint or a qualifying
+        // alone don't); not when the table starts with another championship's rounds.
+        if (skip == 0 && g_state.foreign_keys.empty() && swofty::standings::available())
+            if (auto t = swofty::standings::season(); t && t->season_index == pos->season_index)
+                raced = std::max(raced, std::min<int>(t->raced, pos->round));
         confirmed = std::min(n, std::max(pos->round - 1, raced));
         if (confirmed < n)
             log("[silly-season] results: the standings hold %d round(s), round %d not over yet (the calendar is at round "
@@ -3214,6 +3250,7 @@ struct UiFuture {
     int contract = 0, loyalty = 0, comfort = 0;
     bool push = false;              // he asked his team for reinforcements
     std::vector<float> values, values_last;
+    int starts = 0;                 // 1.2.7: his races this season, for the value chart's empty text
     std::vector<UiSuitor> suitors;  // his own team first (status "own"), then the others by interest
     std::vector<UiNews> stories;    // the stories about him, newest first
     // My Team: his own team against the rest
@@ -3918,6 +3955,11 @@ void update_overlay(const ss::Settings &s) // flow thread, g_lock held
         };
         const char *stage_en[] = {"rumour", "update_overlay|talks", "agreed", "official"};
         auto stage_of = [](ss::Stage x) { return x == ss::Stage::rumour ? 0 : x == ss::Stage::talks ? 1 : x == ss::Stage::agreed ? 2 : 3; };
+        // 1.2.7 (a player's report): a card's season is the game's own table where it has him, as the standings page's:
+        // the market's count has no sprints nor fastest laps
+        std::unordered_map<std::string, const GameTables::D *> in_table;
+        for (const GameTables::D &g : tables.drivers)
+            in_table.emplace(g.id, &g);
         for (const auto &[id, d] : st.drivers) {
             if (d.retired || (st.shielded(id) && id != st.player && id != st.own_mate) || (d.kind == "legend" && !s.legends))
                 continue;
@@ -3932,6 +3974,11 @@ void update_overlay(const ss::Settings &s) // flow thread, g_lock held
             c.points = d.points;
             c.wins = d.wins;
             c.podiums = d.podiums;
+            if (auto it = in_table.find(id); it != in_table.end()) {
+                c.points = it->second->points;
+                c.wins = it->second->wins;
+                c.podiums = it->second->podiums;
+            }
             c.starts = d.starts;
             c.seasons = d.seasons;
             c.number = d.number > 0 ? d.number : 0;
@@ -4261,6 +4308,7 @@ void update_overlay(const ss::Settings &s) // flow thread, g_lock held
             f.push = st.push_signing;
             f.values = me->values;
             f.values_last = me->values_last;
+            f.starts = me->starts;
             if (const ss::Team *t = team_of(st.player_team)) {
                 f.team = t->name;
                 f.code = t->code;
@@ -4689,6 +4737,25 @@ bool realign_year(int season_index)
     log("[silly-season] career in season index %d: the market moves from %d to %d (contracts +%d, %d veteran(s) off the "
         "grid retired)", season_index, expected - delta, expected, delta, retired);
     return true;
+}
+
+// g_lock held, at a Team HQ of a Driver Career, with the market in the game's season. 1.2.7 (a player's report: 2030
+// here, 2031 in the game): the player's contract is the game's own; the market only guessed it (to the end of the
+// season it met him in) and never learnt of the deals he signed. Another team's contract isn't this seat's.
+void take_player_contract(int season_index)
+{
+    ss::Driver *me = g_state.driver(g_state.player);
+    if (!me || g_state.observer || g_state.real || g_player_key == 0xffffffffu || g_state.season_index != season_index)
+        return;
+    game_data::Contract c;
+    if (!game_data::read_contract(g_player_key, c) || c.seasons < 1 || c.seasons > 20 || c.end_season < season_index ||
+        c.end_season > season_index + 20 || g_state.player_team.empty() || team_by_stat(c.team) != g_state.player_team)
+        return;
+    const int until = g_state.year + c.end_season - season_index;
+    if (until != me->contract)
+        log("[silly-season] player: his contract in the game runs until %d (%d season(s)); the market had %d", until, c.seasons,
+            me->contract);
+    me->contract = until;
 }
 
 // 1.2.3: the market as it stood at each of the last GPs, for a career the player restores from an older backup
@@ -5517,6 +5584,7 @@ void on_hub()
                 pos->rounds, g_state.year);
             ss::season_preview(g_state, s);
         }
+        take_player_contract(pos->season_index); // 1.2.7: before this visit's rounds decide on it
         // 1.2.2: stand-ins the rows hadn't shown, settled by who has the seat before their round closes
         if (!turning)
             check_standins(completed);
@@ -6146,6 +6214,7 @@ SWOFTY_ON_LOAD
         g_results_differ_said.clear();
         g_results_short_said.clear();
         g_player_stat = 0;
+        g_player_key = 0xffffffffu;
         g_track.clear();
         g_track_done.clear();
         g_track_restarted.clear();
