@@ -115,9 +115,26 @@ int pick_outlet(const State &st, Rng &r, bool fake)
     return 0;
 }
 
-// every item is written in both languages, so the language option applies to old news too
+// every item is written in English and in the local language, so the language option applies to old news too
 using Words = std::function<std::string(text::Lang)>;
-constexpr text::Lang kEn{false}, kEs{true};
+const text::Lang kEn{};
+
+text::Lang local_of(const State &st) { return text::lang_of(st.local_lang); }
+
+// an item written in `lang` shows its local text when that is the language shown
+bool shows_local(const State &st, const std::string &lang) { return st.view_lang == lang; }
+
+// the English of what is kept in two languages names the player in English too when the game's font can't draw his "You": the
+// names in a story are the shown ones ("Oscar Piastri (<You>)"), and the game reads the English one (GameWords)
+std::string in_english(const State &st, std::string s)
+{
+    if (st.player_name.empty() || text::game_draws(st.player_name))
+        return s;
+    const std::string you = text::tr(kEn, "You");
+    for (size_t at = s.find(st.player_name); at != std::string::npos; at = s.find(st.player_name, at + you.size()))
+        s.replace(at, st.player_name.size(), you);
+    return s;
+}
 
 void add_news(State &st, int round, std::string kind, const Words &title, const Words &body, bool official)
 {
@@ -126,41 +143,22 @@ void add_news(State &st, int round, std::string kind, const Words &title, const 
     n.year = st.year;
     n.round = round;
     n.kind = std::move(kind);
-    // 1.2.5 (tools/texts.py: a player saw some 42 headlines a season in the same words as one a few rounds before):
-    // move the text's variant along until it differs from the ones its kind took in the last 4 rounds
-    const int at = st.year * 100 + round;
-    auto &recent = st.recent_variants[n.kind];
-    recent.erase(std::remove_if(recent.begin(), recent.end(), [&](const auto &x) { return at - x.first >= 4 || at < x.first; }),
-                 recent.end());
-    int shift = 0, variant = -1;
-    for (int k = 0; k < 4; ++k) {
-        text::variant_shift(k);
-        n.title_en = title(kEn);
-        int v = text::first_variant();
-        bool clash = v >= 0 && std::any_of(recent.begin(), recent.end(), [&](const auto &x) { return x.second == v; });
-        if (k == 0)
-            variant = v;
-        if (!clash) {
-            shift = k;
-            variant = v;
-            break;
-        }
-    }
-    text::variant_shift(shift);
-    n.title_en = title(kEn);
-    n.body_en = body(kEn);
-    n.title_es = title(kEs);
-    n.body_es = body(kEs);
-    text::variant_shift(0);
-    if (variant >= 0)
-        recent.push_back({at, variant});
+    // 1.2.6: the words this kind of story hasn't used yet this season (text::Telling); 1.2.5 only looked at the headline
+    // and the last 4 rounds
+    text::Telling telling(st.variants, st.year);
+    n.title_en = in_english(st, title(kEn));
+    n.body_en = in_english(st, body(kEn));
+    const text::Lang local = local_of(st);
+    n.lang = st.local_lang;
+    n.title_es = title(local);
+    n.body_es = body(local);
     // 1.1.3: a list written line by line (the grid, the reserves, the awards) ended in a line break, an empty line
     // under the text wherever it is shown (tools/texts.py found it)
     for (std::string *t : {&n.title_en, &n.body_en, &n.title_es, &n.body_es})
         while (!t->empty() && (t->back() == '\n' || t->back() == ' '))
             t->pop_back();
-    n.title = st.view_es ? n.title_es : n.title_en;
-    n.body = st.view_es ? n.body_es : n.body_en;
+    n.title = shows_local(st, n.lang) ? n.title_es : n.title_en;
+    n.body = shows_local(st, n.lang) ? n.body_es : n.body_en;
     n.official = official;
     st.news.push_back(std::move(n));
     if (st.news.size() > 200)
@@ -1444,16 +1442,16 @@ void announce_official(State &st, const Settings &s, Rng &r, Deal &deal, int rou
         if (!trait.empty())
             b += " " + text::trait_line(l, pick_trait, trait, d->name);
         if (d && deal.kind == "transfer" && d->overall() >= 80)
-            b += " " + text::salary_line(l, estimate_salary(*d, st.team(deal.team)));
+            b += " " + text::salary_line(l, pick_sign, estimate_salary(*d, st.team(deal.team)));
         if (d && d->backing >= 5)
-            b += " " + text::backing_line(l, d->backing);
+            b += " " + text::backing_line(l, pick_sign, d->backing);
         if (deal.clause > 0)
-            b += " " + text::clause_line(l, deal.clause);
+            b += " " + text::clause_line(l, pick_sign, deal.clause);
         return b;
     };
     add_news(st, round, "official",
              [&](text::Lang l) {
-                 return swoop ? text::h_swoop(l, driver_name(st, deal.driver), team_name(st, deal.team))
+                 return swoop ? text::h_swoop(l, pick_sign, driver_name(st, deal.driver), team_name(st, deal.team))
                               : text::h_signing(l, pick_sign, driver_name(st, deal.driver), team_name(st, deal.team), bomb);
              },
              body, true);
@@ -1619,8 +1617,9 @@ void deadline_news(State &st, const Settings &s, int round)
     }
     int left = deadline_races_left(st);
     int year = st.year + 1;
+    const int pick = st.next_news_id; // no draw: the market's rng stays as it was
     add_news(st, round, "deadline", [&](text::Lang l) { return text::h_deadline(l, left); },
-             [&](text::Lang l) { return text::deadline(l, year, left, open, list); }, true);
+             [&](text::Lang l) { return text::deadline(l, pick, year, left, open, list); }, true);
 }
 
 // rumours, talks and deals for one round
@@ -1812,7 +1811,7 @@ void ambition_round(State &st, const Settings &s, Rng &r, int round, double prog
             d->wants_out = true;
             std::string name = d->name, team = t.name;
             int pick = r.range(0, 9);
-            add_news(st, round, "wants_out", [&](text::Lang l) { return text::h_wants_out(l, name, team); },
+            add_news(st, round, "wants_out", [&](text::Lang l) { return text::h_wants_out(l, pick, name, team); },
                      [&](text::Lang l) { return text::wants_out(l, pick, name, team); }, false);
             tag_news(st, d->id, "", t.id);
             return;
@@ -1839,8 +1838,9 @@ void strategy_review(State &st, const Settings &s, int round, double progress)
             continue; // a quiet change
         ++told;
         std::string name = t.name;
-        add_news(st, round, "strategy", [&](text::Lang l) { return text::h_strategy(l, name, now); },
-                 [&](text::Lang l) { return text::strategy_switch(l, name, was, now); }, false);
+        const int pick = st.next_news_id;
+        add_news(st, round, "strategy", [&](text::Lang l) { return text::h_strategy(l, pick, name, now); },
+                 [&](text::Lang l) { return text::strategy_switch(l, pick, name, was, now); }, false);
     }
     (void)s;
 }
@@ -1939,8 +1939,8 @@ std::string exit_fate(State &st, const Settings &s, Rng &r, const std::string &i
         CareerTotals c = career_totals(st, *d);
         if (c.seasons > 0 || c.starts > 0) {
             std::string name = d->name;
-            add_news(st, st.round, "farewell", [&](text::Lang l) { return text::h_farewell(l, name); },
-                     [&](text::Lang l) { return text::farewell(l, name, c.seasons, c.starts, c.wins, c.podiums, c.titles); }, true);
+            add_news(st, st.round, "farewell", [&](text::Lang l) { return text::h_farewell(l, pick0, name); },
+                     [&](text::Lang l) { return text::farewell(l, pick0, name, c.seasons, c.starts, c.wins, c.podiums, c.titles); }, true);
             tag_news(st, d->id, "", from);
         }
         return "retire";
@@ -2181,9 +2181,10 @@ void end_standins(State &st, const Settings &s, int completed)
         const Team *t = st.team(it->team);
         if (t && t->seats[static_cast<size_t>(it->seat)] == it->out) {
             st.pending.push_back({it->team, it->seat, it->out, "return"});
+            const int pick0 = st.next_news_id;
             add_news(st, completed, "standin_return",
-                 [&](text::Lang l) { return text::h_standin_return(l, driver_name(st, it->out), t->name); },
-                 [&](text::Lang l) { return std::string(text::standin_return(l, driver_name(st, it->out), t->name)); }, false);
+                 [&](text::Lang l) { return text::h_standin_return(l, pick0, driver_name(st, it->out), t->name); },
+                 [&](text::Lang l) { return std::string(text::standin_return(l, pick0, driver_name(st, it->out), t->name)); }, false);
         }
         it = st.standins.erase(it);
     }
@@ -2238,7 +2239,7 @@ void maybe_standin(State &st, const Settings &s, Rng &r, int completed)
     st.pending.push_back({t->id, k, in->id, "standin"});
     { int pick0 = r.range(0, 9);
     add_news(st, completed, "standin",
-                 [&](text::Lang l) { return text::h_standin(l, in->name, driver_name(st, out)); },
+                 [&](text::Lang l) { return text::h_standin(l, pick0, in->name, driver_name(st, out)); },
                  [&](text::Lang l) { return std::string(text::standin(l, pick0, driver_name(st, out), t->name, in->name, completed + 1)); }, true); }
 }
 
@@ -2347,12 +2348,13 @@ void f2_update(State &st, const Settings &s, Rng &r, int round, bool final)
         st.f2_table.push_back(id);
     if (field.empty())
         return;
+    const int pick0 = st.year; // a story a season: another wording each year
     if (!final) {
         st.f2_reported = 1;
         const Driver *lead = st.driver(field[0].second);
         add_news(st, round, "f2",
-                 [&](text::Lang l) { return std::string(text::t_f2(l)); },
-                 [&](text::Lang l) { return std::string(text::f2_leader(l, lead->name, lead->age(st.year))); }, false);
+                 [&](text::Lang l) { return std::string(text::t_f2(l, pick0, false)); },
+                 [&](text::Lang l) { return std::string(text::f2_leader(l, pick0, lead->name, lead->age(st.year))); }, false);
         return;
     }
     st.f2_reported = 2;
@@ -2361,8 +2363,8 @@ void f2_update(State &st, const Settings &s, Rng &r, int round, bool final)
             d->f2_pos = static_cast<int>(i + 1);
     if (field.size() >= 3)
         add_news(st, round, "f2",
-                 [&](text::Lang l) { return std::string(text::t_f2(l)); },
-                 [&](text::Lang l) { return std::string(text::f2_champion(l, driver_name(st, field[0].second), driver_name(st, field[1].second),
+                 [&](text::Lang l) { return std::string(text::t_f2(l, pick0, true)); },
+                 [&](text::Lang l) { return std::string(text::f2_champion(l, pick0, driver_name(st, field[0].second), driver_name(st, field[1].second),
                                    driver_name(st, field[2].second))); }, true);
 }
 
@@ -2397,9 +2399,9 @@ void staff_market(State &st, const Settings &s, Rng &r, int round)
     from->td_rating = static_cast<float>(60.0 + r.uniform() * 16.0);
     { int pick0 = r.range(0, 9);
     add_news(st, round, "staff",
-                 [&](text::Lang l) { return text::h_staff(l, star, to->name); },
+                 [&](text::Lang l) { return text::h_staff(l, pick0, star, to->name); },
                  [&](text::Lang l) { return std::string(text::staff_move(l, pick0, star, from->name, to->name) + " " +
-                 text::staff_hire(l, from->td_name, from->name, star)); }, true); }
+                 text::staff_hire(l, pick0, from->td_name, from->name, star)); }, true); }
 }
 
 // team-mates of a similar level fall out now and then
@@ -2416,7 +2418,7 @@ void feuds_round(State &st, const Settings &s, Rng &r, int round, double progres
             start_feud(*a, *b);
             { int pick0 = r.range(0, 9);
             add_news(st, round, "feud",
-                 [&](text::Lang l) { return text::h_feud(l, a->name, b->name); },
+                 [&](text::Lang l) { return text::h_feud(l, pick0, a->name, b->name); },
                  [&](text::Lang l) { return std::string(text::feud(l, pick0, a->name, b->name, t.name)); }, false); }
             return;
         }
@@ -2427,9 +2429,10 @@ void feuds_round(State &st, const Settings &s, Rng &r, int round, double progres
 void press_round(State &st, const Settings &s, Rng &r, int round, double progress)
 {
     if (st.press && round > st.press->asked + 2) {
+        const int pick0 = st.press->id;
         add_news(st, round, "press_reply",
-                 [&](text::Lang l) { return text::h_press_silence(l); },
-                 [&](text::Lang l) { return std::string(text::r_silence(l)); }, false);
+                 [&](text::Lang l) { return text::h_press_silence(l, pick0); },
+                 [&](text::Lang l) { return std::string(text::r_silence(l, pick0)); }, false);
         st.press.reset();
     }
     if (!s.press || st.press || st.player.empty() || st.player_team.empty() || progress < 0.12 || progress > 0.95)
@@ -2486,24 +2489,26 @@ void press_round(State &st, const Settings &s, Rng &r, int round, double progres
     p.id = st.next_press_id++;
     p.topic = topic;
     p.asked = round;
-    // the question and answers in both languages: [0] English, [1] Spanish
+    // the question and answers in both languages: [0] English, [1] the local language
+    p.lang = st.local_lang;
     auto ask = [&](auto question, auto answer) {
+        text::Telling telling(st.variants, st.year, true);
         for (int k = 0; k < 2; ++k) {
-            text::Lang l{k == 1};
-            (k ? p.question_es : p.question_en) = question(l);
+            text::Lang l = k ? local_of(st) : kEn;
+            (k ? p.question_es : p.question_en) = k ? question(l) : in_english(st, question(l));
             for (int i = 0; i < 3; ++i)
-                (k ? p.answers_es : p.answers_en).push_back(answer(l, i));
+                (k ? p.answers_es : p.answers_en).push_back(k ? answer(l, i) : in_english(st, answer(l, i)));
         }
-        p.question = st.view_es ? p.question_es : p.question_en;
-        p.answers = st.view_es ? p.answers_es : p.answers_en;
+        p.question = shows_local(st, p.lang) ? p.question_es : p.question_en;
+        p.answers = shows_local(st, p.lang) ? p.answers_es : p.answers_en;
     };
     if (topic == "future") {
-        ask([&](text::Lang l) { return text::q_future(l, own->name); },
-            [&](text::Lang l, int i) { return text::a_future(l, i, own->name); });
+        ask([&](text::Lang l) { return text::q_future(l, p.id, own->name); },
+            [&](text::Lang l, int i) { return text::a_future(l, i, p.id, own->name); });
     } else if (topic == "mate") {
         p.subject = mate->id;
-        ask([&](text::Lang l) { return text::q_mate(l, mate->name, team_name(st, mate_deal->team)); },
-            [&](text::Lang l, int i) { return text::a_mate(l, i); });
+        ask([&](text::Lang l) { return text::q_mate(l, p.id, mate->name, team_name(st, mate_deal->team)); },
+            [&](text::Lang l, int i) { return text::a_mate(l, i, p.id); });
     } else if (topic == "wish") {
         std::vector<const Driver *> pool;
         for (const auto &[id, d] : st.drivers)
@@ -2512,36 +2517,36 @@ void press_round(State &st, const Settings &s, Rng &r, int round, double progres
         std::sort(pool.begin(), pool.end(), [](const Driver *a, const Driver *b) { return value(*a) > value(*b); });
         if (pool.size() < 3)
             return;
-        ask([&](text::Lang l) { return text::q_wish(l, own->name); },
+        ask([&](text::Lang l) { return text::q_wish(l, p.id, own->name); },
             [&](text::Lang, int i) { return "\"" + pool[static_cast<size_t>(i)]->name + "\""; });
         for (int i = 0; i < 3; ++i)
             p.options.push_back(pool[static_cast<size_t>(i)]->id);
     } else if (topic == "deadline") {
         int left = deadline_races_left(st);
-        ask([&](text::Lang l) { return text::q_deadline(l, own->name, left); },
-            [&](text::Lang l, int i) { return text::a_deadline(l, i); });
+        ask([&](text::Lang l) { return text::q_deadline(l, p.id, own->name, left); },
+            [&](text::Lang l, int i) { return text::a_deadline(l, i, p.id); });
     } else if (topic == "rival") {
         p.subject = bomb->driver;
         std::string who_name = driver_name(st, bomb->driver), where_name = team_name(st, bomb->to);
-        ask([&](text::Lang l) { return text::q_rival(l, who_name, where_name); },
+        ask([&](text::Lang l) { return text::q_rival(l, p.id, who_name, where_name); },
             [&](text::Lang l, int i) { return text::a_rival(l, i); });
     } else if (topic == "renewal") {
-        ask([&](text::Lang l) { return text::q_renewal(l, own->name); },
-            [&](text::Lang l, int i) { return text::a_renewal(l, i, own->name); });
+        ask([&](text::Lang l) { return text::q_renewal(l, p.id, own->name); },
+            [&](text::Lang l, int i) { return text::a_renewal(l, i, p.id, own->name); });
     } else if (topic == "awards") {
         p.subject = last_award->who;
         std::string who_name = last_award->name, award = last_award->key;
         int year = last_award->year;
-        ask([&](text::Lang l) { return text::q_award(l, who_name, text::award_title(l, award), year); },
+        ask([&](text::Lang l) { return text::q_award(l, p.id, who_name, text::award_title(l, award), year); },
             [&](text::Lang l, int i) { return text::a_award(l, i); });
     } else {
         p.subject = signing->driver;
-        ask([&](text::Lang l) { return text::q_signing(l, driver_name(st, signing->driver), team_name(st, signing->team)); },
-            [&](text::Lang l, int i) { return text::a_signing(l, i); });
+        ask([&](text::Lang l) { return text::q_signing(l, p.id, driver_name(st, signing->driver), team_name(st, signing->team)); },
+            [&](text::Lang l, int i) { return text::a_signing(l, i, p.id); });
     }
     std::string about = p.subject.empty() ? std::string() : driver_name(st, p.subject);
-    add_news(st, round, "press", [&](text::Lang l) { return text::h_press(l, p.topic, about, false); },
-             [&](text::Lang l) { return l.es ? p.question_es : p.question_en; }, true);
+    add_news(st, round, "press", [&](text::Lang l) { return text::h_press(l, p.id, p.topic, about, false); },
+             [&](text::Lang l) { return l.table == kEn.table && l.code == kEn.code ? p.question_en : p.question_es; }, true);
     st.press = p;
 }
 
@@ -2615,10 +2620,11 @@ void make_talents(State &st, const Settings &s, Rng &r)
         list += (made ? ", " : "") + d->name + " (" + std::to_string(d->age(st.year)) + ")";
         ++made;
     }
+    const int pick = st.year;
     if (made)
         add_news(st, st.round, "talents",
-                 [&](text::Lang l) { return std::string(text::t_talents(l, st.year)); },
-                 [&](text::Lang l) { return std::string(text::talents(l, list)); }, true);
+                 [&](text::Lang l) { return std::string(text::t_talents(l, pick, st.year)); },
+                 [&](text::Lang l) { return std::string(text::talents(l, pick, list)); }, true);
 }
 
 } // namespace
@@ -2759,7 +2765,7 @@ void real_round(State &st, const Settings &s, Rng &r, int at, double progress)
                      [&](text::Lang l) { return std::string(text::sacking(l, pick, out, team, in)); }, true);
             continue;
         }
-        add_news(st, at, "standin", [&](text::Lang l) { return text::h_standin(l, in, out); },
+        add_news(st, at, "standin", [&](text::Lang l) { return text::h_standin(l, pick, in, out); },
                  [&](text::Lang l) { return std::string(text::standin(l, pick, out, team, in, race)); }, true);
     }
     real_fakes(st, s, r, at, progress);
@@ -2780,8 +2786,8 @@ void real_finalise(State &st, const Settings &s, Rng &r)
             continue;
         if (m.kind == "left") {
             add_move(st, st.round, m.driver, m.from, "", "left");
-            add_news(st, st.round, "official", [&](text::Lang l) { return text::h_left(l, driver_name(st, m.driver)); },
-                     [&](text::Lang l) { return std::string(text::left_grid(l, driver_name(st, m.driver))); }, true);
+            add_news(st, st.round, "official", [&](text::Lang l) { return text::h_left(l, driver_name(st, m.driver), st.next_news_id); },
+                     [&](text::Lang l) { return std::string(text::left_grid(l, st.next_news_id, driver_name(st, m.driver))); }, true);
         } else if (m.kind == "retirement") {
             add_move(st, st.round, m.driver, m.from, "", "retirement");
         } else {
@@ -3237,17 +3243,19 @@ void finalise_season(State &st, const Settings &s)
                     continue;
                 if (d->clause_rank > 0 && team_rank(st, t.id) > d->clause_rank) {
                     d->wants_out = true;
+                    const int pick = st.next_news_id;
                     add_news(st, st.round, "clause",
-                 [&](text::Lang l) { return text::h_clause(l, d->name); },
-                 [&](text::Lang l) { return std::string(text::clause_triggered(l, d->name, t.name, d->clause_rank)); }, true);
+                 [&](text::Lang l) { return text::h_clause(l, pick, d->name); },
+                 [&](text::Lang l) { return std::string(text::clause_triggered(l, pick, d->name, t.name, d->clause_rank)); }, true);
                     continue;
                 }
                 const Driver *mate = st.driver(t.seats[static_cast<size_t>(1 - k)]);
                 if (mate && feuding(*d, *mate) && (value(*d) < value(*mate) || mate->id == st.player)) {
                     d->wants_out = true;
+                    const int pick = st.next_news_id;
                     add_news(st, st.round, "feud",
-                 [&](text::Lang l) { return text::h_feud_exit(l, d->name, t.name); },
-                 [&](text::Lang l) { return std::string(text::feud_exit(l, d->name, t.name)); }, true);
+                 [&](text::Lang l) { return text::h_feud_exit(l, pick, d->name, t.name); },
+                 [&](text::Lang l) { return std::string(text::feud_exit(l, pick, d->name, t.name)); }, true);
                 }
             }
         // 1.1.5: a team ends a contract early when its driver is well short of his team-mate and of the car (Ricciardo
@@ -3276,8 +3284,8 @@ void finalise_season(State &st, const Settings &s)
                 add_move(st, st.round, m.driver, m.from, "", fate == "retire" ? "retirement" : m.kind);
                 if (m.kind == "left" && fate.empty())
                     add_news(st, st.round, "official",
-                 [&](text::Lang l) { return text::h_left(l, driver_name(st, m.driver)); },
-                 [&](text::Lang l) { return std::string(text::left_grid(l, driver_name(st, m.driver))); }, true);
+                 [&](text::Lang l) { return text::h_left(l, driver_name(st, m.driver), st.next_news_id); },
+                 [&](text::Lang l) { return std::string(text::left_grid(l, st.next_news_id, driver_name(st, m.driver))); }, true);
                 continue;
             }
             todo.push_back(&m);
@@ -3708,17 +3716,39 @@ std::map<std::string, std::array<std::string, 2>> projected_grid(const State &st
 // ---------------------------------------------------------------------------------------------------
 // Languages
 
-void localize(State &st, bool es)
+void localize(State &st, const std::string &code)
 {
-    st.view_es = es;
+    st.view_lang = code;
     for (NewsItem &n : st.news) {
-        n.title = es ? n.title_es : n.title_en;
-        n.body = es ? n.body_es : n.body_en;
+        bool local = shows_local(st, n.lang);
+        n.title = local ? n.title_es : n.title_en;
+        n.body = local ? n.body_es : n.body_en;
     }
     if (st.press) {
-        st.press->question = es ? st.press->question_es : st.press->question_en;
-        st.press->answers = es ? st.press->answers_es : st.press->answers_en;
+        bool local = shows_local(st, st.press->lang);
+        st.press->question = local ? st.press->question_es : st.press->question_en;
+        st.press->answers = local ? st.press->answers_es : st.press->answers_en;
     }
+}
+
+GameWords::GameWords(State &st, const Settings &shown) : settings(shown), st_(st)
+{
+    settings.lang = text::game_code(shown.lang);
+    other_ = settings.lang != shown.lang;
+    if (!other_)
+        return;
+    view_ = st.view_lang;
+    player_ = st.player_name;
+    localize(st, settings.lang);
+    st.player_name = text::tr(L(settings), "You");
+}
+
+GameWords::~GameWords()
+{
+    if (!other_)
+        return;
+    localize(st_, view_);
+    st_.player_name = player_;
 }
 
 // ---------------------------------------------------------------------------------------------------
@@ -3892,8 +3922,10 @@ Value to_json(const State &st)
     v["finalised"] = st.finalised;
     Value &drivers = v["drivers"];
     drivers = Value::object();
+    drivers.if_object()->reserve(st.drivers.size());
     for (const auto &[id, d] : st.drivers) {
         Value o = Value::object();
+        o.if_object()->reserve(32); // most drivers fill 20-30 fields: no growing, which also drops the key index each time
         o["name"] = d.name;
         put(o, "nat", d.nat);
         o["kind"] = d.kind;
@@ -4009,11 +4041,16 @@ Value to_json(const State &st)
             {{"out", sb.out}, {"in", sb.in}, {"team", sb.team}, {"seat", sb.seat}, {"race", sb.race}, {"shown", sb.shown}}));
     Value &news = v["news"];
     news = Value::array();
-    for (const NewsItem &n : st.news)
-        news.push_back(Value::object({{"id", n.id}, {"year", n.year}, {"round", n.round}, {"kind", n.kind},
-                                      {"title", n.title_en}, {"body", n.body_en}, {"title_es", st.view_es ? n.title_es : std::string()},
-                                      {"body_es", st.view_es ? n.body_es : std::string()}, {"official", n.official}, {"shown", n.shown}, {"driver", n.driver},
-                                      {"from", n.from}, {"to", n.to}, {"until", n.until}, {"big", n.big}}));
+    const bool local = st.view_lang != "en"; // a career played in English keeps no local texts (as before)
+    for (const NewsItem &n : st.news) {
+        Value item = Value::object({{"id", n.id}, {"year", n.year}, {"round", n.round}, {"kind", n.kind},
+                                    {"title", n.title_en}, {"body", n.body_en}, {"title_es", local ? n.title_es : std::string()},
+                                    {"body_es", local ? n.body_es : std::string()}, {"official", n.official}, {"shown", n.shown}, {"driver", n.driver},
+                                    {"from", n.from}, {"to", n.to}, {"until", n.until}, {"big", n.big}});
+        if (n.lang != "es") // 1.2.6: the local texts' language; no tag = Spanish, which 1.2.5 saves are
+            item["lang"] = n.lang;
+        news.push_back(std::move(item));
+    }
     Value &history = v["history"];
     history = Value::array();
     for (const Move &m : st.history)
@@ -4044,6 +4081,19 @@ Value to_json(const State &st)
     for (const auto &[team, pair] : st.real_next)
         real_next[team] = Value::array({pair[0], pair[1]});
     v["next_news_id"] = st.next_news_id;
+    // 1.2.6: the wordings told this season (text::Rotation): a character each, '0'..'9', 'a'..'z', from the longest ago
+    // to the latest. 1.2.5 leaves the key alone.
+    if (!st.variants.used.empty()) {
+        Value used = Value::object();
+        for (const auto &[list, told] : st.variants.used) {
+            std::string s;
+            for (int x : told)
+                if (x >= 0 && x < 36)
+                    s += "0123456789abcdefghijklmnopqrstuvwxyz"[x];
+            used[list] = s;
+        }
+        v["variants"] = Value::object({{"year", st.variants.year}, {"used", std::move(used)}});
+    }
     v["seen_news"] = st.seen_news;
     v["banner_news"] = st.banner_news;
     v["preview_year"] = st.preview_year;
@@ -4067,6 +4117,8 @@ Value to_json(const State &st)
         for (const std::string &a : st.press->answers_es)
             answers_es.push_back(a);
         p["answers_es"] = std::move(answers_es);
+        if (st.press->lang != "es")
+            p["lang"] = st.press->lang;
         for (const std::string &o : st.press->options)
             options.push_back(o);
         p["answers"] = std::move(answers);
@@ -4377,6 +4429,7 @@ bool from_json(State &st, const Value &v)
             n.body_en = std::string(o["body"].as_string());
             n.title_es = std::string(o["title_es"].as_string());
             n.body_es = std::string(o["body_es"].as_string());
+            n.lang = o["lang"].is_string() ? std::string(o["lang"].as_string()) : std::string("es");
             // 1.1.3: a save made while the texts were shown in English keeps no Spanish ones (half of a long career's
             // news): should the language change later, those items read in English
             if (n.title_es.empty())
@@ -4424,6 +4477,20 @@ bool from_json(State &st, const Value &v)
         for (const auto &[team, pair] : *next)
             out.real_next[std::string(team)] = {std::string(pair[0].as_string()), std::string(pair[1].as_string())};
     out.next_news_id = static_cast<int>(v["next_news_id"].as_int(1));
+    // 1.2.6 (a save from before: every wording is fresh). Whatever isn't a wording in a damaged save is left out
+    if (const json::Object *used = v["variants"]["used"].if_object()) {
+        out.variants.year = static_cast<int>(v["variants"]["year"].as_int());
+        for (const auto &[list, told] : *used) {
+            std::vector<int> t;
+            for (char c : told.as_string()) {
+                int x = c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'z' ? c - 'a' + 10 : -1;
+                if (x >= 0 && std::find(t.begin(), t.end(), x) == t.end())
+                    t.push_back(x);
+            }
+            if (!t.empty())
+                out.variants.used[std::string(list)] = std::move(t);
+        }
+    }
     out.seen_news = static_cast<int>(v["seen_news"].as_int());
     out.banner_news = static_cast<int>(v["banner_news"].as_int());
     out.preview_year = static_cast<int>(v["preview_year"].as_int());
@@ -4444,6 +4511,7 @@ bool from_json(State &st, const Value &v)
         press.subject = std::string(p["subject"].as_string());
         press.question_en = std::string(p["question"].as_string());
         press.question_es = p["question_es"].is_string() ? std::string(p["question_es"].as_string()) : press.question_en;
+        press.lang = p["lang"].is_string() ? std::string(p["lang"].as_string()) : std::string("es");
         press.asked = static_cast<int>(p["asked"].as_int());
         if (const json::Array *a = p["answers"].if_array())
             for (const Value &x : *a)
@@ -4765,8 +4833,10 @@ void season_preview(State &st, const Settings &s)
                  }, true);
 }
 
-void refresh_mails(State &st, const Settings &s)
+void refresh_mails(State &st, const Settings &shown)
 {
+    const GameWords game(st, shown); // the inbox is the game's
+    const Settings &s = game.settings;
     text::Lang l = L(s);
     const Driver *me = st.observer || st.real ? nullptr : st.driver(st.player);
     std::string me_name = "[PLAYER_NAME_FIR]";
@@ -4932,7 +5002,8 @@ void refresh_mails(State &st, const Settings &s)
             std::string awards;
             for (const State::Award &a : st.awards)
                 if (a.year == st.year)
-                    awards += "• " + text::award_title(l, a.key) + ": " + a.name + "\n";
+                    awards += "• " + text::award_title(l, a.key) + ": " +
+                              (a.who == st.player && !text::game_draws(a.name) ? driver_name(st, a.who) : a.name) + "\n";
             if (!awards.empty())
                 body += "\n" + text::h_awards(l, st.year) + "\n" + awards;
             std::string bye;
@@ -5324,22 +5395,22 @@ bool answer_press(State &st, const Settings &s, int choice)
     std::string about_name = about ? about->name : p.subject;
     auto reply = [&](text::Lang l) {
         if (p.topic == "future")
-            return text::r_future(l, choice, team_name(st, st.player_team));
+            return text::r_future(l, choice, p.id, team_name(st, st.player_team));
         if (p.topic == "mate")
-            return text::r_mate(l, choice, about_name);
+            return text::r_mate(l, choice, p.id, about_name);
         if (p.topic == "wish")
-            return text::r_wish(l, driver_name(st, st.teammate_wish));
+            return text::r_wish(l, p.id, driver_name(st, st.teammate_wish));
         if (p.topic == "deadline")
             return text::r_deadline(l, choice, team_name(st, st.player_team));
         if (p.topic == "rival")
             return text::r_rival(l, choice, about_name);
         if (p.topic == "renewal")
-            return text::r_renewal(l, choice, team_name(st, st.player_team));
+            return text::r_renewal(l, choice, p.id, team_name(st, st.player_team));
         if (p.topic == "awards")
             return text::r_award(l, choice, about_name);
-        return text::r_signing(l, choice, about_name);
+        return text::r_signing(l, choice, p.id, about_name);
     };
-    add_news(st, st.round, "press_reply", [&](text::Lang l) { return text::h_press(l, p.topic, about_name, true); }, reply, false);
+    add_news(st, st.round, "press_reply", [&](text::Lang l) { return text::h_press(l, p.id, p.topic, about_name, true); }, reply, false);
     return true;
 }
 

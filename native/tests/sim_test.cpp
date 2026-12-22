@@ -13,6 +13,7 @@
 #include <sstream>
 
 #include "../src/market.hpp"
+#include "../src/text.hpp"
 
 using namespace ss;
 
@@ -1011,6 +1012,28 @@ static void observer_test(const Value &baseline)
     std::printf("observer: %d of the game's moves told, outlet credited, no seat sent\n", told);
 }
 
+// 1.2.6: My Team with Progressive (a real season) is an observer's too: become_observer on a real-season state keeps
+// the market from drawing retirements, signing or sending seats.
+static void real_observer_test(const Value &baseline)
+{
+    Settings s;
+    s.intensity = Intensity::chaos;
+    s.midseason = true;
+    State st;
+    CHECK(init(st, baseline, "f1_career_2026", 617, nullptr), "init failed");
+    st.real = true;
+    become_observer(st);
+    CHECK(st.observer && st.real, "a real-season observer");
+    Lcg rng{617};
+    play_season(st, s, rng);
+    CHECK(st.finalised, "the season didn't end");
+    CHECK(st.pending.empty() && take_pending(st).empty(), "a real observer market sent the game a seat change");
+    CHECK(!st.retirements_drawn, "a real observer market drew retirements");
+    for (const Deal &d : st.deals)
+        CHECK(d.stage != Stage::official, "a real observer market moved %s's deal past agreed", d.driver.c_str());
+    std::printf("real observer: no seat sent, no retirements drawn\n");
+}
+
 // 1.1.0 (a 2026-11-10 report: the hub said 88 where the game said 91): the market takes the game's ratings screen
 static void game_ratings_test(const Value &baseline)
 {
@@ -1199,6 +1222,21 @@ static void track_events_test(const Value &baseline)
           "the race's events weren't counted");
     CHECK(std::any_of(st.news.begin() + static_cast<long>(news), st.news.end(), [](const NewsItem &n) { return n.kind == "overtakes"; }),
           "no overtake king past half distance");
+    // 1.2.6: with the player on top there is nothing to tell; when another driver passes him, the story comes
+    {
+        State mine;
+        CHECK(init(mine, baseline, "f1_career_2026", 919, nullptr), "init failed");
+        mine.round = 12;
+        mine.rounds = 24;
+        mine.player = a;
+        auto kings = [&] { return std::count_if(mine.news.begin(), mine.news.end(), [](const NewsItem &n) { return n.kind == "overtakes"; }); };
+        std::vector<TrackEvent> passes(12, TrackEvent{"overtake", a, b, 0});
+        passes.insert(passes.end(), 9, TrackEvent{"overtake", c, b, 0});
+        apply_track_events(mine, s, passes, 13);
+        CHECK(mine.driver(a)->s_overtakes == 12 && kings() == 0 && mine.overtakes_told != mine.year, "an overtake story with the player on top");
+        apply_track_events(mine, s, std::vector<TrackEvent>(5, TrackEvent{"overtake", c, b, 0}), 14);
+        CHECK(kings() == 1 && mine.overtakes_told == mine.year && mine.news.back().driver == c, "no overtake story once another driver leads");
+    }
     // the breakdown: his retirement leaves his form alone (the collision's small nudge only)
     float after_events = db->form;
     record_result(st, b, 0, 13);
@@ -1224,6 +1262,187 @@ static void track_events_test(const Value &baseline)
     start_new_season(st, s);
     CHECK(st.driver(c)->s_overtakes == 0 && st.driver(a)->s_incidents == 0 && st.track_told.empty(), "the on-track numbers outlived the season");
     std::printf("on track: overtakes, incidents and breakdowns counted, %zu stories\n", stories);
+}
+
+// 1.2.6: the wordings rotate. Within a season a kind of story with N ways to be told uses every one before it repeats any,
+// a save keeps which were used, and a save from before the rotation loads with all of them fresh.
+static void rotation_test(const Value &baseline)
+{
+    using namespace ss::text;
+    const Lang en;
+    // the text layer: the same pick again and again
+    const int kTitles = 40;
+    std::set<std::string> all;
+    for (int i = 0; i < kTitles; ++i)
+        all.insert(h_rumour(en, i, "Lando Norris", "Ferrari"));
+    const size_t n = all.size();
+    Rotation rot;
+    std::vector<std::string> told;
+    for (size_t i = 0; i < 2 * n; ++i) {
+        Telling telling(rot, 2026);
+        told.push_back(h_rumour(en, 3, "Lando Norris", "Ferrari"));
+        CHECK(h_rumour(en, 5, "Lando Norris", "Ferrari") == told.back(), "a story's other language took another variant");
+    }
+    CHECK(told[0] == h_rumour(en, 3, "Lando Norris", "Ferrari"), "the first story didn't take its own pick");
+    CHECK(std::set<std::string>(told.begin(), told.begin() + static_cast<long>(n)).size() == n,
+          "a variant came back before the %zu were used", n);
+    CHECK(std::equal(told.begin(), told.begin() + static_cast<long>(n), told.begin() + static_cast<long>(n)),
+          "with all used, the one told the longest ago didn't come back");
+    {
+        Telling next_year(rot, 2027);
+        CHECK(h_rumour(en, 3, "Lando Norris", "Ferrari") == told[0], "a new season doesn't start with every variant fresh");
+    }
+
+    // the market's own stories: 20 drivers with a third incident each, whichever team they are at
+    Settings s;
+    State st;
+    CHECK(init(st, baseline, "f1_career_2026", 1206, nullptr), "init failed");
+    st.rounds = 24;
+    std::vector<std::string> ids;
+    for (const Team &t : st.teams)
+        for (const std::string &who : t.seats)
+            if (st.driver(who))
+                ids.push_back(who);
+    auto body_variant = [&](const NewsItem &x) {
+        const Driver *d = st.driver(x.driver);
+        for (int v = 0; v < 36; ++v)
+            if (d && incidents(en, v, d->name, st.team(x.to)->name, 3) == x.body_en)
+                return v;
+        return -1;
+    };
+    std::set<std::string> bodies;
+    for (int v = 0; v < 36; ++v)
+        bodies.insert(incidents(en, v, "A", "B", 3));
+    auto stories = [&](State &m, size_t from, size_t to, int round) {
+        for (size_t i = from; i < to; ++i) {
+            m.next_news_id += static_cast<int>(bodies.size()) - 1; // every story picks the same variant: only the rotation
+                                                                   // tells them apart
+            apply_track_events(m, s, {{"collision", ids[i], "", 0}, {"collision", ids[i], "", 0}, {"collision", ids[i], "", 0}}, round);
+        }
+    };
+    const uint64_t rng = st.rng;
+    stories(st, 0, 7, 3);
+    // half way: saved and loaded, the rotation goes on where it was
+    Value saved = to_json(st);
+    State back;
+    CHECK(from_json(back, saved) && back.variants.year == st.variants.year && back.variants.used == st.variants.used &&
+              !st.variants.used.empty(),
+          "the rotation isn't saved");
+    CHECK(dump_save(to_json(back)) == dump_save(saved), "a reloaded rotation saves differently");
+    stories(st, 7, ids.size(), 5);
+    stories(back, 7, ids.size(), 5);
+    CHECK(st.rng == rng, "a wording drew from the market's rng");
+    std::vector<int> seen;
+    std::vector<std::string> a, b;
+    for (const NewsItem &x : st.news)
+        if (x.kind == "incidents") {
+            seen.push_back(body_variant(x));
+            a.push_back(x.title_en + x.body_en);
+        }
+    for (const NewsItem &x : back.news)
+        if (x.kind == "incidents")
+            b.push_back(x.title_en + x.body_en);
+    CHECK(a == b, "after a load the stories come out in other words");
+    CHECK(seen.size() == ids.size() && std::count(seen.begin(), seen.end(), -1) == 0, "an incident story in unknown words");
+    bool rotates = true;
+    for (size_t i = 0; i < seen.size(); ++i)
+        for (size_t j = i + 1; j < seen.size() && j < i + bodies.size(); ++j)
+            rotates = rotates && seen[i] != seen[j];
+    CHECK(bodies.size() >= 6 && rotates, "one of the %zu ways to tell an incident came back before the others were used", bodies.size());
+
+    // a headline and a body with as many variants don't always come together
+    std::set<std::string> headlines, tales, pairs;
+    for (int v = 0; v < 36; ++v) {
+        headlines.insert(h_reliability(en, v, "A"));
+        tales.insert(reliability(en, v, "A", 3));
+    }
+    Rotation both;
+    for (int season = 0; season < 6; ++season)
+        for (int i = 0; i < 6; ++i) {
+            Telling telling(both, 2026 + season);
+            std::string h = h_reliability(en, i, "A");
+            pairs.insert(h + reliability(en, i, "A", 3));
+        }
+    CHECK(headlines.size() == tales.size() && pairs.size() > 2 * headlines.size(),
+          "%zu headlines and %zu bodies make only %zu pairs in 36 stories", headlines.size(), tales.size(), pairs.size());
+
+    // the press: questions, answers and replies in turn, in whole careers
+    int asked = 0, repeated = 0, unknown = 0;
+    std::map<std::string, std::vector<int>> turns; // career, year and list -> the variants, in order
+    std::map<std::string, size_t> sizes;
+    auto take = [&](const std::string &key, const std::string &list, const std::string &text, auto &&write) {
+        std::vector<std::string> ways; // the list's texts, in its order: it starts again after the last one
+        for (int v = 0; v < 36 && (v == 0 || write(v) != ways[0]); ++v)
+            ways.push_back(write(v));
+        auto it = std::find(ways.begin(), ways.end(), text);
+        unknown += it == ways.end();
+        turns[key + "|" + list].push_back(static_cast<int>(it - ways.begin()));
+        sizes[key + "|" + list] = ways.size();
+    };
+    for (uint64_t seed = 1; seed <= 6; ++seed) {
+        State p;
+        CHECK(init(p, baseline, "f1_career_2026", seed * 7, nullptr), "init failed");
+        std::vector<GridCar> cars;
+        for (const Team &t : p.teams)
+            for (const std::string &who : t.seats)
+                if (!who.empty())
+                    cars.push_back({who, t.id, who == "george_russell"});
+        sync_grid(p, cars);
+        season_preview(p, s);
+        for (int season = 0; season < 2; ++season) {
+            for (int r = 1; r <= 24; ++r) {
+                complete_round(p, s, r, 24);
+                const State::Press *q = press_pending(p);
+                if (!q || q->asked != r || (q->topic != "future" && q->topic != "renewal"))
+                    continue;
+                ++asked;
+                const std::string team = p.team(p.player_team)->name, key = std::to_string(seed) + "/" + std::to_string(p.year) + "/" + q->topic;
+                const bool future = q->topic == "future";
+                take(key, "question", q->question_en, [&](int v) { return future ? q_future(en, v, team) : q_renewal(en, v, team); });
+                for (int i : {0, 2})
+                    take(key, "answer " + std::to_string(i), q->answers_en[static_cast<size_t>(i)],
+                         [&](int v) { return future ? a_future(en, i, v, team) : a_renewal(en, i, v, team); });
+                answer_press(p, s, 0);
+                take(key, "reply", p.news.back().body_en, [&](int v) { return future ? r_future(en, 0, v, team) : r_renewal(en, 0, v, team); });
+                take(key, "reply headline", p.news.back().title_en, [&](int v) { return h_press(en, v, future ? "future" : "renewal", "", true); });
+            }
+            start_new_season(p, s);
+        }
+    }
+    int compared = 0;
+    for (const auto &[key, told_v] : turns)
+        for (size_t i = 0; i < told_v.size(); ++i)
+            for (size_t j = i + 1; j < told_v.size() && j < i + sizes[key]; ++j) {
+                ++compared;
+                repeated += told_v[i] == told_v[j];
+            }
+    CHECK(asked >= 20 && compared >= 40 && unknown == 0 && repeated == 0,
+          "press: %d questions, %d pairs compared, %d texts unknown, %d back before their turn", asked, compared, unknown, repeated);
+
+    // a save from before, and a damaged one
+    Value old = saved;
+    CHECK(old.erase("variants"), "no rotation in the save");
+    State before;
+    CHECK(from_json(before, old) && before.variants.used.empty() && before.news.size() == back.news.size() - (ids.size() - 7),
+          "a save without the rotation doesn't load");
+    for (Value bad : {Value("x"), Value(7), Value::object({{"year", "x"}, {"used", Value::array({1})}}),
+                      Value::object({{"year", st.year}, {"used", Value::object({{"1234", 5}, {"5678", "?!zz0"}, {"", ""}})}})}) {
+        Value damaged = saved;
+        damaged["variants"] = bad;
+        State again;
+        CHECK(from_json(again, damaged), "a save with a damaged rotation doesn't load");
+        stories(again, 7, ids.size(), 5);
+    }
+    {
+        // a list shorter than a later version's: its wordings this version doesn't know are passed over
+        Rotation later = rot;
+        for (auto &[list, used] : later.used)
+            used = {35, 20};
+        Telling telling(later, 2027);
+        CHECK(all.count(h_rumour(en, 35, "Lando Norris", "Ferrari")) == 1, "an unknown variant broke the headline");
+    }
+    std::printf("rotation: %zu rumour headlines and %zu incident stories used in turn, also through a save; %d press questions, answers "
+                "and replies too\n", n, bodies.size(), asked);
 }
 
 // 1.1.3: the save's numbers in their shortest text read back to the very same floats, and the saves written before
@@ -1387,8 +1606,10 @@ int main(int argc, char **argv)
     season_refusal_test(baseline, false);
     season_refusal_test(baseline, true);
     observer_test(baseline);
+    real_observer_test(baseline);
     game_ratings_test(baseline);
     track_events_test(baseline);
+    rotation_test(baseline);
     save_format_test(baseline);
     sacked_return_test(baseline);
     hopper_test(baseline);

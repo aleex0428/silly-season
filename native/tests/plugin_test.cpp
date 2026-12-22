@@ -831,6 +831,24 @@ void my_team(::fake::Game &g, const json::Value &baseline)
                                                  std::to_string(g.seats_ok + g.seats_refused));
     check(::fake::Game::logged("the game's grid stands", from) == 1, "the new season keeps the game's grid");
     check(grid_difference(c).empty(), "which is still the market's " + grid_difference(c));
+    {
+        // 1.2.6: his own team's seat is never TO RENEW, even with the contract ending this season
+        std::lock_guard lock(g_lock);
+        int contract = g_state.drivers[g_state.player].contract;
+        g_state.drivers[g_state.player].contract = g_state.year;
+        update_overlay(settings());
+        int own_seats = 0, tagged = 0;
+        for (const UiTeam &t : g_ov.grid)
+            if (t.id == "#own")
+                for (const UiSeat &x : t.seat)
+                    if (x.player) {
+                        ++own_seats;
+                        tagged += x.renew;
+                    }
+        check(own_seats == 1 && tagged == 0, "My Team: the own team's player seat is never TO RENEW");
+        g_state.drivers[g_state.player].contract = contract;
+        update_overlay(settings());
+    }
     c.game_save();
     check(save_difference(g).empty(), "and it is saved " + save_difference(g));
     keep_save(g, "my_team_observer");
@@ -1132,6 +1150,39 @@ size_t human_row()
     return SIZE_MAX;
 }
 
+// 1.2.6: the row's hex and Seat Audit's clock are made without the CRT's slow paths; what they say doesn't change
+void cheap_formats()
+{
+    begin("a career row in hex and the Seat Audit clock read as before");
+    std::string raw, want;
+    for (int b = 0; b < 256; ++b) {
+        raw += static_cast<char>(b);
+        char two[3];
+        std::snprintf(two, sizeof two, "%02x", b);
+        want += two;
+    }
+    check(hex_of(raw) == want && hex_of("").empty(), "every byte as %02x writes it");
+    _putenv_s("TZ", ""); // the CRT on Windows' own time zone, as in the game
+    _tzset();
+    const std::time_t now = std::time(nullptr);
+    std::string differ;
+    for (int k = -180; k <= 180; ++k) { // a year around today, every hour of the day: summer time and winter time
+        const std::time_t t = now + static_cast<std::time_t>(k) * (86400 + 3617);
+        char at[16];
+        std::tm tm{};
+        localtime_s(&tm, &t);
+        std::tm today{};
+        localtime_s(&today, &now);
+        if (tm.tm_year != today.tm_year)
+            continue; // Windows tells the current year's rules
+        std::strftime(at, sizeof at, "%H:%M:%S", &tm);
+        if (clock_of(t) != at)
+            differ = clock_of(t) + " for " + at;
+    }
+    check(differ.empty(), "the clock is localtime's at every instant tried " + differ);
+    end();
+}
+
 // F2 Revamp 0.8.1 publishes no f2_revamp.career service: 1.1.2 waited for it forever, so no market ever started in
 // F1 after the F2 season (two players' reports, 11 Nov). The player's team (F2 teams 489-499) now says it.
 void f2_revamp_without_service(::fake::Game &g, const json::Value &baseline)
@@ -1351,6 +1402,148 @@ void progressive_career(::fake::Game &g, const json::Value &baseline)
         points += d.points;
     check(points == 101 && strays().empty(), "the race's 101 points all go to the market's drivers: " + std::to_string(points));
     check(g_state.round == 1 && g_state.year == year, "the market moves on to round 1 of " + std::to_string(year));
+    c.unload();
+    end();
+}
+
+// 1.2.6 (a player's report): My Team on a Progressive season. The game alone changes race seats in My Team, so the
+// market is an observer's there too, though Progressive sets the real grid.
+void progressive_my_team(::fake::Game &g, const json::Value &baseline)
+{
+    begin("a Progressive My Team career in 2015: the market observes, as in any My Team");
+    if (!load_real_data()) {
+        std::printf("  (Progressive Career on the Swofty Seasons isn't installed: skipped)\n");
+        end();
+        return;
+    }
+    const int year = 2015, rounds = 19;
+    Career c(g, baseline, "f1_career_2026", "f1_career_sw_progressive.my_team:{prog-mt}", "lewis_hamilton", SWOFTY_CAREER_MY_TEAM);
+    c.group = kRealGroup;
+    ::fake::rows.clear();
+    std::map<std::string, uint32_t> stat_of;
+    uint32_t next_stat = 300;
+    for (const auto &[stat, id] : g_real_stats)
+        stat_of[id] = stat;
+    auto stat_for = [&](const std::string &id) {
+        auto it = stat_of.find(id);
+        return it != stat_of.end() ? it->second : (stat_of[id] = next_stat++);
+    };
+    std::set<std::string> seated;
+    uint32_t human_team = 0;
+    for (const json::Value &t : *g_real["seasons"][std::to_string(year)]["teams"].if_array()) {
+        auto slot = g_real_slots.find(static_cast<int>(t["slot"].as_int()));
+        if (slot == g_real_slots.end() || !g.team_stats.count(slot->second))
+            continue;
+        uint32_t team = g.team_stats[slot->second];
+        for (const json::Value &d : *t["drivers"].if_array()) {
+            std::string id(d["driver"].as_string());
+            bool human = id == "lewis_hamilton";
+            human_team = human ? team : human_team;
+            ::fake::add_row(stat_for(id), team, static_cast<int>(d["position"].as_int()), human, d["look"]["stat_id"].as_int());
+            seated.insert(id);
+        }
+    }
+    for (const json::Value &p : *g_real["pool"].if_array()) {
+        std::string id(p["driver"].as_string());
+        if (!seated.count(id))
+            ::fake::add_row(stat_for(id), -1, -1, false, p["default_look"]["stat_id"].as_int(-1));
+    }
+    ::fake::publish();
+    ::fake::career_state.player_driver = stat_for("lewis_hamilton") << 16;
+    ::fake::career_state.player_team = human_team << 16;
+    g.rounds = rounds;
+    size_t from = ::fake::log_lines.size();
+    // the first Team HQ visit comes before the core can say the career's mode (the market reads the real grid then);
+    // the second one sees My Team: the market was already a real season's and must still become an observer
+    ::fake::career_state.loaded = 0;
+    c.load();
+    c.enter_hub();
+    g.frames(2.5);
+    ::fake::career_state.loaded = 1;
+    c.leave_hub();
+    c.enter_hub();
+    g.frames(2.5);
+    check(g_loaded && g_state.real && g_state.year == year, "the market takes the real season 2015");
+    check(g_state.observer, "a Progressive My Team career is an observer's");
+    check(::fake::Game::logged("My Team: only the game changes race seats here", from) == 1, "and the log says so");
+    // final review: an observer market never makes a deal official, so the player's seat on a real grid (no own
+    // team is built on a real season) must not say TO RENEW all season
+    {
+        std::lock_guard lock(g_lock);
+        int contract = g_state.drivers[g_state.player].contract;
+        bool was_final = g_state.finalised;
+        g_state.finalised = false;
+        g_state.drivers[g_state.player].contract = g_state.year;
+        update_overlay(settings());
+        int seats = 0, tagged = 0;
+        for (const UiTeam &t : g_ov.grid)
+            for (const UiSeat &x : t.seat)
+                if (x.player) {
+                    ++seats;
+                    tagged += x.renew;
+                }
+        check(seats == 1 && tagged == 0, "a Progressive My Team player's seat is never TO RENEW: seats " + std::to_string(seats) +
+                                             ", tagged " + std::to_string(tagged));
+        g_state.drivers[g_state.player].contract = contract;
+        g_state.finalised = was_final;
+        update_overlay(settings());
+    }
+    // the game swaps two other drivers' seats mid-season: the observer reads a move, but a real season's grid is
+    // Progressive's, so the log must not claim "0 move(s) told as official" (observe_grid never tells on a real season)
+    std::vector<std::string> others; // two drivers of the market who aren't the player
+    auto game_swaps_two_others = [&] {
+        for (const ss::Team &t : g_state.teams) // one from each of two teams
+            for (const std::string &who : t.seats)
+                if (!who.empty() && who != g_state.player && who != g_state.own_mate && others.size() < 2 &&
+                    (others.empty() || g_state.driver(others[0])->team != t.id)) {
+                    others.push_back(who);
+                    break;
+                }
+        size_t a = SIZE_MAX, b = SIZE_MAX;
+        for (size_t off = 0; others.size() == 2 && off + 0x88 <= ::fake::rows.size(); off += 0x88) {
+            uint32_t d = 0;
+            std::memcpy(&d, ::fake::rows.data() + off + 0x50, 4);
+            a = (d >> 16) == stat_for(others[0]) ? off : a;
+            b = (d >> 16) == stat_for(others[1]) ? off : b;
+        }
+        check(a != SIZE_MAX && b != SIZE_MAX, "(set up: two other drivers' rows are found)");
+        if (a != SIZE_MAX && b != SIZE_MAX) {
+            // the two drivers (their rows stay theirs) change team: the team and seat words trade places
+            for (size_t word : {size_t(0x58), size_t(0x5c)}) {
+                uint32_t ta = 0, tb = 0;
+                std::memcpy(&ta, ::fake::rows.data() + a + word, 4);
+                std::memcpy(&tb, ::fake::rows.data() + b + word, 4);
+                std::memcpy(::fake::rows.data() + a + word, &tb, 4);
+                std::memcpy(::fake::rows.data() + b + word, &ta, 4);
+            }
+            uint16_t sa = 0, sb = 0;
+            std::memcpy(&sa, ::fake::rows.data() + a + 0x80, 2);
+            std::memcpy(&sb, ::fake::rows.data() + b + 0x80, 2);
+            std::memcpy(::fake::rows.data() + a + 0x80, &sb, 2);
+            std::memcpy(::fake::rows.data() + b + 0x80, &sa, 2);
+        }
+    };
+    size_t move_from = 0;
+    for (int r = 1; r <= rounds; ++r) {
+        if (r == 10) {
+            game_swaps_two_others();
+            move_from = ::fake::log_lines.size();
+        }
+        c.weekend();
+    }
+    check(::fake::Game::logged("real grid:", move_from) >= 1, "(set up: the game's swap is read)");
+    check(::fake::Game::logged("observer: 0 move(s)", move_from) == 0,
+          "a real season's move doesn't log 'observer: 0 move(s)' (Progressive sets the grid)");
+    check(g.seats_ok + g.seats_refused == 0, "no seat was asked of the game in the season");
+    size_t winter_from = ::fake::log_lines.size();
+    c.next_season();
+    c.enter_hub();
+    g.frames(2.5);
+    check(::fake::Game::logged("observer: 0 move(s)", winter_from) == 0,
+          "a real season's winter doesn't log 'observer: 0 move(s)' (Progressive sets the grid)");
+    check(g_state.real && g_state.observer && g_state.year == 2016, "the next real season, still an observer's");
+    c.game_save();
+    check(save_difference(g).empty(), "and it is saved " + save_difference(g));
     c.unload();
     end();
 }
@@ -2928,6 +3121,62 @@ void grid_seat_states(::fake::Game &g, const json::Value &baseline)
     c.unload();
 }
 
+// 1.2.6: the player's expiring seat is tagged TO RENEW on the projected Grid; never on the final grid or in My Team
+void grid_renew(::fake::Game &g, const json::Value &baseline)
+{
+    begin("1.2.6: the player's expiring seat is tagged TO RENEW on the projected Grid");
+    Career c(g, baseline, "f1_career_2025", "f1_career_2025.driver_career:{renew}", "lewis_hamilton");
+    c.load();
+    c.enter_hub();
+    ss::Settings s = settings();
+    auto renew_of_player = [] {
+        for (const UiTeam &t : g_ov.grid)
+            for (const UiSeat &x : t.seat)
+                if (x.player)
+                    return x.renew ? 1 : 0;
+        return -1;
+    };
+    {
+        std::lock_guard lock(g_lock);
+        int contract = g_state.drivers[g_state.player].contract;
+        bool finalised = g_state.finalised;
+        g_state.finalised = false;
+        g_state.drivers[g_state.player].contract = g_state.year;
+        update_overlay(s);
+        check(renew_of_player() == 1, "an expiring player's seat is TO RENEW");
+        g_state.drivers[g_state.player].contract = g_state.year + 1;
+        update_overlay(s);
+        check(renew_of_player() == 0, "renewed: no tag");
+        g_state.drivers[g_state.player].contract = g_state.year;
+        auto saved_next = g_state.next_grid;
+        for (const ss::Team &t : g_state.teams)
+            g_state.next_grid[t.id] = t.seats; // the final grid: the game's seats as they are
+        g_state.finalised = true;
+        update_overlay(s);
+        check(renew_of_player() == 0, "the final grid is the game's: no tag");
+        g_state.finalised = false;
+        g_state.next_grid = saved_next;
+        // an official renewal of his own for next season clears the tag
+        ss::Deal deal;
+        deal.driver = g_state.player;
+        deal.team = g_state.drivers[g_state.player].team;
+        deal.kind = "renewal";
+        deal.year = g_state.year + 1;
+        deal.until = g_state.year + 2;
+        deal.stage = ss::Stage::official;
+        g_state.deals.push_back(deal);
+        update_overlay(s);
+        check(renew_of_player() == 0, "an official renewal of his own: no tag");
+        g_state.deals.pop_back();
+        g_state.drivers[g_state.player].contract = contract;
+        g_state.finalised = finalised;
+        update_overlay(s);
+    }
+    c.leave_hub();
+    c.unload();
+    end();
+}
+
 // The press hint at Team HQ names the panel's key as set
 void press_key(::fake::Game &g, const json::Value &baseline)
 {
@@ -2980,6 +3229,13 @@ void hq_tab_rows(::fake::Game &g, const json::Value &baseline)
               "the press row shows the question and its answers: " + rows[hq_tab::R_PRESS].description);
         g_state.press.reset();
         check(hq_tab::cut(std::string(300, 'a'), 196).size() == 196, "the ellipsis fits inside the requested limit");
+        // 1.2.6: the row's value is cut by letters, wherever the two-byte ones are
+        std::string de, a40(40, 'a'), a37(37, 'a');
+        for (int i = 0; i < 60; ++i)
+            de += "\xD0\x94";
+        check(hq_tab::cut_letters(a40, 40) == a40 && hq_tab::cut_letters(a40 + de, 40) == a37 + "..." && hq_tab::cut_letters(de.substr(0, 80), 40) == de.substr(0, 80) &&
+                  hq_tab::cut_letters(de, 40) == de.substr(0, 74) + "...",
+              "40 letters stay 40 letters: " + hq_tab::cut_letters(a40 + de, 40));
         check(hq_tab::cut("aaa\xc3\xa9" "bbb", 7) == "aaa...", "a cut never splits a UTF-8 character");
         check(hq_tab::cut("long", 0).empty() && hq_tab::cut("long", 2) == "..", "tiny limits bound the ellipsis too");
     }
@@ -2990,6 +3246,479 @@ void hq_tab_rows(::fake::Game &g, const json::Value &baseline)
     check(!g_reset_open_row.load(), "the row went back to rest");
     g_open_request = false;
     c.unload();
+    end();
+}
+
+// ---------------------------------------------------------------------------------------------------
+// 1.2.6: the language option. The shipped file, the community's on top, the game's language for Automatic, the own
+// file, the bundled font for the languages the built-in one can't draw, and the tables a career load swaps.
+
+std::string g_es_json;               // data/lang/es.json, next to the baseline the test was given
+std::string g_game_lang;             // what the fake core says the game's language is ("": not known)
+bool g_fake_v5 = true;               // the fake core's overlay is version 5 or more
+bool g_fail_font = false;            // load_font answers an error
+std::vector<std::pair<std::string, std::string>> g_fonts_loaded; // load_font calls: id, file
+
+int fake_game_language(char *out, size_t cap, size_t *len)
+{
+    if (g_game_lang.empty() || g_game_lang.size() >= cap)
+        return SWOFTY_ASSET_UNAVAILABLE;
+    std::memcpy(out, g_game_lang.data(), g_game_lang.size());
+    *len = g_game_lang.size();
+    return SWOFTY_ASSET_OK;
+}
+
+void languages(::fake::Game &g, const json::Value &baseline)
+{
+    begin("1.2.6: the language option, the files it loads and the font");
+    g_font_v5 = [] { return g_fake_v5; };
+    g_font_load = [](std::string_view id, std::string_view file) {
+        g_fonts_loaded.emplace_back(std::string(id), std::string(file));
+        return g_fail_font ? swofty::overlay::Result::invalid : swofty::overlay::Result::ok;
+    };
+    g.lang_t.language = fake_game_language;
+    lang::detail::set_version(2);
+    int n = 0;
+    auto load_with = [&](const std::string &choice) {
+        g.pick("language", choice);
+        Career c(g, baseline, "f1_career_2026", "f1_career_2026.driver_career:{lang-" + std::to_string(++n) + "}", "oscar_piastri");
+        c.load();
+        c.enter_hub();
+        g.frames(0.5);
+        c.unload();
+    };
+    auto you = [] { return std::string(tr(ss::text::lang_of(settings().lang), "You")); };
+    check(!g_es_json.empty(), "data/lang/es.json read next to the baseline");
+    g.files["data/lang/es.json"] = g_es_json;
+
+    // the default: Automatic; a game whose language isn't known reads English
+    g_game_lang.clear();
+    load_with("auto");
+    check(settings().lang == "en" && you() == "You", "Automatic without the game's language: English (" + settings().lang + ")");
+
+    // Español: today's Spanish, the stories written in Spanish too
+    load_with("es");
+    check(settings().lang == "es" && you() == "T\xC3\xBA", "Español: the shipped Spanish (" + you() + ")");
+    check(g_state.local_lang == "es" && g_state.player_name == "T\xC3\xBA", "the market writes its stories in Spanish (local_lang " +
+          g_state.local_lang + ", player " + g_state.player_name + ")");
+    check(std::string(tr(ss::text::lang_of("es"), "LATEST NEWS")) == "\xC3\x9ALTIMAS NOTICIAS", "a panel text in Spanish");
+    check(::fake::Game::logged("data/lang/es.json: ") > 0, "the log names the file: " + ::fake::Game::last_line("data/lang/es.json"));
+    check(g_ui_font.load() == nullptr, "Spanish keeps the built-in font");
+
+    // Automatic: the game's language when Silly Season has a file for it, else English
+    g_game_lang = "spa";
+    load_with("auto");
+    check(settings().lang == "es", "Automatic with the game in Spanish (spa): es (" + settings().lang + ")");
+    g_game_lang = "fre";
+    load_with("auto");
+    check(settings().lang == "en" && you() == "You", "Automatic with the game in French (no file): English (" + settings().lang + ")");
+    g_game_lang.clear();
+
+    // the community's file wins over the shipped one, key by key
+    g.files["lang/es.json"] = "{\"You\": \"Usted\"}";
+    load_with("es");
+    check(you() == "Usted", "the community file overrides one key (" + you() + ")");
+    check(std::string(tr(ss::text::lang_of("es"), "LATEST NEWS")) == "\xC3\x9ALTIMAS NOTICIAS", "the other keys stay the shipped ones");
+
+    // a broken community file: the shipped table stays, and the log says where the file broke
+    const std::string broken = "{\"You\": \"Usted\",\n \"LATEST NEWS\" \"X\"}";
+    g.files["lang/es.json"] = broken;
+    load_with("es");
+    json::Error perr;
+    json::parse(broken, &perr);
+    std::string line = ::fake::Game::last_line("lang/es.json: broken");
+    check(you() == "T\xC3\xBA", "a broken community file: the shipped Spanish stays (" + you() + ")");
+    check(!perr.message.empty() && line.find(perr.message) != std::string::npos, "the log has the parser's message: " + line);
+    check(perr.line == 2 && line.find("broken JSON at line " + std::to_string(perr.line) + ", column " + std::to_string(perr.column)) != std::string::npos,
+          "and says where the file broke: " + line);
+    // JSON that isn't an object of texts: its own line, and the shipped table still in use
+    g.files["lang/es.json"] = "[1,2]";
+    load_with("es");
+    line = ::fake::Game::last_line("lang/es.json: broken");
+    check(line.find("not a JSON object") != std::string::npos && line.find("broken JSON at line") == std::string::npos,
+          "a community file that is JSON but not an object: the log says so: " + line);
+    check(settings().lang == "es" && you() == "T\xC3\xBA" &&
+              std::string(tr(ss::text::lang_of("es"), "LATEST NEWS")) == "\xC3\x9ALTIMAS NOTICIAS",
+          "and the shipped Spanish stays (" + you() + ")");
+    g.files.erase("lang/es.json");
+
+    // a language change at a career load swaps the table, and the old one stays alive
+    load_with("es");
+    const ss::text::Table *before = ss::text::table_for("es");
+    const char *old_you = tr(ss::text::lang_of("es"), "You");
+    size_t old_size = before ? before->map.size() : 0;
+    load_with("es");
+    check(ss::text::table_for("es") == before, "the same files again: the same table (none made for nothing)");
+    g.files["lang/es.json"] = "{\"You\": \"Vos\"}";
+    load_with("es");
+    const ss::text::Table *after = ss::text::table_for("es");
+    check(after && after != before && you() == "Vos", "a new community file at the next career load: a new table (" + you() + ")");
+    check(before && before->map.size() == old_size && std::string(old_you) == "T\xC3\xBA",
+          "the old table and the texts it gave are still there (the render thread may be drawing them)");
+    g.files.erase("lang/es.json");
+
+    // the own file: only lang/custom.json
+    g.files["lang/custom.json"] = "{\"You\": \"Custom\"}";
+    g.files["lang/es.json"] = "{\"LATEST NEWS\": \"no\"}";
+    load_with("custom");
+    check(settings().lang == "custom" && you() == "Custom", "Own file: lang/custom.json (" + you() + ")");
+    check(std::string(tr(ss::text::lang_of(settings().lang), "LATEST NEWS")) == "LATEST NEWS",
+          "Own file: what it lacks reads English, not the shipped or community Spanish");
+    check(g_ui_font.load() == nullptr, "Own file with Latin-1 letters only: the built-in font");
+    g.files.erase("lang/custom.json");
+    g.files.erase("lang/es.json");
+
+    // a language the built-in font can't draw: the bundled Exo 2, once
+    g.files["data/lang/pl.json"] = "{\"You\": \"Ty\"}";
+    g_fonts_loaded.clear();
+    g_fake_v5 = true;
+    load_with("pl");
+    check(settings().lang == "pl" && you() == "Ty", "Polski with its file: Polish (" + settings().lang + ")");
+    check(g_fonts_loaded.size() == 1 && g_fonts_loaded[0].first == kFontId && g_fonts_loaded[0].second == "data/fonts/Exo2-SemiBold.ttf",
+          "Polski loads the bundled font (" + std::to_string(g_fonts_loaded.size()) + " load_font call(s))");
+    check(g_ui_font.load() && std::string(g_ui_font.load()) == kFontId && ui::ts(14).font == kFontId,
+          "every overlay text style draws in it");
+    load_with("pl");
+    check(g_fonts_loaded.size() == 1, "the font loads once");
+    load_with("es");
+    check(g_ui_font.load() == nullptr && ui::ts(14).font.empty(), "back to Spanish: the built-in font");
+    // a core whose overlay can't load fonts: those languages read English, never '?'
+    g_fake_v5 = false;
+    load_with("pl");
+    check(settings().lang == "en" && you() == "You" && g_ui_font.load() == nullptr,
+          "Polski on an overlay before version 5: English (" + settings().lang + ")");
+    check(::fake::Game::logged("falls back to English") > 0, "the log says so: " + ::fake::Game::last_line("falls back to English"));
+    check(::fake::Game::last_line("language: pl -> en").find("(0 texts)") != std::string::npos,
+          "and the last line counts the table in use, not the discarded one: " + ::fake::Game::last_line("language: pl -> en"));
+    // a language whose file isn't there yet: English, and the log says so
+    g_fake_v5 = true;
+    load_with("de");
+    check(settings().lang == "en", "Deutsch without its file: English (" + settings().lang + ")");
+    check(::fake::Game::logged("no file for de") > 0, "the log says so: " + ::fake::Game::last_line("no file for de"));
+    g.files.erase("data/lang/pl.json");
+
+    // an own file with letters the built-in font lacks asks for the bundled one
+    g.files["lang/custom.json"] = "{\"You\": \"\xD0\xA2\xD1\x8B\"}"; // Ты
+    g_fake_v5 = true;
+    load_with("custom");
+    check(settings().lang == "custom" && you() == "\xD0\xA2\xD1\x8B" && g_ui_font.load() && std::string(g_ui_font.load()) == kFontId,
+          "Own file with Cyrillic: the bundled font (" + settings().lang + ")");
+    g_fake_v5 = false;
+    load_with("custom");
+    check(settings().lang == "en" && g_ui_font.load() == nullptr, "Own file with Cyrillic on an overlay before version 5: English");
+    g_fake_v5 = true;
+    g.files.erase("lang/custom.json");
+
+    // a community file for a code the addon doesn't ship, with letters the built-in font lacks (Hungarian o with double
+    // acute, Turkish g with breve): the bundled font is asked for whatever the code
+    g.files["lang/hu.json"] = "{\"You\": \"\xC5\x91\"}";
+    g.files["lang/tr.json"] = "{\"You\": \"\xC4\x9F\"}";
+    g.files["lang/ro.json"] = "{\"You\": \"\xC3\xA9\"}"; // Latin-1 only
+    g_fake_v5 = true;
+    g_font_state = 0;
+    g_fonts_loaded.clear();
+    load_with("hu");
+    check(settings().lang == "hu" && you() == "\xC5\x91" && g_ui_font.load() && std::string(g_ui_font.load()) == kFontId,
+          "a community file for an unlisted code with a letter outside Latin-1: the bundled font (" + settings().lang + ")");
+    load_with("tr");
+    check(settings().lang == "tr" && g_ui_font.load() && std::string(g_ui_font.load()) == kFontId, "Turkish letters: the bundled font too");
+    load_with("ro");
+    check(settings().lang == "ro" && g_ui_font.load() == nullptr, "an unlisted code with Latin-1 letters only: the built-in font");
+    g_fake_v5 = false;
+    load_with("hu");
+    check(settings().lang == "en" && g_ui_font.load() == nullptr, "that file on an overlay before version 5: English, never '?'");
+    g_fake_v5 = true;
+    g.files.erase("lang/hu.json");
+    g.files.erase("lang/tr.json");
+    g.files.erase("lang/ro.json");
+
+    // a font that fails to load: English, and it stays failed for the session
+    g_font_state = 0;
+    g_fail_font = true;
+    g_fonts_loaded.clear();
+    g.files["data/lang/ru.json"] = "{\"You\": \"\xD0\xA2\xD1\x8B\"}";
+    load_with("ru");
+    check(settings().lang == "en" && g_ui_font.load() == nullptr && g_fonts_loaded.size() == 1,
+          "Russian when load_font fails: English (" + settings().lang + ", " + std::to_string(g_fonts_loaded.size()) + " try)");
+    load_with("ru");
+    check(settings().lang == "en" && g_fonts_loaded.size() == 1, "and the font isn't tried again in the session");
+    g_fail_font = false;
+    g_font_state = 0;
+    g.files.erase("data/lang/ru.json");
+
+    // the stories' language follows the active one on every way a market is built: a new career, one loaded from its
+    // save, a reset (Polish here is the Spanish file: enough to tell a table from English)
+    g.files["data/lang/pl.json"] = g_es_json;
+    g.pick("language", "pl");
+    {
+        const std::string id = "f1_career_2026.driver_career:{lang-stories}";
+        auto stories = [&](const char *what) {
+            std::lock_guard lock(g_lock);
+            g_state.preview_year = -1; // the preview is told once a year: tell it again
+            ss::season_preview(g_state, settings());
+            const bool news = !g_state.news.empty();
+            check(news && g_state.news.back().lang == "pl" && !g_state.news.back().title_es.empty() &&
+                      g_state.news.back().title_es != g_state.news.back().title_en,
+                  std::string(what) + ": a story is written in pl, with its Polish text (" +
+                      (news ? g_state.news.back().lang + ", " + g_state.news.back().title_es : std::string("no story")) + ")");
+        };
+        {
+            Career c(g, baseline, "f1_career_2026", id, "oscar_piastri");
+            c.load();
+            c.enter_hub();
+            g.frames(0.5);
+            check(g_state.local_lang == "pl", "a new career: local_lang pl (" + g_state.local_lang + ")");
+            stories("a new career");
+            {
+                std::lock_guard lock(g_lock);
+                reset_market("a test", 0);
+            }
+            check(g_state.local_lang == "pl", "after a reset: local_lang pl (" + g_state.local_lang + ")");
+            stories("after a reset");
+            c.unload();
+        }
+        {
+            Career c(g, baseline, "f1_career_2026", id, "oscar_piastri");
+            c.load();
+            c.enter_hub();
+            g.frames(0.5);
+            check(g_state.local_lang == "pl", "a career loaded from its save: local_lang pl (" + g_state.local_lang + ")");
+            stories("a loaded career");
+            c.unload();
+        }
+    }
+    g.files.erase("data/lang/pl.json");
+
+    // back to the default for whatever runs next
+    load_with("auto");
+    g.lang_t.language = nullptr;
+    lang::detail::set_version(0);
+    end();
+}
+
+// 1.2.6: what the GAME draws (the inbox mails, the news and report pop-ups, the Team HQ rows) is drawn in the game's own font. It
+// has no Russian: there those texts go out in English, whole, while the panel stays Russian. The few Czech letters it lacks
+// are swapped for the plain ones. Every other language goes out as it is.
+std::map<std::string, std::string> g_lang_json; // data/lang/<code>.json, next to the baseline
+
+bool cyrillic(const std::string &s) // U+0400..U+04FF: lead bytes D0..D3
+{
+    return std::any_of(s.begin(), s.end(), [](char c) { return static_cast<unsigned char>(c) >= 0xD0 && static_cast<unsigned char>(c) <= 0xD3; });
+}
+
+// everything the game was given to draw: the mails and names, the pop-ups since `from`, the Team HQ rows
+std::vector<std::string> game_drawn(const ::fake::Game &g, size_t from)
+{
+    std::vector<std::string> out;
+    for (const auto &[key, text] : g.texts)
+        out.push_back(text);
+    for (size_t i = from; i < g.popups.size(); ++i) {
+        out.push_back(g.popups[i].first);
+        out.push_back(g.popups[i].second);
+    }
+    for (const auto &r : hq_tab::g_written) {
+        out.push_back(r.value);
+        out.push_back(r.description);
+    }
+    return out;
+}
+
+std::string first_with(const std::vector<std::string> &texts, const std::vector<std::string> &bad)
+{
+    for (const std::string &t : texts)
+        for (const std::string &b : bad)
+            if (size_t at = t.find(b); at != std::string::npos)
+                return b + " in: " + t.substr(at > 60 ? at - 60 : 0, 120);
+    return {};
+}
+
+void game_texts(::fake::Game &g, const json::Value &baseline)
+{
+    begin("1.2.6: what the game's own font draws");
+    g_fake_v5 = true;
+    g_font_state = 0;
+    for (const auto &[code, text] : g_lang_json)
+        g.files["data/lang/" + code + ".json"] = text;
+    const std::vector<std::string> menus = {"noticias", "bolsa", "prensa", "f2", "tecnicos", "rumores", "fichajes", "parrilla", "contratos",
+                                            "mercado", "historial"};
+    const std::string rows_key = "lng_silly_season_mail_preview_body";
+    int popups = 0;
+    // every report of the menu, one pop-up each
+    auto reports = [&] {
+        for (const std::string &m : menus) {
+            size_t before = g.popups.size();
+            g.pick("menu", m);
+            g.frames(0.5);
+            popups += static_cast<int>(g.popups.size() - before);
+            g.pick("menu", "-");
+        }
+    };
+    auto same_mails = [&] {
+        return g.texts["lng_silly_season_mail_preview_subject"] == g_state.mail_preview.subject && g.texts[rows_key] == g_state.mail_preview.body &&
+               g.texts["lng_silly_season_mail_radar_body"] == g_state.mail_radar.body && g.texts["lng_silly_season_mail_grid_body"] == g_state.mail_grid.body;
+    };
+    g.pick("news", "todas"); // the news pop-ups too
+    for (const std::string code : {"en", "es", "pl", "it", "cy", "de", "cs", "ru"}) {
+        g.pick("language", code);
+        Career c(g, baseline, "f1_career_2026", "f1_career_2026.driver_career:{game-" + code + "}", "oscar_piastri");
+        size_t from = g.popups.size();
+        c.load();
+        c.enter_hub();
+        g.frames(2.5);
+        for (int r = 1; r <= 24; ++r)
+            c.weekend(false);
+        g.frames(5);
+        reports();
+        const std::vector<std::string> drawn = game_drawn(g, from);
+        std::lock_guard lock(g_lock);
+        check(settings().lang == code && g_state.view_lang == code && !g.texts[rows_key].empty() && g.popups.size() > from + menus.size(),
+              code + ": the panel is in it; " + std::to_string(g.popups.size() - from) + " pop-ups");
+        if (code == "ru") {
+            std::string bad;
+            for (const std::string &t : drawn)
+                if (bad.empty() && cyrillic(t))
+                    bad = t.substr(0, 160);
+            check(bad.empty(), "ru: nothing the game draws has Cyrillic: " + bad);
+            const std::string you = tr(ss::text::lang_of("ru"), "You");
+            check(cyrillic(g_state.news.back().title) && cyrillic(hq_tab::build(g_state, settings())[hq_tab::R_VALUE].description) && g_state.player_name == you &&
+                      g_ov.news.size() && cyrillic(g_ov.news[0].title),
+                  "ru: the panel's stories stay Russian: " + g_state.news.back().title);
+            check(g.texts[rows_key].find(ss::text::mail_sign(ss::text::Lang{})) != std::string::npos &&
+                      g.texts["lng_silly_season_mail_grid_body"].find("(You)") != std::string::npos,
+                  "ru: the mails are whole in English, \"You\" too: " + g.texts["lng_silly_season_mail_grid_body"].substr(0, 200));
+            std::string mixed;
+            for (const ss::NewsItem &n : g_state.news)
+                if (cyrillic(n.title_en) || cyrillic(n.body_en))
+                    mixed = n.kind + ": " + n.body_en;
+            check(mixed.empty(), "ru: the stories' English has no Russian name for the player: " + mixed);
+        } else if (code == "cs") {
+            const std::string bad = first_with(drawn, {"ů", "Ů", "ď", "Ď", "ť", "Ť", "×", "‚"});
+            check(bad.empty(), "cs: none of the letters the game's font lacks: " + bad);
+            bool keeps = true;
+            for (const char *l : {"ě", "ř", "š", "č", "ž", "ý"})
+                keeps = keeps && !first_with(drawn, {l}).empty();
+            check(keeps, "cs: the letters it has stay");
+        } else {
+            check(same_mails(), code + ": the mails go out as they are");
+            const auto rows = hq_tab::build(g_state, settings());
+            check(hq_tab::g_written[hq_tab::R_VALUE].description == rows[hq_tab::R_VALUE].description &&
+                      hq_tab::g_written[hq_tab::R_MARKET].description == rows[hq_tab::R_MARKET].description,
+                  code + ": and the Team HQ rows: " + rows[hq_tab::R_MARKET].description);
+            check(first_with(drawn, {"‚", "×"}).empty() && (code == "en") == (g.texts[rows_key].find(ss::text::mail_sign(ss::text::Lang{})) != std::string::npos),
+                  code + ": in its own language");
+        }
+        c.unload();
+    }
+    check(popups >= static_cast<int>(8 * menus.size()), "every report was a pop-up (" + std::to_string(popups) + ")");
+
+    g.pick("news", "ninguna");
+
+    // the language changed between two loads of one career, and a table that gains or loses letters
+    {
+        Career c(g, baseline, "f1_career_2026", "f1_career_2026.driver_career:{game-switch}", "oscar_piastri");
+        auto visit_in = [&](const char *code) {
+            g.pick("language", code);
+            size_t from = g.popups.size();
+            c.load();
+            c.enter_hub();
+            g.frames(2.5);
+            c.weekend(false);
+            g.frames(3);
+            reports();
+            const std::vector<std::string> drawn = game_drawn(g, from);
+            const bool any = std::any_of(drawn.begin(), drawn.end(), cyrillic);
+            c.unload();
+            return !any;
+        };
+        auto spanish = [&] { return g.texts[rows_key].find(ss::text::mail_sign(ss::text::lang_of("es"))) != std::string::npos; };
+        auto english = [&] { return g.texts[rows_key].find(ss::text::mail_sign(ss::text::Lang{})) != std::string::npos; };
+        check(visit_in("es"), "Spanish first");
+        check(visit_in("ru"), "then Russian: the game still draws no Cyrillic");
+        check(visit_in("es"), "back to Spanish: the stories written in the Russian weeks read English there, without Cyrillic");
+        // a community file on top of the shipped Spanish with one text in Greek
+        g.files["lang/es.json"] = "{\"You\": \"\xCE\x95\xCF\x83\xCF\x8D\"}"; // Esy, in Greek
+        {
+            g.pick("language", "es");
+            c.load();
+            c.enter_hub();
+            g.frames(2.5);
+            check(english() && !spanish() && !cyrillic(g_state.player_name) && g_state.player_name != "You",
+                  "a table with Greek in it: the mails are in English, the panel keeps the file (" + g_state.player_name + ")");
+            c.unload();
+        }
+        g.files.erase("lang/es.json");
+        c.load();
+        c.enter_hub();
+        g.frames(2.5);
+        check(spanish() && !english(), "without that file: Spanish mails again");
+        c.unload();
+    }
+
+    // a market put back from its snapshot, or started again: that same visit's mails are in the player's language, whole
+    auto whole = [&](const char *what) {
+        std::lock_guard lock(g_lock);
+        std::string bad;
+        int told = 0;
+        for (const ss::NewsItem &n : g_state.news) {
+            if (n.lang != "pl" || n.title_es == n.title_en)
+                continue;
+            ++told;
+            if (n.title != n.title_es || n.body != n.body_es || g.texts[rows_key].find("\n" + n.title_en + "\n") != std::string::npos ||
+                g.texts[rows_key].find("• " + n.title_en) != std::string::npos)
+                bad = n.title_en;
+        }
+        check(g_state.view_lang == "pl" && told > 0 && bad.empty(), std::string(what) + ": the visit's mail is whole in Polish (" + g_state.view_lang + ", " +
+                                                                       std::to_string(told) + " stories; in English: " + bad + ")");
+    };
+    g.pick("language", "pl");
+    {
+        Career c(g, baseline, "f1_career_2025", "f1_career_2025.driver_career:{game-restore}", "lando_norris");
+        c.load();
+        c.enter_hub();
+        g.frames(2.5);
+        for (int r = 1; r <= 6; ++r)
+            c.weekend(false);
+        c.unload();
+        while (::fake::sessions.size() > 4) {
+            ::fake::sessions.pop_back();
+            ::fake::records.pop_back();
+        }
+        ::fake::publish_standings();
+        g.round = 5;
+        size_t from = ::fake::log_lines.size();
+        c.load();
+        c.enter_hub();
+        g.frames(0.1);
+        check(::fake::Game::logged("the market goes back to its snapshot of round 4", from) == 1, "(set up: a restored backup)");
+        whole("after a restored backup");
+        c.unload();
+    }
+    {
+        Career c(g, baseline, "f1_career_2026", "f1_career_2026.driver_career:{game-twins}", "oscar_piastri");
+        c.load();
+        c.enter_hub();
+        g.frames(2.5);
+        for (int i = 0; i < 3; ++i)
+            c.weekend(false);
+        c.unload();
+        ::fake::sessions.clear();
+        ::fake::records.clear();
+        c.rng.seed(999);
+        for (int r = 0; r < 3; ++r)
+            ::fake::add_round(race_order(c));
+        ::fake::publish_standings();
+        size_t from = ::fake::log_lines.size();
+        c.load();
+        c.enter_hub();
+        g.frames(0.1);
+        check(::fake::Game::logged("a new market starts", from) == 1, "(set up: a market started again)");
+        whole("after a market started again");
+        c.unload();
+    }
+    for (const auto &[code, text] : g_lang_json)
+        g.files.erase("data/lang/" + code + ".json");
+    g.pick("language", "auto");
+    g_font_state = 0;
     end();
 }
 
@@ -3054,12 +3783,14 @@ int main(int argc, char **argv)
     my_team(g, baseline);
     for (int career = 1; career <= 6; ++career)
         refused_seats(g, baseline, career);
+    cheap_formats();
     seat_order(g, baseline);
     timing_lines(g, baseline);
     f2_revamp_without_service(g, baseline);
     borrowed_identity(g, baseline);
     results_before_the_first_race(g, baseline);
     progressive_career(g, baseline);
+    progressive_my_team(g, baseline);
     // 1.1.3, 13 Nov
     shorter_standings(g, baseline);
     first_race_replaces_the_table(g, baseline);
@@ -3092,6 +3823,7 @@ int main(int argc, char **argv)
     overlay_hand_over();
     panel_sections();
     grid_seat_states(g, baseline);
+    grid_renew(g, baseline);
     edited_identities(g, baseline);
     // 1.2.2
     my_team_edited_grid(g, baseline);
@@ -3104,6 +3836,16 @@ int main(int argc, char **argv)
     roster_recovery(g, baseline);
     my_team_stock_driver(g, baseline);
     hq_tab_outside_hq(g, baseline);
+    // 1.2.6
+    {
+        std::string dir = argv[1];
+        dir.resize(dir.find_last_of("\\/") + 1);
+        g_es_json = read_file((dir + "lang/es.json").c_str());
+        for (const char *code : {"es", "pl", "ru", "it", "cy", "de", "cs"})
+            g_lang_json[code] = read_file((dir + "lang/" + code + ".json").c_str());
+    }
+    languages(g, baseline);
+    game_texts(g, baseline);
 
     std::printf("\n%s\n", failures ? "plugin_test: FAILURES" : "all plugin checks passed");
     return failures ? 1 : 0;

@@ -2,7 +2,7 @@
   "schema_version": 1,
   "id": "alexs.silly-season",
   "name": "Silly Season",
-  "version": "1.2.5",
+  "version": "1.2.6",
   "author": "Alex Sánchez",
   "description": "A living driver market for Career mode: rumours, talks, signings, retirements, sackings, press conferences, F2 and new talents, with inbox mails, breaking news and a market panel (F7).",
   "license": "MIT",
@@ -517,6 +517,56 @@
         }
       ],
       "default": "f7",
+      "binds": "native"
+    },
+    {
+      "id": "language",
+      "type": "choice",
+      "label": "Language",
+      "description": "Automatic uses the game's language when Silly Season has it, else English. Own file loads lang/custom.json from the addon's data folder to test a translation. Changes apply the next time a career loads.",
+      "values": [
+        {
+          "value": "auto",
+          "label": "Automatic"
+        },
+        {
+          "value": "en",
+          "label": "English"
+        },
+        {
+          "value": "es",
+          "label": "Español"
+        },
+        {
+          "value": "pl",
+          "label": "Polski"
+        },
+        {
+          "value": "ru",
+          "label": "Русский"
+        },
+        {
+          "value": "it",
+          "label": "Italiano"
+        },
+        {
+          "value": "cy",
+          "label": "Cymraeg"
+        },
+        {
+          "value": "de",
+          "label": "Deutsch"
+        },
+        {
+          "value": "cs",
+          "label": "Čeština"
+        },
+        {
+          "value": "custom",
+          "label": "Own file (lang/custom.json)"
+        }
+      ],
+      "default": "auto",
       "binds": "native"
     },
     {

@@ -145,7 +145,7 @@ void sponsor_round(State &st, const Settings &s, Rng &r, int round, double progr
     ++st.sponsor_news;
     std::string team = t.name, brand = text::sponsor_brand(static_cast<int>(r.next() % 1000));
     int pick = r.range(0, 9);
-    add_news(st, round, "sponsor", [&](text::Lang l) { return text::h_sponsor(l, team, in); },
+    add_news(st, round, "sponsor", [&](text::Lang l) { return text::h_sponsor(l, pick, team, in); },
              [&](text::Lang l) { return text::sponsor(l, pick, team, brand, amount, in); }, false);
     tag_news(st, "", t.id);
 }
@@ -187,7 +187,7 @@ void principal_round(State &st, const Settings &s, Rng &r, int round, double pro
         std::string team = t.name, fresh = t.tp_name;
         bool plans = s.strategies;
         int pick = r.range(0, 9);
-        add_news(st, round, "principal", [&](text::Lang l) { return text::h_principal(l, team); },
+        add_news(st, round, "principal", [&](text::Lang l) { return text::h_principal(l, pick, team); },
                  [&](text::Lang l) {
                      return text::principal_out(l, pick, old, team, fresh, plans ? text::strategy_name(l, now) : std::string());
                  },
@@ -210,8 +210,9 @@ void farewells(State &st, int round)
         if (c.seasons == 0 && c.starts == 0)
             continue;
         std::string name = d.name;
-        add_news(st, round, "farewell", [&](text::Lang l) { return text::h_farewell(l, name); },
-                 [&](text::Lang l) { return text::farewell(l, name, c.seasons, c.starts, c.wins, c.podiums, c.titles); }, true);
+        const int pick = st.next_news_id; // no draw: the market's rng stays as it was
+        add_news(st, round, "farewell", [&](text::Lang l) { return text::h_farewell(l, pick, name); },
+                 [&](text::Lang l) { return text::farewell(l, pick, name, c.seasons, c.starts, c.wins, c.podiums, c.titles); }, true);
         tag_news(st, id, "", d.team);
     }
 }

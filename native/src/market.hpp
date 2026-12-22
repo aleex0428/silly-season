@@ -14,6 +14,8 @@
 
 #include <swofty/json.hpp>
 
+#include "text.hpp"
+
 namespace ss {
 
 using swofty::json::Value;
@@ -189,7 +191,10 @@ struct NewsItem {
     std::string kind;     // rumour, talks, official, retirement, sacking, collapse, grid, summary, pressure,
                           // player, preseason
     std::string title, body;          // in the language shown now (localize)
+    // 1.2.6: *_es hold the local text, written in `lang` when the story was made (as before, Spanish by default);
+    // saves from before 1.2.6 have no tag: Spanish
     std::string title_en, body_en, title_es, body_es;
+    std::string lang = "es";
     bool official = false;
     bool shown = false;
     // what the story is about, for stacking the updates of one story and for the signing card
@@ -249,9 +254,9 @@ struct State {
     // the game's results waiting for their round in complete_round (round -> driver ids and positions): each round's
     // results go in before that round's market decisions. Not saved.
     std::map<int, std::vector<std::pair<std::string, int>>> incoming;
-    // 1.2.5: the text variant each kind of story took lately (when = year * 100 + round), so the next one of its kind
-    // comes out in other words (add_news). Not saved: after a load the first stories may repeat a variant once.
-    std::map<std::string, std::vector<std::pair<int, int>>> recent_variants;
+    // 1.2.6: the wordings the stories and the press took this season, so the next one of a kind comes out in other words
+    // (add_news). Texts only: no decision of the market reads it.
+    text::Rotation variants;
     // 1.1.3: the new season's seat writes, from the news to the game's rows: announced (the market's plan), requested
     // (the game said ok) and confirmed (a later read of the rows shows the driver in that team's seat)
     struct SeatCheck {
@@ -278,7 +283,10 @@ struct State {
     std::string player;     // the player's driver label, if known
     std::string player_team;
     std::string player_name; // how texts name the player ("Tú", "You"); set by the plugin, not saved
-    bool view_es = false;    // the language news and press are shown in (localize); not saved
+    std::string view_lang = "en";  // the language news and press are shown in (localize); not saved
+    // 1.2.6: the language stories are written in besides English (their *_es texts): the table text::lang_of finds
+    // for it, English text when there is none; set by the plugin, not saved
+    std::string local_lang = "es";
     int legacy_news = 0;     // news items from_json dropped (an old save's texts, maybe not in English); not saved
 
     std::map<std::string, Driver> drivers;
@@ -309,6 +317,7 @@ struct State {
         std::vector<std::string> answers;  // shown text
         std::string question_en, question_es;
         std::vector<std::string> answers_en, answers_es;
+        std::string lang = "es";           // 1.2.6: the language of the *_es texts (as NewsItem::lang)
         std::vector<std::string> options;  // per answer: what it means (driver ids for "wish")
         int asked = 0;        // round
     };
@@ -585,7 +594,25 @@ std::vector<NewsItem> take_news(State &st, const Settings &s, size_t max);
 std::vector<NewsItem> take_breaking(State &st, size_t max);
 
 // Shows every news item and the press question in this language (each is stored in both).
-void localize(State &st, bool es);
+// shows news and press in `code` ("en", "es"...): an item written in that language shows its local text, any other
+// item its English
+void localize(State &st, const std::string &code);
+
+// 1.2.6: while it lives, the market speaks in the language the GAME's own font can draw (text::game_code): the news, the
+// press question and the player's name; `settings` are the ones to write with. For the mails, the pop-ups and the Team HQ
+// rows. Nothing changes for a language the game can draw; for one it can't (Russian) all of it is English, whole.
+struct GameWords {
+    GameWords(State &st, const Settings &shown);
+    ~GameWords();
+    GameWords(const GameWords &) = delete;
+    GameWords &operator=(const GameWords &) = delete;
+    Settings settings;
+
+  private:
+    State &st_;
+    bool other_;
+    std::string view_, player_;
+};
 
 // News the player hasn't read in the menu or the panel.
 int unread(const State &st);

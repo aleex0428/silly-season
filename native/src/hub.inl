@@ -83,6 +83,8 @@ inline ov::TextStyle ts(float size, uint32_t rgba = kText, uint32_t align = ov::
                         float tracking = 0, float max_width = 0)
 {
     ov::TextStyle s;
+    if (const char *font = g_ui_font.load(std::memory_order_relaxed))
+        s.font = font; // 1.2.6: Exo 2 for the languages the built-in font can't draw
     s.size = std::max(size, g_text_floor);
     s.rgba = rgba;
     s.align = align;
@@ -125,6 +127,8 @@ inline uint64_t key(const ov::TextStyle &s, std::string_view t, float extra = 0)
     mix(s.max_width);
     mix(s.line_height);
     mix(extra);
+    if (!s.font.empty())
+        h ^= std::hash<std::string_view>{}(s.font) + 0x9E3779B97F4A7C15ull + (h << 6) + (h >> 2); // 1.2.6: another font, another width
     return h;
 }
 
@@ -314,6 +318,12 @@ inline float tag(ov::Paint *p, float x, float y, std::string_view label, uint32_
         para(p, x, y, 4 * k + sk, h, sk, col);
     ov::text(p, x + sk + (solid ? 9 : 11) * k, y + h / 2, s, label);
     return w;
+}
+
+// how wide tag() is, to know before drawing it whether it fits
+inline float tag_w(ov::Paint *p, std::string_view label, float k, float size = 12)
+{
+    return text_w(p, ts(size * k, kText, ov::align::left | ov::align::middle, 1.3f * k), label) + 22 * k + (size + 10) * k * 0.32f;
 }
 
 // a team badge: a slanted block in the team colour with its three-letter code; returns its width
@@ -607,73 +617,73 @@ inline void logo(ov::Paint *p, float x, float y, float h, float k)
 
 // what a news item is, as a label and a colour
 struct Tag {
-    const char *es, *en;
+    const char *en; // the English, a key for tr()
     uint32_t col;
 };
 inline Tag news_tag(const std::string &k)
 {
-    if (k == "rumour") return {"RUMOR", "RUMOUR", 0x8E9AAFFF};
-    if (k == "talks") return {"NEGOCIACIÓN", "TALKS", kAmber};
-    if (k == "official") return {"OFICIAL", "OFFICIAL", kGreen};
-    if (k == "retirement") return {"RETIRADA", "RETIREMENT", 0xBF5AF2FF};
-    if (k == "sacking") return {"DESPIDO", "SACKED", kDanger};
-    if (k == "collapse") return {"SE CAE", "DEAL OFF", 0xFF9F0AFF};
-    if (k == "pressure") return {"PRESIÓN", "PRESSURE", 0xFF6B6BFF};
-    if (k == "player") return {"TU FUTURO", "YOUR FUTURE", kRed};
-    if (k == "press" || k == "press_reply") return {"PRENSA", "PRESS", kAmber};
-    if (k == "standin" || k == "standin_return") return {"SUSTITUTO", "STAND-IN", 0x40C8E0FF};
-    if (k == "staff") return {"TÉCNICOS", "ENGINEERS", 0x5E5CE6FF};
-    if (k == "clause") return {"CLÁUSULA", "CLAUSE", 0xFF375FFF};
-    if (k == "feud") return {"RIVALIDAD", "FEUD", 0xFF375FFF};
-    if (k == "talents") return {"PROMESAS", "TALENTS", 0x32D74BFF};
-    if (k == "f2") return {"F2", "F2", 0x64D2FFFF};
-    if (k == "grid" || k == "summary" || k == "review" || k == "preseason") return {"TEMPORADA", "SEASON", kBlue};
-    if (k == "deadline") return {"DEADLINE DAY", "DEADLINE DAY", kRed};
-    if (k == "domino") return {"EFECTO DOMINÓ", "DOMINO", 0xFF9F0AFF};
-    if (k == "refusal") return {"RECHAZO", "TURNED DOWN", 0xFF6B6BFF};
-    if (k == "wants_out") return {"QUIERE SALIR", "WANTS OUT", 0xFF375FFF};
-    if (k == "strategy") return {"PLAN", "TEAM PLAN", 0x5E5CE6FF};
-    if (k == "awards") return {"PREMIOS", "AWARDS", kGold};
-    if (k == "media") return {"MEDIOS", "MEDIA", 0x8E9AAFFF};
-    if (k == "scout") return {"OJEADOR", "SCOUT", 0x40C8E0FF};
-    if (k == "number") return {"DORSAL", "NUMBER", 0x64D2FFFF};
-    if (k == "swap") return {"EQUIPO HERMANO", "SISTER TEAMS", 0xFF9F0AFF};
-    if (k == "sponsor") return {"DINERO", "MONEY", kGreen};
-    if (k == "principal") return {"JEFE DE EQUIPO", "TEAM BOSS", kDanger};
-    if (k == "farewell") return {"DESPEDIDA", "FAREWELL", 0xBF5AF2FF};
-    if (k == "academy") return {"ACADEMIA", "ACADEMY", 0x32D74BFF};
-    if (k == "reserve") return {"RESERVAS", "RESERVES", 0x40C8E0FF};
-    return {"MERCADO", "MARKET", 0xA0A3B1FF};
+    if (k == "rumour") return {"RUMOUR", 0x8E9AAFFF};
+    if (k == "talks") return {"news_tag|TALKS", kAmber};
+    if (k == "official") return {"news_tag|OFFICIAL", kGreen};
+    if (k == "retirement") return {"RETIREMENT", 0xBF5AF2FF};
+    if (k == "sacking") return {"news_tag|SACKED", kDanger};
+    if (k == "collapse") return {"DEAL OFF", 0xFF9F0AFF};
+    if (k == "pressure") return {"PRESSURE", 0xFF6B6BFF};
+    if (k == "player") return {"YOUR FUTURE", kRed};
+    if (k == "press" || k == "press_reply") return {"PRESS", kAmber};
+    if (k == "standin" || k == "standin_return") return {"news_tag|STAND-IN", 0x40C8E0FF};
+    if (k == "staff") return {"ENGINEERS", 0x5E5CE6FF};
+    if (k == "clause") return {"CLAUSE", 0xFF375FFF};
+    if (k == "feud") return {"news_tag|FEUD", 0xFF375FFF};
+    if (k == "talents") return {"TALENTS", 0x32D74BFF};
+    if (k == "f2") return {"F2", 0x64D2FFFF};
+    if (k == "grid" || k == "summary" || k == "review" || k == "preseason") return {"SEASON", kBlue};
+    if (k == "deadline") return {"DEADLINE DAY", kRed};
+    if (k == "domino") return {"DOMINO", 0xFF9F0AFF};
+    if (k == "refusal") return {"TURNED DOWN", 0xFF6B6BFF};
+    if (k == "wants_out") return {"WANTS OUT", 0xFF375FFF};
+    if (k == "strategy") return {"TEAM PLAN", 0x5E5CE6FF};
+    if (k == "awards") return {"AWARDS", kGold};
+    if (k == "media") return {"MEDIA", 0x8E9AAFFF};
+    if (k == "scout") return {"SCOUT", 0x40C8E0FF};
+    if (k == "number") return {"NUMBER", 0x64D2FFFF};
+    if (k == "swap") return {"SISTER TEAMS", 0xFF9F0AFF};
+    if (k == "sponsor") return {"news_tag|MONEY", kGreen};
+    if (k == "principal") return {"TEAM BOSS", kDanger};
+    if (k == "farewell") return {"FAREWELL", 0xBF5AF2FF};
+    if (k == "academy") return {"ACADEMY", 0x32D74BFF};
+    if (k == "reserve") return {"RESERVES", 0x40C8E0FF};
+    return {"MARKET", 0xA0A3B1FF};
 }
 
 inline Tag strategy_tag(const std::string &k)
 {
-    if (k == "title") return {"A POR EL TÍTULO", "TITLE PUSH", kGold};
-    if (k == "rebuild") return {"RECONSTRUCCIÓN", "REBUILD", 0x5E5CE6FF};
-    if (k == "youth") return {"CANTERA", "YOUTH", 0x32D74BFF};
-    if (k == "survival") return {"SUPERVIVENCIA", "SURVIVAL", 0xFF9F0AFF};
-    return {"ASPIRANTE", "CONTENDER", 0x8E9AAFFF};
+    if (k == "title") return {"TITLE PUSH", kGold};
+    if (k == "rebuild") return {"REBUILD", 0x5E5CE6FF};
+    if (k == "youth") return {"YOUTH", 0x32D74BFF};
+    if (k == "survival") return {"SURVIVAL", 0xFF9F0AFF};
+    return {"CONTENDER", 0x8E9AAFFF};
 }
 
 inline Tag trait_tag(const std::string &k)
 {
-    if (k == "ambition") return {"AMBICIOSO", "AMBITIOUS", kAmber};
-    if (k == "loyalty") return {"LEAL", "LOYAL", kBlue};
-    return {"DINERO", "MONEY", kGreen};
+    if (k == "ambition") return {"trait_tag|AMBITIOUS", kAmber};
+    if (k == "loyalty") return {"trait_tag|LOYAL", kBlue};
+    return {"trait_tag|MONEY", kGreen};
 }
 
 inline Tag move_tag(const std::string &k)
 {
-    if (k == "transfer") return {"FICHAJE", "TRANSFER", kGreen};
-    if (k == "renewal") return {"RENUEVA", "RENEWAL", kBlue};
-    if (k == "promotion") return {"ASCENSO", "PROMOTION", 0x64D2FFFF};
-    if (k == "comeback") return {"REGRESO", "COMEBACK", 0xBF5AF2FF};
-    if (k == "retirement") return {"RETIRADA", "RETIRED", 0xBF5AF2FF};
-    if (k == "sacked") return {"DESPEDIDO", "SACKED", kDanger};
-    if (k == "replaced") return {"SUSTITUTO", "REPLACEMENT", 0xFF9F0AFF}; // 1.2.2: the driver who comes in (it read "replaced")
-    if (k == "promoted") return {"SUBE", "PROMOTED", 0x64D2FFFF};
-    if (k == "demoted") return {"BAJA", "DEMOTED", 0xFF9F0AFF};
-    return {"SALE", "LEFT", 0xA0A3B1FF};
+    if (k == "transfer") return {"TRANSFER", kGreen};
+    if (k == "renewal") return {"RENEWAL", kBlue};
+    if (k == "promotion") return {"PROMOTION", 0x64D2FFFF};
+    if (k == "comeback") return {"COMEBACK", 0xBF5AF2FF};
+    if (k == "retirement") return {"RETIRED", 0xBF5AF2FF};
+    if (k == "sacked") return {"move_tag|SACKED", kDanger};
+    if (k == "replaced") return {"REPLACEMENT", 0xFF9F0AFF}; // 1.2.2: the driver who comes in (it read "replaced")
+    if (k == "promoted") return {"PROMOTED", 0x64D2FFFF};
+    if (k == "demoted") return {"DEMOTED", 0xFF9F0AFF};
+    return {"LEFT", 0xA0A3B1FF};
 }
 
 } // namespace ui
@@ -715,46 +725,46 @@ void choose_answer(int i)
 
 struct PageDef {
     ui::Icon icon;
-    const char *es, *en;
-    const char *desc_es, *desc_en;
+    const char *en;
+    const char *desc_en;
     uint32_t accent;
 };
 constexpr PageDef kPages[] = {
-    {ui::Icon::paddock, "Paddock", "Paddock", "El mercado de un vistazo", "The market at a glance", ui::kRed},
-    {ui::Icon::news, "Noticias", "News", "Todo lo que se cuenta en el paddock, lo último primero",
+    {ui::Icon::paddock, "Paddock", "The market at a glance", ui::kRed},
+    {ui::Icon::news, "News",
      "Every story from the paddock, newest first", ui::kBlue},
-    {ui::Icon::press, "Prensa", "Press", "Los periodistas quieren tu opinión sobre el mercado",
+    {ui::Icon::press, "Press",
      "The journalists want your take on the market", ui::kAmber},
-    {ui::Icon::future, "Tu futuro", "Your Future", "Quién te quiere, cuánto vales y qué se dice de ti",
+    {ui::Icon::future, "Your Future",
      "Who wants you, what you're worth and what the paddock says", ui::kRed},
-    {ui::Icon::rumours, "Rumores", "Rumours", "Quién suena para dónde y quién lo dice", "Who is linked where, and who says so",
+    {ui::Icon::rumours, "Rumours", "Who is linked where, and who says so",
      0xBF5AF2FF},
-    {ui::Icon::deals, "Fichajes", "Deals", "Contratos firmados y los movimientos de la temporada",
+    {ui::Icon::deals, "Deals",
      "Contracts signed and this season's moves", ui::kGreen},
-    {ui::Icon::chain, "Transfer Centre", "Transfer Centre", "Cada fichaje que abre un asiento, y quién entra después",
+    {ui::Icon::chain, "Transfer Centre",
      "Every move that opens a seat, and who comes in next", 0xFF9F0AFF},
-    {ui::Icon::grid, "Parrilla", "Grid", "La parrilla del año que viene, equipo a equipo", "Next season's line-up, team by team",
+    {ui::Icon::grid, "Grid", "Next season's line-up, team by team",
      ui::kRed},
-    {ui::Icon::standings, "Clasificación", "Standings", "El campeonato de pilotos y el de constructores, con los resultados reales",
+    {ui::Icon::standings, "Standings",
      "The drivers' and constructors' championships, from the real results", ui::kGold},
-    {ui::Icon::drivers, "Pilotos", "Drivers", "Todos los pilotos de la parrilla por valor de mercado",
+    {ui::Icon::drivers, "Drivers",
      "Every driver on the grid, ranked by market value", 0x64D2FFFF},
-    {ui::Icon::contracts, "Contratos", "Contracts", "Cuándo termina el contrato de cada piloto",
+    {ui::Icon::contracts, "Contracts",
      "When every driver's deal runs out", ui::kAmber},
-    {ui::Icon::stock, "Bolsa", "Stock", "Quién ha subido y quién ha bajado en la última carrera",
+    {ui::Icon::stock, "Stock",
      "Whose value moved at the last race", ui::kGreen},
-    {ui::Icon::f2, "Fórmula 2", "Formula 2", "El campeonato donde la F1 busca a sus próximas estrellas",
+    {ui::Icon::f2, "Formula 2",
      "Where F1 finds its next stars", 0x64D2FFFF},
-    {ui::Icon::scout, "Ojeador", "Scouting", "Los pilotos que encajan en tu equipo el año que viene",
+    {ui::Icon::scout, "Scouting",
      "The drivers who fit your team next season", 0x40C8E0FF},
-    {ui::Icon::staff, "Técnicos", "Engineers", "Los directores técnicos detrás de cada coche",
+    {ui::Icon::staff, "Engineers",
      "The technical directors behind every car", 0x5E5CE6FF},
-    {ui::Icon::free, "Agentes libres", "Free agents", "Pilotos sin asiento, ordenados por potencial",
+    {ui::Icon::free, "Free agents",
      "Drivers without a seat, ranked by potential", 0x40C8E0FF},
-    {ui::Icon::history, "Historial", "History", "Cada movimiento que ha hecho el mercado", "Every move the market has made",
+    {ui::Icon::history, "History", "Every move the market has made",
      0xA0A3B1FF},
     // 1.2.3
-    {ui::Icon::contracts, "Asientos", "Seat Audit", "Cada asiento en el mercado y en el juego, y la última lectura de la parrilla",
+    {ui::Icon::contracts, "Seat Audit",
      "Every seat in the market and in the game, and the last read of the grid", 0x30D158FF},
 };
 constexpr int kPageCount = static_cast<int>(sizeof kPages / sizeof kPages[0]);
@@ -768,14 +778,14 @@ constexpr int kOrder[] = {P_PADDOCK, P_NEWS, P_RUMOURS, P_DEALS,     P_TRANSFERS
 static_assert(sizeof kOrder / sizeof kOrder[0] == sizeof kPages / sizeof kPages[0], "kOrder lists every page once");
 struct SectionDef {
     ui::Icon icon;
-    const char *es, *en;
+    const char *en;
     int first, count; // where its pages are in kOrder
 };
-constexpr SectionDef kSections[] = {{ui::Icon::paddock, "MERCADO", "MARKET", 0, 5},
-                                    {ui::Icon::future, "TÚ", "YOU", 5, 2},
-                                    {ui::Icon::grid, "PARRILLA", "GRID", 7, 6},
-                                    {ui::Icon::f2, "CANTERA", "TALENT", 13, 4},
-                                    {ui::Icon::history, "ARCHIVO", "ARCHIVE", 17, 1}};
+constexpr SectionDef kSections[] = {{ui::Icon::paddock, "MARKET", 0, 5},
+                                    {ui::Icon::future, "YOU", 5, 2},
+                                    {ui::Icon::grid, "GRID", 7, 6},
+                                    {ui::Icon::f2, "TALENT", 13, 4},
+                                    {ui::Icon::history, "ARCHIVE", 17, 1}};
 constexpr int kSectionCount = static_cast<int>(sizeof kSections / sizeof kSections[0]);
 
 inline int order_of(int page)
@@ -807,10 +817,10 @@ struct Ctx {
     const ov::Input &in;
     ov::Rect area; // the visible, clipped content area
     float k;
-    bool es;
+    ss::text::Lang lang; // the language the panel is shown in
     float t;           // seconds since the page opened
     mutable int seq = 0; // blocks drawn so far, for the staggered entrance
-    const char *T(const char *es_text, const char *en_text) const { return es ? es_text : en_text; }
+    const char *T(const char *en) const { return tr(lang, en); }
     bool visible(float y, float h) const { return y + h >= area.y && y <= area.y + area.h; }
     bool hover(float x, float y, float w, float h) const
     {
@@ -1043,14 +1053,6 @@ std::string lower(std::string s)
     return s;
 }
 
-std::string upper(std::string s)
-{
-    for (char &c : s)
-        if (c >= 'a' && c <= 'z')
-            c = static_cast<char>(c - 32);
-    return s;
-}
-
 // the search and the filter let this driver through
 bool matches(const std::string &name, const std::string &team, const std::string &trait)
 {
@@ -1117,8 +1119,8 @@ void pick_mark(const Ctx &c, float x, float y, float w, float h, bool picked)
 }
 
 // search, sort and filter above a table. sorts: the sort keys' labels; teams: the team names to filter by
-float toolbar(const Ctx &c, float y, const std::vector<std::pair<const char *, const char *>> &sorts, std::vector<std::string> teams,
-              int shown, const char *what_es, const char *what_en, bool traits = true)
+float toolbar(const Ctx &c, float y, const std::vector<const char *> &sorts, std::vector<std::string> teams,
+              int shown, const char *what_en, bool traits = true)
 {
     using namespace ui4;
     float k = c.k, h = 38 * k, x = c.area.x;
@@ -1153,7 +1155,7 @@ float toolbar(const Ctx &c, float y, const std::vector<std::pair<const char *, c
     ov::circle_outline(c.p, x + 20 * k, y + h / 2 - 2 * k, 6.5f * k, 1.6f * k, ui::kText2);
     ov::line(c.p, x + 25 * k, y + h / 2 + 3 * k, x + 29 * k, y + h / 2 + 7 * k, 1.8f * k, ui::kText2);
     ov::TextStyle qs = ui::ts(15 * k, query.empty() ? ui::kMuted : ui::kText, ov::align::left | ov::align::middle);
-    std::string shown_q = query.empty() && !typing ? std::string(c.T("Buscar piloto o equipo   ( / )", "Search a driver or team   ( / )")) : query;
+    std::string shown_q = query.empty() && !typing ? std::string(c.T("Search a driver or team   ( / )")) : query;
     ov::text(c.p, x + 40 * k, y + h / 2, qs, ui::fit(c.p, qs, shown_q, bw - 60 * k));
     if (typing && std::fmod(ui::clock_s(), 1.0f) < 0.55f)
         ov::rect(c.p, x + 42 * k + ui::text_w(c.p, qs, query), y + 10 * k, 1.5f * k, h - 20 * k, ui::kText);
@@ -1170,24 +1172,23 @@ float toolbar(const Ctx &c, float y, const std::vector<std::pair<const char *, c
     };
     float cx = x + bw + 12 * k;
     if (!sorts.empty()) {
-        std::string label = std::string(c.T("ORDEN: ", "SORT: ")) + c.T(sorts[static_cast<size_t>(sort_key)].first, sorts[static_cast<size_t>(sort_key)].second);
+        std::string label = std::string(c.T("SORT: ")) + c.T(sorts[static_cast<size_t>(sort_key)]);
         auto [w, hit] = chip(cx, label, "S / X");
         if (hit)
             sort_next = true;
         cx += w + 10 * k;
     }
     {
-        std::string label = filter.empty()                ? c.T("TODOS", "EVERYONE")
-                            : filter == "trait:ambition"  ? c.T("AMBICIOSOS", "AMBITIOUS")
-                            : filter == "trait:loyalty"   ? c.T("LEALES", "LOYAL")
-                            : filter == "trait:money"     ? c.T("POR DINERO", "MONEY")
+        std::string label = filter.empty()                ? c.T("EVERYONE")
+                            : filter == "trait:ambition"  ? c.T("toolbar|AMBITIOUS")
+                            : filter == "trait:loyalty"   ? c.T("toolbar|LOYAL")
+                            : filter == "trait:money"     ? c.T("toolbar|MONEY")
                                                           : filter;
-        auto [w, hit] = chip(cx, std::string(c.T("FILTRO: ", "FILTER: ")) + label, "F / Y");
+        auto [w, hit] = chip(cx, std::string(c.T("FILTER: ")) + label, "F / Y");
         if (hit)
             filter_next = true;
     }
-    char count[48];
-    std::snprintf(count, sizeof count, "%d %s", shown, c.T(what_es, what_en));
+    std::string count = strf("%d %s", shown, c.T(what_en));
     ov::text(c.p, c.area.x + c.area.w, y + h / 2, ui::ts(13 * k, ui::kMuted, ov::align::right | ov::align::middle, 0.6f * k), count);
     return h + 16 * k;
 }
@@ -1198,10 +1199,9 @@ float page_transfers(const Ctx &c, float y0)
     const OverlayData &d = g_ov;
     float k = c.k, y = y0;
     if (d.chains.empty() && d.waiting.empty())
-        return empty_state(c, y0, ui::Icon::deals, c.T("Todavía no hay cadenas", "No chains yet"),
-                           c.T("Cuando un fichaje deja un asiento libre, la cadena empieza aquí.",
-                               "When a signing leaves a seat open, the chain starts here."));
-    const char *stage_es[4] = {"RUMOR", "CHARLAS", "ACUERDO", "OFICIAL"}, *stage_en[4] = {"RUMOUR", "TALKS", "AGREED", "OFFICIAL"};
+        return empty_state(c, y0, ui::Icon::deals, c.T("No chains yet"),
+                           c.T("When a signing leaves a seat open, the chain starts here."));
+    const char *stage_en[4] = {"RUMOUR", "page_transfers|TALKS", "AGREED", "page_transfers|OFFICIAL"};
     const uint32_t stage_col[4] = {0x8E9AAFFF, ui::kAmber, 0x64D2FFFF, ui::kGreen};
     auto link_card = [&](float x, float cy, float w, float h, const UiLink &l) {
         bool picked = pick_row(c, x, cy, w, h, l.driver_id, ui4::K_DRIVER);
@@ -1217,28 +1217,28 @@ float page_transfers(const Ctx &c, float y0)
         }
         pick_mark(c, x, cy, w, h, picked);
         ov::text(c.p, x + 16 * k, cy + 22 * k, ui::ts(17 * k, ui::kText, ov::align::left | ov::align::middle), ui::fit(c.p, ui::ts(17 * k), l.driver, w - 120 * k));
-        ui::tag(c.p, x + w - 14 * k - ui::text_w(c.p, ui::ts(11 * k), c.T(stage_es[sg], stage_en[sg])) - 24 * k, cy + 11 * k, c.T(stage_es[sg], stage_en[sg]),
+        float sw = std::max(14 * k + ui::text_w(c.p, ui::ts(11 * k), c.T(stage_en[sg])) + 24 * k, ui::tag_w(c.p, c.T(stage_en[sg]), k, 10) + 4 * k);
+        ui::tag(c.p, x + w - sw, cy + 11 * k, c.T(stage_en[sg]),
                 stage_col[sg], k, 10, sg == 3);
         if (sg < 3 && l.odds > 0) { // 1.1.0 phase 5: the chance it happens
             uint32_t oc = l.odds >= 66 ? ui::kGreen : l.odds >= 40 ? ui::kAmber : 0x8E9AAFFF;
             ov::text(c.p, x + w - 14 * k, cy + 46 * k, ui::ts(12.5f * k, oc, ov::align::right | ov::align::middle, 0.6f * k),
-                     std::to_string(l.odds) + c.T("% probabilidad", "% chance"));
+                     std::to_string(l.odds) + c.T("% chance"));
         }
         float fx = x + 16 * k, fy = cy + h - 34 * k;
-        float fw = l.from_code.empty() ? ui::tag(c.p, fx, fy + 2 * k, c.T("LIBRE", "FREE"), ui::kMuted, k, 10) : ui::team_chip(c.p, fx, fy, l.from_code, l.from_col, k, 22);
+        float fw = l.from_code.empty() ? ui::tag(c.p, fx, fy + 2 * k, c.T("FREE"), ui::kMuted, k, 10) : ui::team_chip(c.p, fx, fy, l.from_code, l.from_col, k, 22);
         ui::flow_arrow(c.p, fx + fw + 10 * k, fy + 11 * k, 40 * k, k, stage_col[sg], sg >= 2 ? 40.0f : 18.0f);
         ui::team_chip(c.p, fx + fw + 62 * k, fy, l.to_code, l.to_col, k, 22);
         if (!l.waits.empty())
             ov::text(c.p, x + w - 14 * k, fy + 11 * k, ui::ts(11.5f * k, ui::kAmber, ov::align::right | ov::align::middle),
-                     ui::fit(c.p, ui::ts(11.5f * k), std::string(c.T("espera a ", "waits for ")) + l.waits, 150 * k));
+                     ui::fit(c.p, ui::ts(11.5f * k), std::string(c.T("waits for ")) + l.waits, 150 * k));
     };
     if (!d.chains.empty()) {
         // 1.1.4: each chain as the dominoes fall, left to right: the seat the last move leaves open, then every move
         // as an arrow into the seat it takes ([ALP] -Gasly-> [RBR] -Tsunoda-> [RB]). The drivers on the arrows are rows:
         // Up/Down pick them, Enter or a click opens their card
-        char note[48];
-        std::snprintf(note, sizeof note, "%zu %s", d.chains.size(), d.chains.size() == 1 ? c.T("cadena", "chain") : c.T("cadenas", "chains"));
-        y += section_title(c, c.area.x, y, c.T("EFECTO DOMINÓ", "THE DOMINOES"), note);
+        std::string note = strf("%zu %s", d.chains.size(), d.chains.size() == 1 ? c.T("chain") : c.T("chains"));
+        y += section_title(c, c.area.x, y, c.T("THE DOMINOES"), note);
         float node_w = 112 * k, node_h = 70 * k, edge_min = 210 * k, edge_max = 360 * k;
         auto node = [&](float x, float ny, const std::string &code, const std::string &name, uint32_t col, int open) {
             if (!c.visible(ny - 30 * k, node_h + 60 * k))
@@ -1253,12 +1253,12 @@ float page_transfers(const Ctx &c, float y0)
                 ov::rect_rounded_outline(c.p, x, ny, node_w, node_h, 12 * k, 1 * k, ui::rgb(base, 0xB0));
             ov::text(c.p, x + node_w / 2, ny + node_h / 2 - 8 * k,
                      ui::lifted(ui::ts(24 * k, free ? ui::kText2 : 0xFFFFFFFF, ov::align::center | ov::align::middle, 1.2f * k), k),
-                     free ? c.T("LIBRE", "FREE") : code);
+                     free ? c.T("FREE") : code);
             ov::text(c.p, x + node_w / 2, ny + node_h - 14 * k, ui::ts(11.5f * k, 0xFFFFFFC0, ov::align::center | ov::align::middle),
-                     ui::fit(c.p, ui::ts(11.5f * k), free ? std::string(c.T("sin equipo", "no seat")) : name, node_w - 12 * k));
+                     ui::fit(c.p, ui::ts(11.5f * k), free ? std::string(c.T("page_transfers|no seat")) : name, node_w - 12 * k));
             if (open == 1)
                 ov::text(c.p, x + node_w / 2, ny - 14 * k, ui::ts(11 * k, ui::kAmber, ov::align::center | ov::align::middle, 1.6f * k),
-                         c.T("ASIENTO LIBRE", "SEAT OPEN"));
+                         c.T("SEAT OPEN"));
         };
         auto edge = [&](float x, float ey, float w, const UiLink &l) {
             float ry = ey - 6 * k, rh = node_h + 12 * k;
@@ -1274,21 +1274,20 @@ float page_transfers(const Ctx &c, float y0)
             ui::flow_arrow(c.p, x + 12 * k, cy, w - 24 * k, k, stage_col[sg], sg >= 2 ? 40.0f : 18.0f);
             ov::text(c.p, x + w / 2, cy - 16 * k, ui::lifted(ui::ts(17 * k, ui::kText, ov::align::center | ov::align::bottom), k),
                      ui::fit(c.p, ui::ts(17 * k), l.driver, w - 24 * k));
-            std::string st = c.T(stage_es[sg], stage_en[sg]);
+            std::string st = c.T(stage_en[sg]);
             if (sg < 3 && l.odds > 0)
                 st += "  ·  " + std::to_string(l.odds) + "%";
             ov::text(c.p, x + w / 2, cy + 18 * k, ui::ts(11.5f * k, stage_col[sg], ov::align::center | ov::align::top, 1.2f * k), st);
             if (!l.waits.empty())
                 ov::text(c.p, x + w / 2, cy + 36 * k, ui::ts(11.5f * k, ui::kAmber, ov::align::center | ov::align::top),
-                         ui::fit(c.p, ui::ts(11.5f * k), std::string(c.T("espera a ", "waits for ")) + l.waits, w - 16 * k));
+                         ui::fit(c.p, ui::ts(11.5f * k), std::string(c.T("waits for ")) + l.waits, w - 16 * k));
         };
         int n = 0;
         for (const std::vector<UiLink> &chain : d.chains) {
             ++n;
             if (c.visible(y, 24 * k)) {
-                char head[48];
-                std::snprintf(head, sizeof head, "%s %d  ·  %zu %s", c.T("CADENA", "CHAIN"), n, chain.size(),
-                              chain.size() == 1 ? c.T("movimiento", "move") : c.T("movimientos", "moves"));
+                std::string head = strf("%s %d  ·  %zu %s", c.T("CHAIN"), n, chain.size(),
+                                        chain.size() == 1 ? c.T("move") : c.T("moves"));
                 ov::text(c.p, c.area.x, y + 10 * k, ui::ts(11.5f * k, ui::kMuted, ov::align::left | ov::align::middle, 1.6f * k), head);
             }
             y += 50 * k;
@@ -1319,12 +1318,12 @@ float page_transfers(const Ctx &c, float y0)
     }
     if (d.waiting.empty()) {
         // 1.1.3: the section says it is empty instead of leaving the rest of the page blank
-        y += section_title(c, c.area.x, y, c.T("ESPERANDO ASIENTO", "WAITING FOR A SEAT"));
+        y += section_title(c, c.area.x, y, c.T("WAITING FOR A SEAT"));
         y += empty_note(c, c.area.x, y, 0, ui::Icon::chain,
-                        c.T("Ningún fichaje espera a que se libere su asiento.", "No signing is waiting for its seat to open."));
+                        c.T("No signing is waiting for its seat to open."));
     } else {
-        y += section_title(c, c.area.x, y, c.T("ESPERANDO ASIENTO", "WAITING FOR A SEAT"),
-                           c.T("no se anuncian hasta que se vaya el piloto", "announced once the seat's driver has gone"));
+        y += section_title(c, c.area.x, y, c.T("WAITING FOR A SEAT"),
+                           c.T("announced once the seat's driver has gone"));
         float w = (c.area.w - 16 * k) / 2, h = 96 * k;
         for (size_t i = 0; i < d.waiting.size(); ++i) {
             float x = c.area.x + (i % 2) * (w + 16 * k), cy = y + (i / 2) * (h + 14 * k);
@@ -1372,7 +1371,7 @@ void card_bar(ov::Paint *p, float x, float y, float w, float k, const char *labe
 }
 
 // the value chart: this season bright, last season faint behind it
-void value_chart(ov::Paint *p, float x, float y, float w, float h, float k, const UiDriverCard &c, bool es, float grow)
+void value_chart(ov::Paint *p, float x, float y, float w, float h, float k, const UiDriverCard &c, const ss::text::Lang &lang, float grow)
 {
     ov::rect_rounded(p, x, y, w, h, 10 * k, 0xFFFFFF06);
     float lo = 100, hi = 0;
@@ -1384,7 +1383,7 @@ void value_chart(ov::Paint *p, float x, float y, float w, float h, float k, cons
             }
     if (hi <= 0) {
         ov::text(p, x + w / 2, y + h / 2, ui::ts(14 * k, ui::kMuted, ov::align::center | ov::align::middle),
-                 es ? "Sin carreras todavía esta temporada" : "No races yet this season");
+                 tr(lang, "No races yet this season"));
         return;
     }
     lo = std::floor(lo - 2), hi = std::ceil(hi + 2);
@@ -1422,25 +1421,24 @@ void value_chart(ov::Paint *p, float x, float y, float w, float h, float k, cons
     };
     draw(c.values_last, 0xFFFFFF30, 1.5f * k, false);
     draw(c.values, ui::kRed, 2.5f * k, true);
-    ov::text(p, px, y + h - 12 * k, ui::ts(11 * k, ui::kMuted, ov::align::left | ov::align::middle, 1 * k), es ? "R1" : "R1");
+    ov::text(p, px, y + h - 12 * k, ui::ts(11 * k, ui::kMuted, ov::align::left | ov::align::middle, 1 * k), tr(lang, "R1"));
     char last[24];
     std::snprintf(last, sizeof last, "R%zu", n);
     ov::text(p, px + pw, y + h - 12 * k, ui::ts(11 * k, ui::kMuted, ov::align::right | ov::align::middle, 1 * k), last);
     ov::rect(p, px + pw / 2 - 70 * k, y + h - 13 * k, 14 * k, 2 * k, ui::kRed);
-    ov::text(p, px + pw / 2 - 52 * k, y + h - 12 * k, ui::ts(11 * k, ui::kText2, ov::align::left | ov::align::middle), es ? "esta" : "this year");
+    ov::text(p, px + pw / 2 - 52 * k, y + h - 12 * k, ui::ts(11 * k, ui::kText2, ov::align::left | ov::align::middle), tr(lang, "this year"));
     ov::rect(p, px + pw / 2 + 20 * k, y + h - 13 * k, 14 * k, 2 * k, 0xFFFFFF40);
-    ov::text(p, px + pw / 2 + 38 * k, y + h - 12 * k, ui::ts(11 * k, ui::kText2, ov::align::left | ov::align::middle), es ? "anterior" : "last year");
+    ov::text(p, px + pw / 2 + 38 * k, y + h - 12 * k, ui::ts(11 * k, ui::kText2, ov::align::left | ov::align::middle), tr(lang, "last year"));
 }
 
 // the four ratings as a radar: pace up, racecraft right, awareness down, experience left; the peak he can reach
 // as a faint outline behind
-void ratings_radar(ov::Paint *p, float cx, float cy, float r, float k, const UiDriverCard &c, float grow, bool es)
+void ratings_radar(ov::Paint *p, float cx, float cy, float r, float k, const UiDriverCard &c, float grow, const ss::text::Lang &lang)
 {
     if (r < 20 * k)
         return;
     // four axes from the market's model; five when the game's ratings were read (focus, which only the game has)
-    const char *names_en[5] = {"PACE", "RACECRAFT", "AWARENESS", "EXP.", "FOC."},
-               *names_es[5] = {"RITMO", "CARRERA", "ATENCIÓN", "EXP.", "CONC."};
+    const char *names_en[5] = {"PACE", "RACECRAFT", "AWARENESS", "EXP.", "FOC."};
     const int n = c.rating[4] > 0 ? 5 : 4;
     if (n == 5)
         cx += 10 * k; // the upper-left label reaches further left than the four-axis one: clear the character bars
@@ -1488,7 +1486,7 @@ void ratings_radar(ov::Paint *p, float cx, float cy, float r, float k, const UiD
         float lx = cx + ax[i] * (r + 10 * k), ly = cy + ay[i] * (r + 10 * k);
         uint32_t align = (ax[i] > 0.3f ? ov::align::left : ax[i] < -0.3f ? ov::align::right : ov::align::center) |
                          (ay[i] < -0.3f ? ov::align::bottom : ay[i] > 0.3f ? ov::align::top : ov::align::middle);
-        std::string label = std::string(es ? names_es[i] : names_en[i]) + " " + v;
+        std::string label = std::string(tr(lang, names_en[i])) + " " + v;
         ov::text(p, lx, ly, ui::ts(10.5f * k, ui::kText2, align, 0.6f * k), label);
     }
 }
@@ -1548,15 +1546,13 @@ std::string initials(const std::string &name)
         out += first_char(name, sp + 1);
     else if (name.size() > a + out.size())
         out += first_char(name, a + out.size());
-    for (char &ch : out)
-        ch = static_cast<char>(std::toupper(static_cast<unsigned char>(ch)));
-    return out;
+    return ss::text::upper(out);
 }
 
 // returns false when the card asks to close
-void draw_driver_card(ov::Paint *p, const ov::Input &in, float k, float W, float H, const UiDriverCard &c, bool es, float t)
+void draw_driver_card(ov::Paint *p, const ov::Input &in, float k, float W, float H, const UiDriverCard &c, const ss::text::Lang &lang, float t)
 {
-    auto T = [&](const char *a, const char *b) { return es ? a : b; };
+    auto T = [&](const char *en) { return tr(lang, en); };
     const OverlayData &d = g_ov;
     uint32_t tcol = c.col ? c.col : 0x3A3D4A;
     ov::Rect r = card_frame(p, k, W, H, tcol, t);
@@ -1574,44 +1570,36 @@ void draw_driver_card(ov::Paint *p, const ov::Input &in, float k, float W, float
     ov::text(p, nx, y + 34 * k, ui::lifted(ui::ts(46 * k, 0xFFFFFFFF, ov::align::left | ov::align::top, 0.6f * k), k), c.name);
     std::string sub;
     if (!c.nat.empty()) {
-        std::string nat = c.nat;
-        for (char &ch : nat)
-            if (ch == '_')
-                ch = ' ';
-        if (!nat.empty())
-            nat[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(nat[0])));
-        sub = nat + "  ·  ";
+        sub = ss::text::nationality(lang, c.nat) + "  ·  ";
     }
-    sub += std::to_string(c.age) + T(" años", " y/o");
+    sub += std::to_string(c.age) + T(" y/o");
     if (c.number > 0)
         sub += "  ·  #" + std::to_string(c.number);
     if (c.seasons > 0)
-        sub += "  ·  " + std::to_string(c.seasons) + T(" temporadas en F1", " F1 seasons");
+        sub += "  ·  " + std::to_string(c.seasons) + (c.seasons == 1 ? T(" F1 season") : T(" F1 seasons"));
     ov::text(p, nx, y + 94 * k, ui::ts(17 * k, 0xFFFFFFD0), sub);
     {
         // his flags: the exit clause, wanting out, pressure, a feud, sponsors, his role off the grid
         float tx = nx, ty = y + 126 * k;
         if (c.clause > 0) {
-            char b[48];
-            std::snprintf(b, sizeof b, "%s %d", T("CLÁUSULA: TOP", "EXIT CLAUSE: TOP"), c.clause);
+            std::string b = strf("%s %d", T("EXIT CLAUSE: TOP"), c.clause);
             tx += ui::tag(p, tx, ty, b, 0xFF375FFF, k, 12) + 6 * k;
         }
         if (c.wants_out)
-            tx += ui::tag(p, tx, ty, T("QUIERE SALIR", "WANTS OUT"), ui::kDanger, k, 12) + 6 * k;
+            tx += ui::tag(p, tx, ty, T("WANTS OUT"), ui::kDanger, k, 12) + 6 * k;
         if (c.pressure)
-            tx += ui::tag(p, tx, ty, T("BAJO PRESIÓN", "UNDER PRESSURE"), ui::kDanger, k, 12) + 6 * k;
+            tx += ui::tag(p, tx, ty, T("UNDER PRESSURE"), ui::kDanger, k, 12) + 6 * k;
         if (c.feud)
-            tx += ui::tag(p, tx, ty, T("RIVALIDAD", "FEUD"), 0xBF5AF2FF, k, 12) + 6 * k;
+            tx += ui::tag(p, tx, ty, T("draw_driver_card|FEUD"), 0xBF5AF2FF, k, 12) + 6 * k;
         if (c.backing >= 3) {
-            char b[48];
-            std::snprintf(b, sizeof b, "%s %.0f M", T("PATROCINIO", "SPONSORS"), c.backing);
+            std::string b = strf("%s %.0f M", T("SPONSORS"), c.backing);
             tx += ui::tag(p, tx, ty, b, ui::kGreen, k, 12) + 6 * k;
         }
         if (!c.role.empty()) {
-            std::string role = (c.role == "reserve" ? std::string(T("RESERVA · ", "RESERVE · "))
-                                : c.role == "away"  ? std::string(T("FUERA DE LA F1 · ", "OUT OF F1 · "))
-                                                    : std::string(T("ACADEMIA · ", "ACADEMY · "))) +
-                               ui4::upper(c.role_team);
+            std::string role = (c.role == "reserve" ? std::string(T("RESERVE · "))
+                                : c.role == "away"  ? std::string(T("OUT OF F1 · "))
+                                                    : std::string(T("ACADEMY · "))) +
+                               ss::text::upper(c.role_team);
             tx += ui::tag(p, tx, ty, role, c.role == "reserve" ? 0x40C8E0FF : c.role == "away" ? 0xFFB547FF : 0x32D74BFF, k, 12) + 6 * k;
         }
     }
@@ -1623,19 +1611,20 @@ void draw_driver_card(ov::Paint *p, const ov::Input &in, float k, float W, float
             ui4::open_card(ui4::K_TEAM, c.team_id);
     } else {
         ov::text(p, rx, y + 44 * k, ui::ts(17 * k, 0xFFFFFFC0, ov::align::right | ov::align::top),
-                 c.kind == "f2" ? "F2" : c.kind == "legend" ? T("Leyenda", "Legend") : T("Sin equipo", "No seat"));
+                 c.kind == "f2" ? T("F2") : c.kind == "legend" ? T("Legend") : T("No seat"));
     }
     {
         // the game's rating (as its ratings screen shows it) when it was read, then the market's value and potential
-        char v[16], line[64];
+        char v[16];
+        std::string line;
         bool game = c.game_rating > 0;
         std::snprintf(v, sizeof v, "%d", game ? c.game_rating : static_cast<int>(std::lround(c.value)));
         ov::text(p, rx - 190 * k, y + 22 * k, ui::lifted(ui::ts(66 * k, 0xFFFFFFFF, ov::align::right | ov::align::top), k), v);
         if (game)
-            std::snprintf(line, sizeof line, es ? "VALORACIÓN  ·  VALOR %.0f  ·  POT. %.0f" : "RATING  ·  MARKET VALUE %.0f  ·  POT. %.0f", c.value,
-                          c.potential);
+            line = strf(tr(lang, "RATING  ·  MARKET VALUE %.0f  ·  POT. %.0f"), c.value,
+                        c.potential);
         else
-            std::snprintf(line, sizeof line, es ? "VALOR  ·  POT. %.0f" : "MARKET VALUE  ·  POT. %.0f", c.potential);
+            line = strf(tr(lang, "MARKET VALUE  ·  POT. %.0f"), c.potential);
         ov::text(p, rx - 190 * k, y + 102 * k, ui::ts(13.5f * k, 0xFFFFFFB8, ov::align::right | ov::align::top, 1 * k), line);
     }
 
@@ -1647,11 +1636,11 @@ void draw_driver_card(ov::Paint *p, const ov::Input &in, float k, float W, float
 
     // 1: the contract, the character, the ratings
     float ly = top;
-    ly += card_head(p, x1, ly, w1, k, T("CONTRATO", "CONTRACT"));
+    ly += card_head(p, x1, ly, w1, k, T("CONTRACT"));
     {
-        std::string line = c.contract > 0 ? std::string(T("Hasta ", "Until ")) + std::to_string(c.contract) : T("Sin contrato", "No contract");
+        std::string line = c.contract > 0 ? std::string(T("Until ")) + std::to_string(c.contract) : T("No contract");
         if (!c.salary.empty() && c.contract > 0)
-            line += "  ·  " + c.salary + T(" / año", " a year");
+            line += "  ·  " + c.salary + T(" a year");
         ov::text(p, x1, ly, ui::ts(19 * k, ui::kText), ui::fit(p, ui::ts(19 * k), line, w1));
         // the years ahead, the ones under contract lit
         int y0 = d.year > 0 ? d.year : c.contract, span = 5;
@@ -1666,37 +1655,37 @@ void draw_driver_card(ov::Paint *p, const ov::Input &in, float k, float W, float
         }
         ly += 92 * k;
     }
-    ly += card_head(p, x1, ly, w1, k, T("CARÁCTER", "CHARACTER"));
+    ly += card_head(p, x1, ly, w1, k, T("CHARACTER"));
     if (c.ambition >= 0) {
-        card_bar(p, x1, ly + 6 * k, w1, k, T("Ambición", "Ambition"), c.ambition * grow, ui::kAmber,
+        card_bar(p, x1, ly + 6 * k, w1, k, T("Ambition"), c.ambition * grow, ui::kAmber,
                  std::to_string(static_cast<int>(std::lround(c.ambition * 100))));
-        card_bar(p, x1, ly + 40 * k, w1, k, T("Lealtad", "Loyalty"), c.loyalty * grow, ui::kBlue,
+        card_bar(p, x1, ly + 40 * k, w1, k, T("Loyalty"), c.loyalty * grow, ui::kBlue,
                  std::to_string(static_cast<int>(std::lround(c.loyalty * 100))));
-        card_bar(p, x1, ly + 74 * k, w1, k, T("Dinero", "Money"), c.money * grow, ui::kGreen,
+        card_bar(p, x1, ly + 74 * k, w1, k, T("Money"), c.money * grow, ui::kGreen,
                  std::to_string(static_cast<int>(std::lround(c.money * 100))));
         ly += 112 * k;
     } else {
         ov::text(p, x1, ly + 6 * k, ui::ts(15 * k, ui::kMuted, ov::align::left | ov::align::top, 0, w1),
-                 T("Las personalidades están apagadas.", "Driver personalities are off."));
+                 T("Driver personalities are off."));
         ly += 40 * k;
     }
-    ly += card_head(p, x1, ly, w1, k, T("VALORACIONES", "RATINGS"));
+    ly += card_head(p, x1, ly, w1, k, T("RATINGS"));
     {
         float room = bottom - ly;
         float rr = std::clamp(std::min(w1 * 0.27f, (room - 70 * k) / 2), 40 * k, 96 * k);
-        ratings_radar(p, x1 + w1 / 2, ly + rr + 30 * k, rr, k, c, grow, es);
+        ratings_radar(p, x1 + w1 / 2, ly + rr + 30 * k, rr, k, c, grow, lang);
     }
 
     // 2: the value, this season, the team-mate duel
     float my2 = top;
     bool duel = !c.h2h_mate.empty() && c.h2h_ahead + c.h2h_behind > 0;
-    my2 += card_head(p, x2, my2, w2, k, T("VALOR, CARRERA A CARRERA", "VALUE, RACE BY RACE"));
+    my2 += card_head(p, x2, my2, w2, k, T("VALUE, RACE BY RACE"));
     float chart_h = std::clamp(bottom - my2 - (duel ? 290 : 230) * k, 180 * k, 330 * k);
-    value_chart(p, x2, my2, w2, chart_h, k, c, es, grow);
+    value_chart(p, x2, my2, w2, chart_h, k, c, lang, grow);
     my2 += chart_h + 18 * k;
-    my2 += card_head(p, x2, my2, w2, k, T("ESTA TEMPORADA", "THIS SEASON"));
+    my2 += card_head(p, x2, my2, w2, k, T("THIS SEASON"));
     {
-        const char *labels_es[4] = {"PUNTOS", "VICTORIAS", "PODIOS", "CARRERAS"}, *labels_en[4] = {"POINTS", "WINS", "PODIUMS", "STARTS"};
+        const char *labels_en[4] = {"POINTS", "WINS", "PODIUMS", "draw_driver_card|STARTS"};
         int vals[4] = {c.points, c.wins, c.podiums, c.starts};
         float tw = (w2 - 30 * k) / 4;
         for (int i = 0; i < 4; ++i) {
@@ -1705,19 +1694,19 @@ void draw_driver_card(ov::Paint *p, const ov::Input &in, float k, float W, float
             ov::text(p, tx + tw / 2, my2 + 28 * k, ui::ts(30 * k, ui::kText, ov::align::center | ov::align::middle),
                      std::to_string(static_cast<int>(std::lround(vals[i] * grow))));
             ov::text(p, tx + tw / 2, my2 + 56 * k, ui::ts(11 * k, ui::kMuted, ov::align::center | ov::align::middle, 1.2f * k),
-                     es ? labels_es[i] : labels_en[i]);
+                     tr(lang, labels_en[i]));
         }
         my2 += 86 * k;
-        auto n = [&](int v, const char *one_es, const char *many_es, const char *one_en, const char *many_en) {
-            return std::to_string(v) + " " + (v == 1 ? T(one_es, one_en) : T(many_es, many_en));
+        auto n = [&](int v, const char *one_en, const char *many_en) {
+            return std::to_string(v) + " " + (v == 1 ? T(one_en) : T(many_en));
         };
         // 1.1.0 phase 5: his whole career in this market
         if (c.c_starts > 0 || c.c_titles > 0) {
-            std::string line = std::string(T("CARRERA:  ", "CAREER:  ")) + n(c.c_starts, "salida", "salidas", "start", "starts") + "  ·  " +
-                               n(c.c_wins, "victoria", "victorias", "win", "wins") + "  ·  " +
-                               n(c.c_podiums, "podio", "podios", "podium", "podiums") + "  ·  " +
-                               n(c.c_titles, "título", "títulos", "title", "titles") + "  ·  " +
-                               n(c.c_teams, "equipo", "equipos", "team", "teams");
+            std::string line = std::string(T("CAREER:  ")) + n(c.c_starts, "start", "starts") + "  ·  " +
+                               n(c.c_wins, "win", "wins") + "  ·  " +
+                               n(c.c_podiums, "podium", "podiums") + "  ·  " +
+                               n(c.c_titles, "title", "titles") + "  ·  " +
+                               n(c.c_teams, "team", "teams");
             ov::text(p, x2, my2 + 4 * k, ui::ts(14 * k, ui::kText2, ov::align::left | ov::align::middle, 0.3f * k), ui::fit(p, ui::ts(14 * k), line, w2));
             my2 += 26 * k;
         }
@@ -1726,15 +1715,14 @@ void draw_driver_card(ov::Paint *p, const ov::Input &in, float k, float W, float
         if (c.t_on && c.t_rounds == 0 && !c.team.empty()) {
             ov::text(p, x2, my2 + 4 * k, ui::ts(14 * k, ui::kMuted, ov::align::left | ov::align::middle, 0.3f * k),
                      ui::fit(p, ui::ts(14 * k),
-                             T("EN PISTA:  aún sin datos de telemetría (activa la telemetría UDP del juego)",
-                               "ON TRACK:  no telemetry data yet (turn on the game's UDP telemetry)"),
+                             T("ON TRACK:  no telemetry data yet (turn on the game's UDP telemetry)"),
                              w2));
             my2 += 26 * k;
         } else if (c.t_rounds > 0 || c.t_overtakes > 0 || c.t_incidents > 0 || c.t_failures > 0) {
-            std::string line = std::string(T("EN PISTA:  ", "ON TRACK:  ")) +
-                               n(c.t_overtakes, "adelantamiento", "adelantamientos", "overtake", "overtakes") + "  ·  " +
-                               n(c.t_incidents, "incidente", "incidentes", "incident", "incidents") + "  ·  " +
-                               n(c.t_failures, "avería", "averías", "mechanical DNF", "mechanical DNFs");
+            std::string line = std::string(T("ON TRACK:  ")) +
+                               n(c.t_overtakes, "overtake", "overtakes") + "  ·  " +
+                               n(c.t_incidents, "incident", "incidents") + "  ·  " +
+                               n(c.t_failures, "mechanical DNF", "mechanical DNFs");
             ov::text(p, x2, my2 + 4 * k, ui::ts(14 * k, ui::kText2, ov::align::left | ov::align::middle, 0.3f * k), ui::fit(p, ui::ts(14 * k), line, w2));
             my2 += 26 * k;
         }
@@ -1742,7 +1730,7 @@ void draw_driver_card(ov::Paint *p, const ov::Input &in, float k, float W, float
     }
     // 1.1.0 phase 5: this season against his team-mate, race by race
     if (duel && my2 + 60 * k < bottom) {
-        my2 += card_head(p, x2, my2, w2, k, T("DUELO CON SU COMPAÑERO", "TEAM-MATE DUEL"));
+        my2 += card_head(p, x2, my2, w2, k, T("TEAM-MATE DUEL"));
         int nn = c.h2h_ahead + c.h2h_behind;
         float f = static_cast<float>(c.h2h_ahead) / static_cast<float>(nn);
         ov::text(p, x2, my2 + 10 * k, ui::ts(17 * k, ui::kText, ov::align::left | ov::align::middle), std::to_string(c.h2h_ahead));
@@ -1751,12 +1739,12 @@ void draw_driver_card(ov::Paint *p, const ov::Input &in, float k, float W, float
         ov::rect_rounded(p, bx, my2 + 6 * k, bw, 9 * k, 4.5f * k, 0xFFFFFF26);
         ov::rect_rounded(p, bx, my2 + 6 * k, std::max(9 * k, bw * f * grow), 9 * k, 4.5f * k, c.col ? ui::rgb(c.col) : ui::kRed);
         ov::text(p, x2 + w2, my2 + 34 * k, ui::ts(13 * k, ui::kMuted, ov::align::right | ov::align::middle),
-                 ui::fit(p, ui::ts(13 * k), std::string(T("contra ", "vs ")) + c.h2h_mate + T(" (carreras por delante)", " (races ahead)"), w2));
+                 ui::fit(p, ui::ts(13 * k), std::string(T("vs ")) + c.h2h_mate + T(" (races ahead)"), w2));
     }
 
     // 3: who he's linked with, the news, his path, his honours
     float ry = top;
-    ry += card_head(p, x3, ry, w3, k, T("LE VINCULAN CON", "LINKED WITH"));
+    ry += card_head(p, x3, ry, w3, k, T("LINKED WITH"));
     {
         int shown = 0;
         for (const UiRumour &u : d.rumours) {
@@ -1766,7 +1754,7 @@ void draw_driver_card(ov::Paint *p, const ov::Input &in, float k, float W, float
             float cxx = x3 + ui::team_chip(p, x3, rowy, u.to_code, u.to_col, k, 22) + 10 * k;
             ov::text(p, cxx, rowy + 11 * k, ui::ts(15 * k, ui::kText, ov::align::left | ov::align::middle),
                      ui::fit(p, ui::ts(15 * k), u.to, w3 - (cxx - x3) - 110 * k));
-            const char *stage = u.stage >= 1 ? T("NEGOCIACIÓN", "TALKS") : T("RUMOR", "RUMOUR");
+            const char *stage = u.stage >= 1 ? T("draw_driver_card|TALKS") : T("RUMOUR");
             uint32_t sc = u.stage >= 1 ? ui::kAmber : 0x8E9AAFFF;
             ov::text(p, x3 + w3 - 44 * k, rowy + 11 * k, ui::ts(11 * k, sc, ov::align::right | ov::align::middle, 1.2f * k), stage);
             if (u.odds > 0)
@@ -1775,24 +1763,24 @@ void draw_driver_card(ov::Paint *p, const ov::Input &in, float k, float W, float
             ++shown;
         }
         if (!shown) {
-            ov::text(p, x3, ry + 4 * k, ui::ts(15 * k, ui::kMuted), T("Ningún equipo suena para él ahora.", "No team is linked with him right now."));
+            ov::text(p, x3, ry + 4 * k, ui::ts(15 * k, ui::kMuted), T("No team is linked with him right now."));
             shown = 1;
         }
         ry += static_cast<float>(shown) * 34 * k + 12 * k;
     }
-    ry += card_head(p, x3, ry, w3, k, T("EN LAS NOTICIAS", "IN THE NEWS"));
+    ry += card_head(p, x3, ry, w3, k, T("IN THE NEWS"));
     {
         size_t max_links = 5;
         if (c.links.empty())
-            ov::text(p, x3, ry, ui::ts(15 * k, ui::kMuted), T("Nadie habla de él ahora mismo.", "Nobody is talking about him right now."));
+            ov::text(p, x3, ry, ui::ts(15 * k, ui::kMuted), T("Nobody is talking about him right now."));
         for (size_t i = 0; i < c.links.size() && i < max_links; ++i)
             ov::text(p, x3, ry + static_cast<float>(i) * 27 * k, ui::ts(15 * k, ui::kText2), ui::fit(p, ui::ts(15 * k), "•  " + c.links[i], w3));
         ry += static_cast<float>(std::max<size_t>(1, std::min<size_t>(max_links, c.links.size()))) * 27 * k + 14 * k;
     }
-    ry += card_head(p, x3, ry, w3, k, T("TRAYECTORIA", "CAREER PATH"));
+    ry += card_head(p, x3, ry, w3, k, T("CAREER PATH"));
     if (c.path.empty()) {
         ov::text(p, x3, ry, ui::ts(15 * k, ui::kMuted, ov::align::left | ov::align::top, 0, w3),
-                 c.team.empty() ? T("Todavía sin equipo en F1.", "No F1 team yet.") : (c.team + T(", desde antes de Silly Season.", ", since before Silly Season.")));
+                 c.team.empty() ? T("No F1 team yet.") : (c.team + T(", since before Silly Season.")));
         ry += 34 * k;
     } else {
         // newest first, down the column: the year, the team's badge, its name
@@ -1811,9 +1799,9 @@ void draw_driver_card(ov::Paint *p, const ov::Input &in, float k, float W, float
         ry += static_cast<float>(n) * 32 * k + 10 * k;
     }
     if (ry + 40 * k < bottom) {
-        ry += card_head(p, x3, ry, w3, k, T("PALMARÉS", "HONOURS"));
+        ry += card_head(p, x3, ry, w3, k, T("HONOURS"));
         if (c.awards.empty())
-            ov::text(p, x3, ry, ui::ts(15 * k, ui::kMuted), T("Todavía ninguno.", "None yet."));
+            ov::text(p, x3, ry, ui::ts(15 * k, ui::kMuted), T("draw_driver_card|None yet."));
         float ax = x3, ay = ry - 2 * k;
         for (const std::string &a : c.awards) {
             float aw = ui::text_w(p, ui::ts(11 * k), a) + 30 * k;
@@ -1827,12 +1815,12 @@ void draw_driver_card(ov::Paint *p, const ov::Input &in, float k, float W, float
         }
     }
     ov::text(p, x + w - pad, r.y + r.h - 24 * k, ui::ts(13 * k, ui::kMuted, ov::align::right | ov::align::middle, 0.6f * k),
-             T("Esc / B  cerrar", "Esc / B  close"));
+             T("Esc / B  close"));
 }
 
-void draw_team_card(ov::Paint *p, const ov::Input &in, float k, float W, float H, const UiTeamCard &c, bool es, float t)
+void draw_team_card(ov::Paint *p, const ov::Input &in, float k, float W, float H, const UiTeamCard &c, const ss::text::Lang &lang, float t)
 {
-    auto T = [&](const char *a, const char *b) { return es ? a : b; };
+    auto T = [&](const char *en) { return tr(lang, en); };
     ov::Rect r = card_frame(p, k, W, H, c.col, t);
     float x = r.x, y = r.y, w = r.w, pad = 34 * k;
     float grow = ui::g_lite ? 1.0f : ui::ease_out((t - 0.1f) / 0.6f);
@@ -1841,18 +1829,17 @@ void draw_team_card(ov::Paint *p, const ov::Input &in, float k, float W, float H
     float tx = x + pad;
     if (!c.strategy.empty()) {
         ui::Tag st = ui::strategy_tag(c.strategy);
-        tx += ui::tag(p, tx, y + 110 * k, T(st.es, st.en), st.col, k, 13, true) + 12 * k;
+        tx += ui::tag(p, tx, y + 110 * k, T(st.en), st.col, k, 13, true) + 12 * k;
     }
-    char rank[48];
-    std::snprintf(rank, sizeof rank, "P%d  ·  %d %s", c.rank, c.points, T("puntos", "points"));
+    std::string rank = strf("P%d  ·  %d %s", c.rank, c.points, T("points"));
     ov::text(p, tx, y + 122 * k, ui::ts(17 * k, 0xFFFFFFD8, ov::align::left | ov::align::middle), rank);
 
     float top = y + (kCardHead + 22) * k, lx = x + pad, lw = w * 0.44f, rx = x + pad + lw + 48 * k, rw = x + w - pad - rx;
     float ly = top;
-    ly += card_head(p, lx, ly, lw, k, T("EL EQUIPO", "THE TEAM"));
+    ly += card_head(p, lx, ly, lw, k, T("THE TEAM"));
     auto num = [](float f) { return std::to_string(static_cast<int>(std::lround(f))); };
-    card_bar(p, lx, ly, lw, k, T("Coche", "Car"), (c.performance - 45) / 55 * grow, ui::kRed, num(c.performance));
-    card_bar(p, lx, ly + 28 * k, lw, k, T("Prestigio", "Prestige"), (c.prestige - 45) / 55 * grow, ui::kGold, num(c.prestige));
+    card_bar(p, lx, ly, lw, k, T("Car"), (c.performance - 45) / 55 * grow, ui::kRed, num(c.performance));
+    card_bar(p, lx, ly + 28 * k, lw, k, T("Prestige"), (c.prestige - 45) / 55 * grow, ui::kGold, num(c.prestige));
     {
         // the budget, and how it moved this season (sponsors in and out)
         std::string money = num(c.budget);
@@ -1861,15 +1848,15 @@ void draw_team_card(ov::Paint *p, const ov::Input &in, float k, float W, float H
             std::snprintf(delta, sizeof delta, " (%+.0f)", c.budget_delta);
             money += delta;
         }
-        card_bar(p, lx, ly + 56 * k, lw, k, T("Presupuesto", "Budget"), (c.budget - 50) / 110 * grow, ui::kGreen, money);
+        card_bar(p, lx, ly + 56 * k, lw, k, T("Budget"), (c.budget - 50) / 110 * grow, ui::kGreen, money);
     }
-    card_bar(p, lx, ly + 84 * k, lw, k, T("Dir. técnico", "Tech. director"), (c.td_rating - 50) / 50 * grow, 0x5E5CE6FF, num(c.td_rating));
+    card_bar(p, lx, ly + 84 * k, lw, k, T("Tech. director"), (c.td_rating - 50) / 50 * grow, 0x5E5CE6FF, num(c.td_rating));
     // 1.1.0 phase 5: this season's money, the technical director and the team principal
-    ov::text(p, lx, ly + 116 * k, ui::ts(13.5f * k, ui::kMuted), ui::fit(p, ui::ts(13.5f * k), std::string(T("Dir. técnico: ", "Tech. director: ")) + c.td, lw));
+    ov::text(p, lx, ly + 116 * k, ui::ts(13.5f * k, ui::kMuted), ui::fit(p, ui::ts(13.5f * k), std::string(T("Tech. director: ")) + c.td, lw));
     if (!c.tp.empty()) {
-        std::string tp = std::string(T("Jefe de equipo: ", "Team principal: ")) + c.tp;
+        std::string tp = std::string(T("Team principal: ")) + c.tp;
         if (c.tp_since > 0)
-            tp += std::string(T(" (desde ", " (since ")) + std::to_string(c.tp_since) + ")";
+            tp += std::string(T(" (since ")) + std::to_string(c.tp_since) + ")";
         ov::text(p, lx, ly + 138 * k, ui::ts(13.5f * k, ui::kMuted), ui::fit(p, ui::ts(13.5f * k), tp, lw));
     }
     ly += 168 * k;
@@ -1879,22 +1866,22 @@ void draw_team_card(ov::Paint *p, const ov::Input &in, float k, float W, float H
             ov::rect_rounded(p, lx, ly, 26 * k, 28 * k, 6 * k, 0xFFFFFF0C);
             ov::text(p, lx + 13 * k, ly + 14 * k, ui::ts(13 * k, ui::kText2, ov::align::center | ov::align::middle), std::to_string(s + 1));
             if (names[s].empty())
-                ov::text(p, lx + 40 * k, ly + 14 * k, ui::ts(16 * k, ui::kMuted, ov::align::left | ov::align::middle), T("por decidir", "to be decided"));
+                ov::text(p, lx + 40 * k, ly + 14 * k, ui::ts(16 * k, ui::kMuted, ov::align::left | ov::align::middle), T("to be decided"));
             else if (link_text(p, in, lx + 40 * k, ly + 14 * k, ui::ts(17 * k, ui::kText, ov::align::left | ov::align::middle), names[s], lw - 120 * k))
                 ui4::open_card(ui4::K_DRIVER, ids[s]);
             if (fresh && fresh[s] && !names[s].empty())
-                ui::tag(p, lx + lw - 60 * k, ly + 4 * k, T("NUEVO", "NEW"), ui::kGreen, k, 10, true);
+                ui::tag(p, lx + lw - 60 * k, ly + 4 * k, T("draw_team_card|NEW"), ui::kGreen, k, 10, true);
             ly += 36 * k;
         }
         ly += 8 * k;
     };
-    seats(T("ESTA TEMPORADA", "THIS SEASON"), c.now_id, c.now, nullptr);
-    seats(T("LA PRÓXIMA", "NEXT SEASON"), c.next_id, c.next, c.next_new);
+    seats(T("THIS SEASON"), c.now_id, c.now, nullptr);
+    seats(T("NEXT SEASON"), c.next_id, c.next, c.next_new);
     // 1.1.4: its drivers' value over the season, side by side (the card's foot was empty)
     {
         float bottom = r.y + r.h - 58 * k;
         if (ly + 120 * k < bottom) {
-            ly += card_head(p, lx, ly, lw, k, T("SUS PILOTOS, CARRERA A CARRERA", "ITS DRIVERS, RACE BY RACE"));
+            ly += card_head(p, lx, ly, lw, k, T("ITS DRIVERS, RACE BY RACE"));
             float half = (lw - 20 * k) / 2;
             for (int s = 0; s < 2; ++s) {
                 const UiDriverCard *dc = c.now_id[s].empty() ? nullptr : g_ov.card(c.now_id[s]);
@@ -1914,20 +1901,20 @@ void draw_team_card(ov::Paint *p, const ov::Input &in, float k, float W, float H
     }
 
     float ry = top;
-    ry += card_head(p, rx, ry, rw, k, T("CANTERA Y RESERVAS", "ACADEMY & RESERVES"));
+    ry += card_head(p, rx, ry, rw, k, T("ACADEMY & RESERVES"));
     // 1.1.0 phase 6: the reserve driver first
     if (!c.reserve.empty()) {
-        std::string line = std::string(T("Reserva: ", "Reserve: ")) + c.reserve;
+        std::string line = std::string(T("Reserve: ")) + c.reserve;
         if (!c.reserve_shared.empty())
-            line += std::string(T(" (compartido con ", " (shared with ")) + c.reserve_shared + ")";
+            line += std::string(T(" (shared with ")) + c.reserve_shared + ")";
         else if (c.reserve_until > 0)
-            line += std::string(T(" (hasta ", " (until ")) + std::to_string(c.reserve_until) + ")";
+            line += std::string(T(" (until ")) + std::to_string(c.reserve_until) + ")";
         if (link_text(p, in, rx, ry, ui::ts(15 * k, 0x40C8E0FF), line, rw))
             ui4::open_card(ui4::K_DRIVER, c.reserve_id);
         ry += 28 * k;
     }
     if (c.juniors.empty() && c.reserve.empty())
-        ov::text(p, rx, ry, ui::ts(15 * k, ui::kMuted), T("Nadie en la recámara.", "Nobody waiting in the wings."));
+        ov::text(p, rx, ry, ui::ts(15 * k, ui::kMuted), T("Nobody waiting in the wings."));
     for (size_t i = 0; i < c.juniors.size() && i < 4; ++i) {
         const UiDriverCard *jc = g_ov.card(c.juniors[i].first);
         std::string name = jc ? jc->name : c.juniors[i].first;
@@ -1935,21 +1922,21 @@ void draw_team_card(ov::Paint *p, const ov::Input &in, float k, float W, float H
             ui4::open_card(ui4::K_DRIVER, c.juniors[i].first);
     }
     ry += (c.juniors.empty() && !c.reserve.empty() ? 0 : std::max<size_t>(1, std::min<size_t>(4, c.juniors.size())) * 26 * k) + 12 * k;
-    ry += card_head(p, rx, ry, rw, k, T("EN EL MERCADO", "ON THE MARKET"));
+    ry += card_head(p, rx, ry, rw, k, T("ON THE MARKET"));
     if (c.links.empty())
-        ov::text(p, rx, ry, ui::ts(15 * k, ui::kMuted), T("Nada se mueve ahora mismo.", "Nothing moving right now."));
+        ov::text(p, rx, ry, ui::ts(15 * k, ui::kMuted), T("Nothing moving right now."));
     for (size_t i = 0; i < c.links.size() && i < 6; ++i)
         ov::text(p, rx, ry + i * 27 * k, ui::ts(15 * k, ui::kText2), ui::fit(p, ui::ts(15 * k), "•  " + c.links[i], rw));
     ry += std::max<size_t>(1, std::min<size_t>(6, c.links.size())) * 27 * k + 14 * k;
-    ry += card_head(p, rx, ry, rw, k, T("ÚLTIMOS MOVIMIENTOS", "RECENT MOVES"));
+    ry += card_head(p, rx, ry, rw, k, T("RECENT MOVES"));
     if (c.moves.empty())
-        ov::text(p, rx, ry, ui::ts(15 * k, ui::kMuted), T("Ninguno todavía.", "None yet."));
+        ov::text(p, rx, ry, ui::ts(15 * k, ui::kMuted), T("draw_team_card.1|None yet."));
     for (size_t i = 0; i < c.moves.size() && i < 8; ++i)
         ov::text(p, rx, ry + i * 26 * k, ui::ts(15 * k, ui::kText2), ui::fit(p, ui::ts(15 * k), c.moves[i], rw));
     ry += std::max<size_t>(1, std::min<size_t>(8, c.moves.size())) * 26 * k + 14 * k;
-    ry += card_head(p, rx, ry, rw, k, T("PALMARÉS", "HONOURS"));
+    ry += card_head(p, rx, ry, rw, k, T("HONOURS"));
     if (c.awards.empty())
-        ov::text(p, rx, ry, ui::ts(15 * k, ui::kMuted), T("Todavía ninguno.", "None yet."));
+        ov::text(p, rx, ry, ui::ts(15 * k, ui::kMuted), T("draw_team_card.2|None yet."));
     float ax = rx;
     for (const std::string &a : c.awards) {
         if (ax > rx + rw - 140 * k)
@@ -1957,14 +1944,14 @@ void draw_team_card(ov::Paint *p, const ov::Input &in, float k, float W, float H
         ax += ui::tag(p, ax, ry - 2 * k, a, ui::kGold, k, 11, true) + 8 * k;
     }
     ov::text(p, x + w - pad, r.y + r.h - 22 * k, ui::ts(12.5f * k, ui::kMuted, ov::align::right | ov::align::middle, 0.6f * k),
-             T("Esc / B  cerrar", "Esc / B  close"));
+             T("Esc / B  close"));
 }
 
 // the global search: any driver or team by name, from any page; Enter / A or a click opens the card
-void draw_search(ov::Paint *p, const ov::Input &in, float k, float W, float H, bool es, float t)
+void draw_search(ov::Paint *p, const ov::Input &in, float k, float W, float H, const ss::text::Lang &lang, float t)
 {
     using namespace ui4;
-    auto T = [&](const char *a, const char *b) { return es ? a : b; };
+    auto T = [&](const char *en) { return tr(lang, en); };
     if (t > 0.05f) // not the key that opened it
         type_into(in, gquery);
     struct Hit {
@@ -1978,15 +1965,15 @@ void draw_search(ov::Paint *p, const ov::Input &in, float k, float W, float H, b
     auto has = [&](const std::string &s) { return !q.empty() && lower(s).find(q) != std::string::npos; };
     for (const UiTeamCard &c : g_ov.team_cards)
         if (has(c.name) || (!q.empty() && lower(c.code) == q))
-            hits.push_back({K_TEAM, c.id, c.name, T("Equipo", "Team"), c.code, c.col, 1000.0f + (lower(c.name).rfind(q, 0) == 0 ? 10.0f : 0.0f)});
+            hits.push_back({K_TEAM, c.id, c.name, T("Team"), c.code, c.col, 1000.0f + (lower(c.name).rfind(q, 0) == 0 ? 10.0f : 0.0f)});
     for (const UiDriverCard &c : g_ov.cards) {
         if (!q.empty() && !has(c.name) && !has(c.team))
             continue;
         std::string sub = !c.team.empty() ? c.team
-                          : c.role == "reserve" ? std::string(T("Reserva de ", "Reserve, ")) + c.role_team
-                          : c.role == "away"    ? std::string(T("Corre en ", "Racing in ")) + c.role_team
-                          : c.kind == "f2"       ? std::string("F2")
-                                                 : std::string(T("Agente libre", "Free agent"));
+                          : c.role == "reserve" ? std::string(T("Reserve, ")) + c.role_team
+                          : c.role == "away"    ? std::string(T("Racing in ")) + c.role_team
+                          : c.kind == "f2"       ? std::string(T("F2"))
+                                                 : std::string(T("Free agent"));
         // a name that starts with the search, or a surname that does, comes first
         std::string ln = lower(c.name);
         size_t sp = ln.find_last_of(' ');
@@ -2016,14 +2003,14 @@ void draw_search(ov::Paint *p, const ov::Input &in, float k, float W, float H, b
     ov::circle_outline(p, x + 34 * k, y + ih / 2 - 3 * k, 9 * k, 2 * k, ui::kText2);
     ov::line(p, x + 41 * k, y + ih / 2 + 4 * k, x + 47 * k, y + ih / 2 + 10 * k, 2.4f * k, ui::kText2);
     ov::TextStyle qs = ui::ts(24 * k, gquery.empty() ? ui::kMuted : ui::kText, ov::align::left | ov::align::middle);
-    ov::text(p, x + 64 * k, y + ih / 2, qs, gquery.empty() ? std::string(T("Busca un piloto o un equipo", "Search a driver or a team")) : gquery);
+    ov::text(p, x + 64 * k, y + ih / 2, qs, gquery.empty() ? std::string(T("Search a driver or a team")) : gquery);
     if (std::fmod(ui::clock_s(), 1.0f) < 0.55f)
         ov::rect(p, x + 66 * k + (gquery.empty() ? 0.0f : ui::text_w(p, qs, gquery)), y + ih / 2 - 14 * k, 2 * k, 28 * k, ui::kRed);
     ov::rect(p, x, y + ih, w, 1 * k, 0xFFFFFF14);
     // the results
     float ry = y + ih + 10 * k;
     if (hits.empty())
-        ov::text(p, x + w / 2, ry + rh / 2, ui::ts(16 * k, ui::kMuted, ov::align::center | ov::align::middle), T("Nadie con ese nombre.", "Nobody by that name."));
+        ov::text(p, x + w / 2, ry + rh / 2, ui::ts(16 * k, ui::kMuted, ov::align::center | ov::align::middle), T("Nobody by that name."));
     for (int i = 0; i < n; ++i) {
         const Hit &hit = hits[static_cast<size_t>(i)];
         float yy = ry + i * rh;
@@ -2036,7 +2023,7 @@ void draw_search(ov::Paint *p, const ov::Input &in, float k, float W, float H, b
             ov::rect_rounded(p, x + 8 * k, yy + 10 * k, 3 * k, rh - 24 * k, 1.5f * k, ui::kRed);
         }
         if (hit.code.empty())
-            ui::tag(p, x + 22 * k, yy + rh / 2 - 13 * k, hit.kind == K_TEAM ? T("EQUIPO", "TEAM") : T("LIBRE", "FREE"), ui::kMuted, k, 10);
+            ui::tag(p, x + 22 * k, yy + rh / 2 - 13 * k, hit.kind == K_TEAM ? T("TEAM") : T("FREE"), ui::kMuted, k, 10);
         else
             ui::team_chip(p, x + 22 * k, yy + rh / 2 - 13 * k, hit.code, hit.col, k, 22);
         ov::text(p, x + 100 * k, yy + rh / 2 - 2 * k, ui::ts(18 * k, ui::kText, ov::align::left | ov::align::middle), ui::fit(p, ui::ts(18 * k), hit.name, w * 0.5f));
@@ -2047,32 +2034,32 @@ void draw_search(ov::Paint *p, const ov::Input &in, float k, float W, float H, b
         }
     }
     ov::text(p, x + w - 24 * k, y + h - 22 * k, ui::ts(12.5f * k, ui::kMuted, ov::align::right | ov::align::middle, 0.6f * k),
-             T("Arriba/Abajo elegir  ·  Enter / A abrir  ·  Esc / B cerrar", "Up/Down pick  ·  Enter / A open  ·  Esc / B close"));
+             T("Up/Down pick  ·  Enter / A open  ·  Esc / B close"));
     if (in.clicked() && !in.inside(x, y, w, h) && t > 0.2f)
         close_card();
 }
 
 // the open card, over the hub; a click outside it closes it
-void draw_card(ov::Paint *p, const ov::Input &in, float k, float W, float H, bool es)
+void draw_card(ov::Paint *p, const ov::Input &in, float k, float W, float H, const ss::text::Lang &lang)
 {
     using namespace ui4;
     if (!modal)
         return;
     float t = std::chrono::duration<float>(Clock::now() - modal_at).count();
     if (modal == K_SEARCH) {
-        draw_search(p, in, k, W, H, es, t);
+        draw_search(p, in, k, W, H, lang, t);
         return;
     }
     int before = modal;
     std::string before_id = modal_id;
     if (modal == K_DRIVER) {
         if (const UiDriverCard *c = g_ov.card(modal_id))
-            draw_driver_card(p, in, k, W, H, *c, es, t);
+            draw_driver_card(p, in, k, W, H, *c, lang, t);
         else
             close_card();
     } else if (modal == K_TEAM) {
         if (const UiTeamCard *c = g_ov.team_card(modal_id))
-            draw_team_card(p, in, k, W, H, *c, es, t);
+            draw_team_card(p, in, k, W, H, *c, lang, t);
         else
             close_card();
     }
@@ -2092,7 +2079,7 @@ void draw_card(ov::Paint *p, const ov::Input &in, float k, float W, float H, boo
         ov::text(p, cx + 56 * k, cy, ui::ts(13.5f * k, ui::kText2, ov::align::center | ov::align::middle, 0.8f * k), pos);
         ui::arrow_right(p, cx + 92 * k, cy, 18 * k, k, hr ? ui::kText : ui::kText2);
         ov::text(p, cx + 128 * k, cy, ui::ts(12.5f * k, ui::kMuted, ov::align::left | ov::align::middle, 0.6f * k),
-                 es ? "Izquierda / Derecha  ·  LB / RB" : "Left / Right  ·  LB / RB");
+                 tr(lang, "Left / Right  ·  LB / RB"));
         if (in.clicked() && (hl || hr)) {
             browse_step(hl ? -1 : 1);
             return;
@@ -2122,12 +2109,9 @@ float news_card(const Ctx &c, float x, float y, float w, const UiNews &n, bool c
     body.line_height = 1.32f;
     std::string text = n.body;
     size_t cut = hero ? 240 : compact ? 150 : std::string::npos;
-    if (text.size() > cut) {
-        text = text.substr(0, cut);
-        while (!text.empty() && (static_cast<unsigned char>(text.back()) & 0xC0) == 0x80)
-            text.pop_back();
-        text += "...";
-    }
+    if (text.size() > cut)
+        if (std::string start = ss::text::clip(text, cut); start.size() < text.size())
+            text = start + "...";
     float th = ui::text_h(c.p, title, n.title), bh = ui::text_h(c.p, body, text);
     float stack = n.updates > 0 ? 30 * k : 0;
     float h = pad + 22 * k + 12 * k + th + 8 * k + bh + pad + (hero ? 10 * k : 0) + stack;
@@ -2151,18 +2135,18 @@ float news_card(const Ctx &c, float x, float y, float w, const UiNews &n, bool c
     ui::glow(c.p, x + 2 * k, y + h / 2, 24 * k, ui::alpha(tag.col, 0.35f));
     float px = x + pad + 10 * k, tx = px;
     if (hero)
-        tx += ui::tag(c.p, tx, y + pad, c.T("PORTADA", "TOP STORY"), ui::kRed, k, 12, true) + 6 * k;
-    float tw = ui::tag(c.p, tx, y + pad, c.T(tag.es, tag.en), tag.col, k, 12);
-    char when[48];
+        tx += ui::tag(c.p, tx, y + pad, c.T("TOP STORY"), ui::kRed, k, 12, true) + 6 * k;
+    float tw = ui::tag(c.p, tx, y + pad, c.T(tag.en), tag.col, k, 12);
+    std::string when;
     if (n.round == 0)
-        std::snprintf(when, sizeof when, "%s  ·  %d", c.T("PRETEMPORADA", "PRE-SEASON"), n.year);
+        when = strf("%s  ·  %d", c.T("PRE-SEASON"), n.year);
     else
-        std::snprintf(when, sizeof when, "%s %d  ·  %d", c.T("CARRERA", "ROUND"), n.round, n.year);
+        when = strf("%s %d  ·  %d", c.T("ROUND"), n.round, n.year);
     ov::text(c.p, tx + tw + 12 * k, y + pad + 11 * k, ui::ts(12.5f * k, ui::kMuted, ov::align::left | ov::align::middle, 1.2f * k), when);
     if (n.unread) {
         ui::live_dot(c.p, x + w - pad - 4 * k, y + pad + 11 * k, 4.5f * k, ui::kRed);
         ov::text(c.p, x + w - pad - 18 * k, y + pad + 11 * k, ui::ts(12 * k, 0xFF6A63FF, ov::align::right | ov::align::middle, 1.6f * k),
-                 c.T("NUEVO", "NEW"));
+                 c.T("news_card|NEW"));
     }
     float ty = y + pad + 34 * k;
     ov::text(c.p, px, ty, hero ? ui::lifted(title, k) : title, n.title);
@@ -2171,8 +2155,7 @@ float news_card(const Ctx &c, float x, float y, float w, const UiNews &n, bool c
         std::string line;
         for (const std::string &o : n.older)
             line += (line.empty() ? "" : "  ·  ") + o;
-        char head[48];
-        std::snprintf(head, sizeof head, "+%d %s", n.updates, n.updates == 1 ? c.T("ANTES", "EARLIER") : c.T("ANTES", "EARLIER"));
+        std::string head = strf("+%d %s", n.updates, n.updates == 1 ? c.T("EARLIER") : c.T("EARLIER"));
         float hy = y + h - pad - stack + 18 * k;
         float tw2 = ui::tag(c.p, px, hy - 10 * k, head, 0x8E9AAFFF, k, 10);
         ov::text(c.p, px + tw2 + 10 * k, hy, ui::ts(13 * k, ui::kMuted, ov::align::left | ov::align::middle),
@@ -2211,13 +2194,12 @@ float page_news(const Ctx &c, float y0)
 {
     const OverlayData &d = g_ov;
     if (d.news.empty())
-        return empty_state(c, y0, ui::Icon::news, c.T("Todavía no hay noticias", "No news yet"),
-                           c.T("El paddock empieza a hablar después de las primeras carreras.",
-                               "The paddock starts talking after the first races."));
+        return empty_state(c, y0, ui::Icon::news, c.T("No news yet"),
+                           c.T("The paddock starts talking after the first races."));
     float k = c.k, y = y0;
     // 1.1.4: the filter chips, each with how many stories it holds
     {
-        const char *names_es[4] = {"TODAS", "OFICIALES", "RUMORES", "PRENSA"}, *names_en[4] = {"ALL", "OFFICIAL", "RUMOURS", "PRESS"};
+        const char *names_en[4] = {"ALL", "page_news|OFFICIAL", "RUMOURS", "PRESS"};
         const uint32_t cols[4] = {ui::kText2, ui::kGreen, 0x8E9AAFFF, ui::kAmber};
         float x = c.area.x;
         int saved = news_filter::on;
@@ -2225,7 +2207,7 @@ float page_news(const Ctx &c, float y0)
             news_filter::on = i;
             int count = static_cast<int>(std::count_if(d.news.begin(), d.news.end(), [](const UiNews &n) { return news_filter::keep(n.kind); }));
             news_filter::on = saved;
-            std::string label = std::string(c.T(names_es[i], names_en[i])) + "  " + std::to_string(count);
+            std::string label = std::string(c.T(names_en[i])) + "  " + std::to_string(count);
             ov::TextStyle ls = ui::ts(12.5f * k, i == saved ? ui::kText : ui::kText2, ov::align::left | ov::align::middle, 1.2f * k);
             float w = ui::text_w(c.p, ls, label) + 28 * k, h = 32 * k;
             if (c.visible(y, h)) {
@@ -2250,11 +2232,11 @@ float page_news(const Ctx &c, float y0)
         if (!news_filter::keep(n.kind))
             continue;
         if (n.round != last_round || n.year != last_year) {
-            char head[64];
+            std::string head;
             if (n.round == 0)
-                std::snprintf(head, sizeof head, "%s %d", c.T("PRETEMPORADA", "PRE-SEASON"), n.year);
+                head = strf("%s %d", c.T("PRE-SEASON"), n.year);
             else
-                std::snprintf(head, sizeof head, "%s %d  ·  %d", c.T("DESPUÉS DE LA CARRERA", "AFTER ROUND"), n.round, n.year);
+                head = strf("%s %d  ·  %d", c.T("AFTER ROUND"), n.round, n.year);
             y += (last_round < 0 ? 0 : 12 * k);
             if (c.visible(y, 34 * k)) {
                 ov::circle(c.p, lx, y + 11 * k, 7 * k, 0x0B0C11FF);
@@ -2369,14 +2351,13 @@ float hero_story(const Ctx &c, float x, float y, float w, float h, const UiNews 
     }
     ov::rect_rounded(c.p, x, y + 14 * k, 4 * k, h - 28 * k, 2 * k, tag.col);
     float tx = x + 30 * k, ty = y + 24 * k;
-    tx += ui::tag(c.p, tx, ty, c.T("PORTADA", "FRONT PAGE"), ui::kRed, k, 12, true) + 8 * k;
-    tx += ui::tag(c.p, tx, ty, c.T(tag.es, tag.en), tag.col, k, 12) + 12 * k;
-    char when[48];
-    std::snprintf(when, sizeof when, "%s %d  ·  %d", c.T("CARRERA", "ROUND"), n.round, n.year);
+    tx += ui::tag(c.p, tx, ty, c.T("FRONT PAGE"), ui::kRed, k, 12, true) + 8 * k;
+    tx += ui::tag(c.p, tx, ty, c.T(tag.en), tag.col, k, 12) + 12 * k;
+    std::string when = strf("%s %d  ·  %d", c.T("ROUND"), n.round, n.year);
     ov::text(c.p, tx, ty + 11 * k, ui::ts(12 * k, ui::kText2, ov::align::left | ov::align::middle, 1.6f * k), when);
     if (n.unread)
         ov::text(c.p, x + w - 26 * k, ty + 11 * k, ui::ts(12 * k, ui::kRed, ov::align::right | ov::align::middle, 1.8f * k),
-                 c.T("NUEVA", "NEW"));
+                 c.T("hero_story|NEW"));
     ov::TextStyle hs = ui::lifted(ui::ts(34 * k, ui::kText, ov::align::left | ov::align::top, 0.3f * k, w - 60 * k), k);
     hs.line_height = 1.08f;
     ov::text(c.p, x + 30 * k, ty + 38 * k, hs, n.title);
@@ -2387,10 +2368,10 @@ float hero_story(const Ctx &c, float x, float y, float w, float h, const UiNews 
     float room = y + h - 46 * k - (ty + 50 * k + th);
     if (room > 18 * k) {
         if (ui::text_h(c.p, bs, body) > room) // the first sentence when the whole won't fit
-            body = body.substr(0, body.find(". ") == std::string::npos ? body.size() : body.find(". ") + 1);
+            body = ss::text::first_sentence(body);
         ov::text(c.p, x + 30 * k, ty + 50 * k + th, bs, body);
     }
-    ui::hint(c.p, x + 30 * k, y + h - 24 * k, ui4::pad_mode ? "A" : "Enter", c.T("leer", "read"), k);
+    ui::hint(c.p, x + 30 * k, y + h - 24 * k, ui4::pad_mode ? "A" : "Enter", c.T("read"), k);
     news_pick(c, x, y, w, h, n);
     return h;
 }
@@ -2410,11 +2391,11 @@ float market_pulse(const Ctx &c, float x, float y, float w, float h)
     bool dl = d.deadline && !d.finalised;
     uint32_t wc = d.finalised ? ui::kGold : dl ? ui::kRed : ui::kGreen;
     ov::text(c.p, px, y + 22 * k, ui::ts(12 * k, ui::kMuted, ov::align::left | ov::align::top, 2.0f * k),
-             c.T("EL MERCADO", "THE MARKET"));
-    const char *state = d.finalised ? (d.real ? c.T("Parrilla cerrada", "Grid confirmed") : c.T("Parrilla prevista", "Projected grid"))
-                        : dl        ? "Deadline day"
-                        : d.real    ? c.T("La temporada real", "The real season")
-                                    : c.T("Ventana abierta", "Window open");
+             c.T("THE MARKET"));
+    const char *state = d.finalised ? (d.real ? c.T("Grid confirmed") : c.T("Projected grid"))
+                        : dl        ? c.T("Deadline day")
+                        : d.real    ? c.T("The real season")
+                                    : c.T("Window open");
     if (d.finalised)
         ov::circle(c.p, px + 6 * k, y + 56 * k, 5 * k, wc);
     else
@@ -2425,16 +2406,16 @@ float market_pulse(const Ctx &c, float x, float y, float w, float h)
         ov::text(c.p, x + w - 24 * k, y + 20 * k, ui::lifted(ui::ts(44 * k, dl ? ui::kRed : ui::kText, ov::align::right | ov::align::top), k),
                  std::to_string(left));
         ov::text(c.p, x + w - 24 * k, y + 70 * k, ui::ts(11 * k, ui::kMuted, ov::align::right | ov::align::top, 1.6f * k),
-                 left == 1 ? c.T("CARRERA QUEDA", "RACE LEFT") : c.T("CARRERAS QUEDAN", "RACES LEFT"));
+                 left == 1 ? c.T("RACE LEFT") : c.T("RACES LEFT"));
     }
     struct Row {
         const char *label;
         int v, full;
         uint32_t col;
     };
-    Row rows[] = {{c.T("Asientos en juego", "Seats in play"), d.seats_in_play, 10, ui::kRed},
-                  {c.T("Rumores y charlas", "Rumours & talks"), d.open_talks, 12, ui::kAmber},
-                  {c.T("Fichajes cerrados", "Done deals"), d.done_deals, 8, ui::kGreen}};
+    Row rows[] = {{c.T("Seats in play"), d.seats_in_play, 10, ui::kRed},
+                  {c.T("Rumours & talks"), d.open_talks, 12, ui::kAmber},
+                  {c.T("Done deals"), d.done_deals, 8, ui::kGreen}};
     float ry = y + 100 * k, step = std::max(32 * k, (y + h - 18 * k - ry) / 3);
     for (const Row &row : rows) {
         ov::text(c.p, px, ry + 8 * k, ui::ts(15 * k, ui::kText2, ov::align::left | ov::align::middle), row.label);
@@ -2459,15 +2440,15 @@ float page_paddock(const Ctx &c, float y0)
         hero_story(c, c.area.x, y, hero_w, hero_h, d.news.front());
     else
         empty_note(c, c.area.x, y + 20 * k, hero_w, ui::Icon::news,
-                   c.T("Sin titulares todavía: vuelve después de la próxima carrera.", "No headlines yet: come back after the next race."));
+                   c.T("No headlines yet: come back after the next race."));
     market_pulse(c, c.area.x + hero_w + gap, y, pulse_w, hero_h);
     y += hero_h + 26 * k;
 
     // left: the next stories; right: the player's corner, the movers and the championship
     float lw = std::round(c.area.w * 0.58f), rw = c.area.w - lw - gap, rx = c.area.x + lw + gap;
-    float ly = y + section_title(c, c.area.x, y, c.T("TAMBIÉN HOY", "ALSO TODAY"), {}, lw);
+    float ly = y + section_title(c, c.area.x, y, c.T("ALSO TODAY"), {}, lw);
     if (d.news.size() <= 1)
-        ly += empty_note(c, c.area.x, ly, lw, ui::Icon::news, c.T("Nada más por ahora.", "Nothing else for now."));
+        ly += empty_note(c, c.area.x, ly, lw, ui::Icon::news, c.T("Nothing else for now."));
     for (size_t i = 1; i < d.news.size() && i < 4; ++i) {
         float h = news_card(c, c.area.x, ly, lw, d.news[i], true, false);
         news_pick(c, c.area.x, ly, lw, h, d.news[i]);
@@ -2475,7 +2456,7 @@ float page_paddock(const Ctx &c, float y0)
     }
 
     // the player's corner
-    float ry = y + section_title(c, rx, y, c.T("TU RINCÓN", "YOUR CORNER"));
+    float ry = y + section_title(c, rx, y, c.T("YOUR CORNER"));
     // the team keenest on the player (Your Future)
     const UiSuitor *keenest = nullptr;
     for (const UiSuitor &s : d.future.suitors)
@@ -2506,21 +2487,21 @@ float page_paddock(const Ctx &c, float y0)
                 ov::text(c.p, sx, sy, ui::ts(11.5f * k, ui::kMuted, ov::align::left | ov::align::top, 1.6f * k), label);
                 return sx;
             };
-            float s0 = stat(0, c.T("COMPAÑERO", "TEAM-MATE"));
+            float s0 = stat(0, c.T("TEAM-MATE"));
             ov::text(c.p, s0, sy + 24 * k, ui::ts(17 * k, ui::kText),
                      ui::fit(c.p, ui::ts(17 * k), d.teammate.empty() ? std::string("-") : d.teammate, cw3 - 16 * k));
-            float s1 = stat(1, c.T("CONTRATO", "CONTRACT"));
+            float s1 = stat(1, c.T("CONTRACT"));
             ov::text(c.p, s1, sy + 18 * k, ui::ts(28 * k, ui::kText), d.player_contract > 0 ? std::to_string(d.player_contract) : "-");
-            float s2 = stat(2, c.T("COMPROMISO", "COMMITMENT"));
+            float s2 = stat(2, c.T("COMMITMENT"));
             uint32_t lc = d.loyalty < 0 ? ui::kDanger : d.loyalty > 0 ? ui::kGreen : ui::kAmber;
             ui::meter(c.p, s2, sy + 28 * k, 5, d.loyalty + 3, lc, k, std::min(20.0f, (cw3 / k - 30) / 5), 9);
             ov::text(c.p, s2, sy + 44 * k, ui::ts(12.5f * k, lc),
-                     d.loyalty < 0 ? c.T("quiere irse", "wants out") : d.loyalty > 0 ? c.T("comprometido", "committed") : c.T("abierto", "open"));
+                     d.loyalty < 0 ? c.T("wants out") : d.loyalty > 0 ? c.T("committed") : c.T("open"));
             if (keenest) {
                 float ky = sy + 78 * k;
                 ov::rect(c.p, rx + 20 * k, ky - 12 * k, rw - 40 * k, 1 * k, 0xFFFFFF10);
                 ov::text(c.p, rx + 20 * k, ky + 4 * k, ui::ts(11.5f * k, ui::kMuted, ov::align::left | ov::align::middle, 1.6f * k),
-                         c.T("MÁS INTERESADO", "KEENEST ON YOU"));
+                         c.T("KEENEST ON YOU"));
                 float kx = rx + 170 * k;
                 kx += ui::team_chip(c.p, kx, ky - 7 * k, keenest->code, keenest->col, k, 20) + 10 * k;
                 ov::text(c.p, kx, ky + 4 * k, ui::ts(15 * k, ui::kText, ov::align::left | ov::align::middle),
@@ -2535,21 +2516,20 @@ float page_paddock(const Ctx &c, float y0)
                 ov::rect_rounded_outline(c.p, bx, by, bw, 44 * k, 9 * k, 1.5f * k, ui::alpha(ui::kAmber, pa));
                 ui::icon(c.p, ui::Icon::press, bx + 24 * k, by + 22 * k, 18 * k, ui::kAmber, k);
                 ov::text(c.p, bx + 46 * k, by + 22 * k, ui::ts(13 * k, ui::kAmber, ov::align::left | ov::align::middle, 1.6f * k),
-                         c.T("LA PRENSA ESPERA TU RESPUESTA", "THE PRESS WANTS AN ANSWER"));
+                         c.T("THE PRESS WANTS AN ANSWER"));
             }
         } else {
             ui::glow(c.p, rx + 50 * k, ry + 60 * k, 120 * k, 0xFFFFFF10);
             ui::icon(c.p, ui::Icon::drivers, rx + 50 * k, ry + 62 * k, 36 * k, ui::kMuted, k);
-            ov::text(c.p, rx + 92 * k, ry + 30 * k, ui::ts(19 * k, ui::kText), c.T("Todavía no sé quién eres", "Who are you?"));
+            ov::text(c.p, rx + 92 * k, ry + 30 * k, ui::ts(19 * k, ui::kText), c.T("Who are you?"));
             ov::text(c.p, rx + 92 * k, ry + 60 * k, ui::ts(15 * k, ui::kText2, ov::align::left | ov::align::top, 0, rw - 112 * k),
-                     c.T("Tu equipo aparece aquí en cuanto el juego lo dice en el Team HQ.",
-                         "Your team shows here once the game reports it at Team HQ."));
+                     c.T("Your team shows here once the game reports it at Team HQ."));
         }
     }
     ry += ch + 24 * k;
 
     // the market movers
-    ry += section_title(c, rx, ry, c.T("EN ALZA Y A LA BAJA", "MARKET MOVERS"));
+    ry += section_title(c, rx, ry, c.T("MARKET MOVERS"));
     std::vector<const UiDriver *> movers;
     for (const UiDriver &u : d.drivers)
         if (std::fabs(u.trend) >= 0.05f)
@@ -2571,7 +2551,7 @@ float page_paddock(const Ctx &c, float y0)
         ui::card(c.p, rx, ry, rw, mh, k);
         if (show.empty())
             ov::text(c.p, rx + 20 * k, ry + 22 * k, ui::ts(15 * k, ui::kText2),
-                     c.T("La bolsa se mueve después de cada carrera.", "The stock moves after every race."));
+                     c.T("The stock moves after every race."));
         float my = ry + 10 * k;
         for (size_t i = 0; i < show.size(); ++i) {
             const UiDriver *u = show[i];
@@ -2606,7 +2586,7 @@ float page_paddock(const Ctx &c, float y0)
 
     // the championship: the top three, and the player when he's further down
     if (!d.standings.empty()) {
-        ry += section_title(c, rx, ry, c.T("CAMPEONATO", "CHAMPIONSHIP"));
+        ry += section_title(c, rx, ry, c.T("CHAMPIONSHIP"));
         std::vector<size_t> rows_shown;
         for (size_t i = 0; i < d.standings.size() && i < 3; ++i)
             rows_shown.push_back(i);
@@ -2668,18 +2648,17 @@ float page_press(const Ctx &c, float y0, const ov::Input &in)
         ov::circle(c.p, c.area.x + 70 * k, y0 + 70 * k, 30 * k * pop, ui::kGreen);
         float pts[6] = {c.area.x + 56 * k, y0 + 70 * k, c.area.x + 66 * k, y0 + 81 * k, c.area.x + 86 * k, y0 + 58 * k};
         ov::polyline(c.p, pts, 3, 4 * k * pop, 0x0B2A14FF);
-        ui::tag(c.p, c.area.x + 130 * k, y0 + 30 * k, c.T("RESPUESTA ENVIADA", "ANSWER SENT"), ui::kGreen, k, 12, true);
+        ui::tag(c.p, c.area.x + 130 * k, y0 + 30 * k, c.T("ANSWER SENT"), ui::kGreen, k, 12, true);
         ov::text(c.p, c.area.x + 130 * k, y0 + 66 * k, q, answered_q);
         float ay = y0 + 66 * k + ui::text_h(c.p, q, answered_q) + 18 * k;
         ov::text(c.p, c.area.x + 130 * k, ay, ui::lifted(a, k), answered_a);
         ov::text(c.p, c.area.x + 130 * k, y0 + h - 30 * k, ui::ts(14 * k, ui::kMuted),
-                 c.T("La reacción del paddock llega a las noticias.", "The paddock's reaction lands in the news."));
+                 c.T("The paddock's reaction lands in the news."));
         return h;
     }
     if (!d.press_pending || d.press_answers.empty())
-        return empty_state(c, y0, ui::Icon::press, c.T("No hay preguntas pendientes", "No questions waiting"),
-                           c.T("La prensa te buscará después de algunas carreras. Tus respuestas mueven el mercado.",
-                               "The press will find you after a few races. Your answers move the market."));
+        return empty_state(c, y0, ui::Icon::press, c.T("No questions waiting"),
+                           c.T("The press will find you after a few races. Your answers move the market."));
     int answers = static_cast<int>(d.press_answers.size());
     press_sel = std::clamp(press_sel, 0, answers - 1);
     if (in.key_typed(VK_DOWN) || in.pad_hit(ov::pad::down))
@@ -2709,13 +2688,13 @@ float page_press(const Ctx &c, float y0, const ov::Input &in)
         float spin = ui::g_lite ? 0.0f : ui::clock_s() * 1.2f; // 1.1.3: "Panel effects" off: the arc stands still
         ov::arc(c.p, c.area.x + 70 * k, y + 70 * k, 46 * k, spin, spin + 1.2f, 2 * k, 0xFFB02080);
         ui::icon(c.p, ui::Icon::press, c.area.x + 70 * k, y + 70 * k, 32 * k, ui::kAmber, k);
-        ui::tag(c.p, c.area.x + 134 * k, y + 26 * k, c.T("RUEDA DE PRENSA", "PRESS CONFERENCE"), ui::kAmber, k, 12, true);
-        ov::text(c.p, c.area.x + 134 * k + 190 * k, y + 37 * k, ui::ts(13 * k, ui::kAmber, ov::align::left | ov::align::middle, 1.6f * k),
-                 c.T("UN PERIODISTA PREGUNTA", "A JOURNALIST ASKS"));
+        float pw = ui::tag(c.p, c.area.x + 134 * k, y + 26 * k, c.T("PRESS CONFERENCE"), ui::kAmber, k, 12, true);
+        ov::text(c.p, c.area.x + 134 * k + std::max(190 * k, pw + 12 * k), y + 37 * k, ui::ts(13 * k, ui::kAmber, ov::align::left | ov::align::middle, 1.6f * k),
+                 c.T("A JOURNALIST ASKS"));
         ov::text(c.p, c.area.x + 134 * k, y + 68 * k, ui::lifted(q, k), d.press_question);
     }
     y += qh + 26 * k;
-    y += section_title(c, c.area.x, y, c.T("TU RESPUESTA", "YOUR ANSWER"), c.T("1-3, o Arriba/Abajo y Enter / A", "1-3, or Up/Down and Enter / A"));
+    y += section_title(c, c.area.x, y, c.T("YOUR ANSWER"), c.T("1-3, or Up/Down and Enter / A"));
     for (int i = 0; i < answers; ++i) {
         ov::TextStyle a = ui::ts(19 * k, ui::kText, ov::align::left | ov::align::top, 0, c.area.w - 150 * k);
         a.line_height = 1.3f;
@@ -2753,16 +2732,16 @@ float page_rumours(const Ctx &c, float y0)
     const OverlayData &d = g_ov;
     float k = c.k;
     if (d.rumours.empty())
-        return empty_state(c, y0, ui::Icon::rumours, c.T("El paddock está en silencio", "The paddock is quiet"),
-                           c.T("Los rumores llegan a partir de la segunda carrera.", "Rumours start from the second race."));
+        return empty_state(c, y0, ui::Icon::rumours, c.T("page_rumours|The paddock is quiet"),
+                           c.T("Rumours start from the second race."));
     int talks = 0;
     for (const UiRumour &r : d.rumours)
         talks += r.stage;
-    char note[64];
+    std::string note;
     int loose = static_cast<int>(d.rumours.size()) - talks;
-    std::snprintf(note, sizeof note, "%d %s  ·  %d %s", loose,
-                  loose == 1 ? c.T("rumor", "rumour") : c.T("rumores", "rumours"), talks, c.T("negociando", "in talks"));
-    float y = y0 + section_title(c, c.area.x, y0, c.T("QUIÉN VA A DÓNDE", "WHO GOES WHERE"), note);
+    note = strf("%d %s  ·  %d %s", loose,
+                loose == 1 ? c.T("rumour") : c.T("rumours"), talks, c.T("in talks"));
+    float y = y0 + section_title(c, c.area.x, y0, c.T("WHO GOES WHERE"), note);
     // search, sort (the latest, the likeliest, by driver) and filter by the team they're linked with
     std::vector<const UiRumour *> list;
     std::vector<std::string> teams;
@@ -2771,17 +2750,17 @@ float page_rumours(const Ctx &c, float y0)
         if (ui4::matches(r.driver, r.to, ""))
             list.push_back(&r);
     }
-    static const std::vector<std::pair<const char *, const char *>> sorts = {
-        {"RECIENTES", "LATEST"}, {"PROBABILIDAD", "CHANCE"}, {"PILOTO", "DRIVER"}};
-    y += toolbar(c, y, sorts, teams, static_cast<int>(list.size()), "historias", "stories", false);
+    static const std::vector<const char *> sorts_en = {
+        "page_rumours|LATEST", "CHANCE", "DRIVER"};
+    y += toolbar(c, y, sorts_en, teams, static_cast<int>(list.size()), "stories", false);
     if (ui4::sort_key == 1)
         std::stable_sort(list.begin(), list.end(), [](const UiRumour *a, const UiRumour *b) { return a->odds > b->odds; });
     else if (ui4::sort_key == 2)
         std::stable_sort(list.begin(), list.end(), [](const UiRumour *a, const UiRumour *b) { return a->driver < b->driver; });
     if (list.empty())
-        return y - y0 + empty_state(c, y, ui::Icon::rumours, c.T("Nada coincide", "Nothing matches"),
-                                    c.T("Prueba otra búsqueda u otro filtro.", "Try another search or filter."));
-    const char *steps[3] = {c.T("RUMOR", "RUMOUR"), c.T("CHARLAS", "TALKS"), c.T("FIRMADO", "SIGNED")};
+        return y - y0 + empty_state(c, y, ui::Icon::rumours, c.T("Nothing matches"),
+                                    c.T("Try another search or filter."));
+    const char *steps[3] = {c.T("RUMOUR"), c.T("page_rumours|TALKS"), c.T("SIGNED")};
     for (const UiRumour *rp : list) {
         const UiRumour &r = *rp;
         float h = 86 * k;
@@ -2807,7 +2786,7 @@ float page_rumours(const Ctx &c, float y0)
             if (r.from_col)
                 ov::circle(c.p, x + 5 * k, y + 57 * k, 4.5f * k, ui::rgb(r.from_col));
             ov::text(c.p, x + (r.from_col ? 16 * k : 0), y + 57 * k, ui::ts(14 * k, ui::kMuted, ov::align::left | ov::align::middle),
-                     r.from.empty() ? std::string(c.T("sin equipo", "no team")) : std::string(c.T("ahora en ", "now at ")) + r.from);
+                     r.from.empty() ? std::string(c.T("no team")) : std::string(c.T("now at ")) + r.from);
             // the move: dashes run towards the new team, faster once they talk
             float ax = c.area.x + 320 * k;
             ui::flow_arrow(c.p, ax, y + h / 2, 70 * k, k, hot, r.stage ? 46.0f : 16.0f);
@@ -2842,7 +2821,7 @@ float page_rumours(const Ctx &c, float y0)
                 if (r.odds >= 66)
                     ui::glow(c.p, qx, qy, 34 * k, ui::alpha(oc, 0.25f));
                 ov::text(c.p, qx, qy, ui::ts(13 * k, ui::kText, ov::align::center | ov::align::middle), std::to_string(r.odds) + "%");
-                ov::text(c.p, qx, y + 70 * k, ui::ts(10 * k, ui::kMuted, ov::align::center | ov::align::middle, 1.2f * k), c.T("PROBABILIDAD", "CHANCE"));
+                ov::text(c.p, qx, y + 70 * k, ui::ts(10 * k, ui::kMuted, ov::align::center | ov::align::middle, 1.2f * k), c.T("CHANCE"));
             }
             // who says so
             float ox = c.area.x + c.area.w - 22 * k;
@@ -2850,11 +2829,11 @@ float page_rumours(const Ctx &c, float y0)
                 ov::text(c.p, ox, y + 24 * k, ui::ts(15 * k, ui::kText2, ov::align::right | ov::align::middle), ui::fit(c.p, ui::ts(15 * k), r.outlet, 200 * k));
                 ui::dots(c.p, ox - 52 * k, y + 54 * k, r.rel, k);
                 ov::text(c.p, ox - 62 * k, y + 54 * k, ui::ts(11 * k, ui::kMuted, ov::align::right | ov::align::middle, 1.2f * k),
-                         c.T("FIABILIDAD", "RELIABILITY"));
+                         c.T("RELIABILITY"));
             } else {
-                ov::text(c.p, ox, y + 24 * k, ui::ts(15 * k, ui::kText2, ov::align::right | ov::align::middle), c.T("En el paddock", "Paddock talk"));
+                ov::text(c.p, ox, y + 24 * k, ui::ts(15 * k, ui::kText2, ov::align::right | ov::align::middle), c.T("Paddock talk"));
                 ov::text(c.p, ox, y + 54 * k, ui::ts(11 * k, 0xFF9F0AFF, ov::align::right | ov::align::middle, 1.2f * k),
-                         c.T("EFECTO DOMINÓ", "DOMINO EFFECT"));
+                         c.T("DOMINO EFFECT"));
             }
         }
         y += h + 10 * k;
@@ -2884,7 +2863,7 @@ float move_row(const Ctx &c, float x0, float w, float y, const UiMove &m, bool w
         ov::text(c.p, x, y + h / 2, ui::ts(14 * k, ui::kMuted, ov::align::left | ov::align::middle, 1 * k), when);
         x += 46 * k;
     }
-    ui::tag(c.p, x, y + h / 2 - 11 * k, c.T(tag.es, tag.en), tag.col, k, 12);
+    ui::tag(c.p, x, y + h / 2 - 11 * k, c.T(tag.en), tag.col, k, 12);
     x += 140 * k;
     ov::text(c.p, x, y + h / 2, ui::ts(19 * k, ui::kText, ov::align::left | ov::align::middle), ui::fit(c.p, ui::ts(19 * k), m.driver, 270 * k));
     x += 290 * k;
@@ -2897,7 +2876,7 @@ float move_row(const Ctx &c, float x0, float w, float y, const UiMove &m, bool w
         float cw = ui::team_chip(c.p, x + 116 * k, y + h / 2 - 12 * k, m.to_code, m.to_col, k);
         ov::text(c.p, x + 128 * k + cw, y + h / 2, ui::ts(16 * k, ui::kText2, ov::align::left | ov::align::middle), m.to);
     } else {
-        ov::text(c.p, x + 116 * k, y + h / 2, ui::ts(16 * k, ui::kMuted, ov::align::left | ov::align::middle), c.T("fuera de la parrilla", "off the grid"));
+        ov::text(c.p, x + 116 * k, y + h / 2, ui::ts(16 * k, ui::kMuted, ov::align::left | ov::align::middle), c.T("off the grid"));
     }
     return h;
 }
@@ -2936,20 +2915,20 @@ void deal_card(const Ctx &c, float x, float cy, float w, float h, const UiDeal &
     ov::text(c.p, x + 20 * k, cy + 56 * k, ui::ts(13.5f * k, ui::kText2), ui::fit(c.p, ui::ts(13.5f * k), u.team, 130 * k));
     ov::text(c.p, x + 160 * k, cy + 18 * k, ui::lifted(ui::ts(22 * k, ui::kText), k), ui::fit(c.p, ui::ts(22 * k), u.driver, w - 330 * k));
     ui::Tag tag = ui::move_tag(u.kind);
-    ui::tag(c.p, x + 160 * k, cy + 56 * k, c.T(tag.es, tag.en), tag.col, k, 12);
+    ui::tag(c.p, x + 160 * k, cy + 56 * k, c.T(tag.en), tag.col, k, 12);
     // from when it applies and until when
     ov::TextStyle lab = ui::ts(12 * k, ui::kMuted, ov::align::left | ov::align::middle, 1.4f * k);
     ov::TextStyle val = ui::ts(16 * k, ui::kText, ov::align::left | ov::align::middle);
     float lx = x + 160 * k;
     if (u.from > 0) {
-        const char *from_lab = c.T("DESDE", "FROM");
+        const char *from_lab = c.T("FROM");
         ov::text(c.p, lx, cy + 92 * k, lab, from_lab);
         lx += ui::text_w(c.p, lab, from_lab) + 8 * k;
         std::string from = std::to_string(u.from);
         ov::text(c.p, lx, cy + 92 * k, val, from);
         lx += ui::text_w(c.p, val, from) + 18 * k;
     }
-    const char *until_lab = c.T("HASTA", "UNTIL");
+    const char *until_lab = c.T("UNTIL");
     ov::text(c.p, lx, cy + 92 * k, lab, until_lab);
     lx += ui::text_w(c.p, lab, until_lab) + 8 * k;
     ov::text(c.p, lx, cy + 92 * k, val, std::to_string(u.until));
@@ -2962,7 +2941,7 @@ void deal_card(const Ctx &c, float x, float cy, float w, float h, const UiDeal &
         ov::OpacityScope so(c.p, std::min(1.0f, sa));
         ov::rect_rounded_outline(c.p, sx - 58 * k, sy - 18 * k, 116 * k, 36 * k, 6 * k, 2.5f * k, 0x30D158C0);
         ov::rect_rounded_outline(c.p, sx - 53 * k, sy - 13 * k, 106 * k, 26 * k, 4 * k, 1 * k, 0x30D15880);
-        ov::text(c.p, sx, sy, ui::ts(15 * k, 0x30D158E0, ov::align::center | ov::align::middle, 3 * k), c.T("FIRMADO", "SIGNED"));
+        ov::text(c.p, sx, sy, ui::ts(15 * k, 0x30D158E0, ov::align::center | ov::align::middle, 3 * k), c.T("SIGNED"));
         ov::pop_transform(c.p);
         ov::pop_transform(c.p);
     }
@@ -2988,20 +2967,20 @@ float standin_row(const Ctx &c, float x0, float w, float y, const UiStandin &s)
     std::snprintf(when, sizeof when, "R%d", s.race);
     ov::text(c.p, x, y + h / 2, ui::ts(14 * k, ui::kMuted, ov::align::left | ov::align::middle, 1 * k), when);
     x += 46 * k;
-    ui::tag(c.p, x, y + h / 2 - 11 * k, c.T("SUPLENTE", "STAND-IN"), kStandin, k, 12);
+    ui::tag(c.p, x, y + h / 2 - 11 * k, c.T("standin_row|STAND-IN"), kStandin, k, 12);
     x += 140 * k;
     ov::text(c.p, x, y + h / 2, ui::ts(19 * k, ui::kText, ov::align::left | ov::align::middle), ui::fit(c.p, ui::ts(19 * k), s.driver, 250 * k));
     x += 270 * k;
     float cw = ui::team_chip(c.p, x, y + h / 2 - 12 * k, s.code, s.col, k);
-    std::string instead = std::string(c.T("por ", "for ")) + s.out;
+    std::string instead = std::string(c.T("for ")) + s.out;
     ov::TextStyle t2 = ui::ts(16 * k, ui::kText2, ov::align::left | ov::align::middle);
     ov::text(c.p, x + cw + 12 * k, y + h / 2, t2, ui::fit(c.p, t2, instead, 240 * k));
     // right: the regular driver's return, or the game still to show the seat
     std::string back;
     if (s.pending)
-        back = c.T("pendiente de confirmar en el juego", "waiting for the game to confirm");
+        back = c.T("waiting for the game to confirm");
     else if (s.back > 0)
-        back = std::string(c.T("vuelve el titular: R", "regular driver back: R")) + std::to_string(s.back);
+        back = std::string(c.T("regular driver back: R")) + std::to_string(s.back);
     if (!back.empty())
         ov::text(c.p, x0 + w - 18 * k, y + h / 2,
                  ui::ts(14 * k, s.pending ? kStandin : ui::kMuted, ov::align::right | ov::align::middle, 0.4f * k), back);
@@ -3012,14 +2991,14 @@ float page_deals(const Ctx &c, float y0)
 {
     const OverlayData &d = g_ov;
     float k = c.k, y = y0;
-    char head[64], note[48];
-    std::snprintf(head, sizeof head, "%s %d", c.T("FIRMADOS PARA", "SIGNED FOR"), d.year + 1);
-    std::snprintf(note, sizeof note, "%d %s", static_cast<int>(d.deals.size()),
-                  d.deals.size() == 1 ? c.T("contrato", "contract") : c.T("contratos", "contracts"));
+    std::string head, note;
+    head = strf("%s %d", c.T("SIGNED FOR"), d.year + 1);
+    note = strf("%d %s", static_cast<int>(d.deals.size()),
+                d.deals.size() == 1 ? c.T("contract") : c.T("contracts"));
     y += section_title(c, c.area.x, y, head, d.deals.empty() ? std::string_view{} : std::string_view(note));
     if (d.deals.empty()) {
-        y += empty_state(c, y, ui::Icon::deals, c.T("Nada firmado todavía", "Nothing signed yet"),
-                         c.T("Los fichajes se cierran a lo largo de la temporada.", "Deals get done as the season goes on."));
+        y += empty_state(c, y, ui::Icon::deals, c.T("Nothing signed yet"),
+                         c.T("Deals get done as the season goes on."));
     } else {
         // 1.2.2: team changes first, then renewals, each in two columns
         std::vector<const UiDeal *> moves, renewals;
@@ -3035,22 +3014,22 @@ float page_deals(const Ctx &c, float y0)
                 deal_card(c, c.area.x + (i % 2) * (w + gap), y + (i / 2) * (h + gap), w, h, *list[i], shown++);
             y += ((list.size() + 1) / 2) * (h + gap) + 6 * k;
         };
-        group(moves, c.T("CAMBIOS DE EQUIPO", "TEAM CHANGES"), ui::kGreen);
-        group(renewals, c.T("RENOVACIONES", "RENEWALS"), ui::kBlue);
+        group(moves, c.T("TEAM CHANGES"), ui::kGreen);
+        group(renewals, c.T("RENEWALS"), ui::kBlue);
     }
     // 1.2.2: stand-ins apart from the season's moves: they hand the seat back
     if (!d.standins.empty()) {
         y += 20 * k;
-        std::snprintf(note, sizeof note, "%d", static_cast<int>(d.standins.size()));
-        y += section_title(c, c.area.x, y, c.T("SUSTITUCIONES TEMPORALES", "TEMPORARY STAND-INS"), note);
+        note = strf("%d", static_cast<int>(d.standins.size()));
+        y += section_title(c, c.area.x, y, c.T("TEMPORARY STAND-INS"), note);
         for (const UiStandin &s : d.standins)
             y += standin_row(c, c.area.x, c.area.w, y, s) + 8 * k;
     }
     y += 20 * k;
-    std::snprintf(head, sizeof head, "%s %d", c.T("MOVIMIENTOS DE", "MOVES OF"), d.year);
-    y += section_title(c, c.area.x, y, head, d.moves_year.empty() ? std::string_view{} : c.T("R: desde la ronda", "R: from round"));
+    head = strf("%s %d", c.T("MOVES OF"), d.year);
+    y += section_title(c, c.area.x, y, head, d.moves_year.empty() ? std::string_view{} : c.T("R: from round"));
     if (d.moves_year.empty())
-        y += empty_note(c, c.area.x, y, 0, ui::Icon::history, c.T("Ningún cambio esta temporada.", "No changes this season."));
+        y += empty_note(c, c.area.x, y, 0, ui::Icon::history, c.T("No changes this season."));
     for (const UiMove &m : d.moves_year)
         y += move_row(c, c.area.x, c.area.w, y, m, true) + 8 * k;
     return y - y0;
@@ -3060,12 +3039,11 @@ float page_grid(const Ctx &c, float y0)
 {
     const OverlayData &d = g_ov;
     float k = c.k, y = y0;
-    char head[64];
-    std::snprintf(head, sizeof head, "%s %d", d.finalised ? c.T("PARRILLA DEFINITIVA", "FINAL GRID") : c.T("PARRILLA PREVISTA", "PROJECTED GRID"),
-                  d.year + 1);
+    std::string head = strf("%s %d", d.finalised ? c.T("FINAL GRID") : c.T("PROJECTED GRID"),
+                            d.year + 1);
     y += section_title(c, c.area.x, y, head,
-                       d.finalised ? (d.grid_reveal ? c.T("R: repetir la presentación", "R: replay the reveal") : "")
-                                   : c.T("con los fichajes de hoy", "with today's deals"));
+                       d.finalised ? (d.grid_reveal ? c.T("R: replay the reveal") : "")
+                                   : c.T("with today's deals"));
     float gap = 14 * k, w = (c.area.w - gap) / 2, h = 142 * k;
     for (size_t i = 0; i < d.grid.size(); ++i) {
         const UiTeam &t = d.grid[i];
@@ -3106,7 +3084,7 @@ float page_grid(const Ctx &c, float y0)
             ui::Tag st = ui::strategy_tag(t.strategy);
             float nx = x + 18 * k + ui::text_w(c.p, ui::ts(19 * k, 0xFFFFFFFF, ov::align::left, 0.8f * k), t.name) + 12 * k;
             if (nx + 150 * k < x + w - 110 * k)
-                ui::tag(c.p, nx, cy + lh / 2 - 10 * k, c.T(st.es, st.en), st.col, k, 10, true);
+                ui::tag(c.p, nx, cy + lh / 2 - 10 * k, c.T(st.en), st.col, k, 10, true);
         }
         char rank[16];
         std::snprintf(rank, sizeof rank, "P%d", t.rank);
@@ -3121,27 +3099,46 @@ float page_grid(const Ctx &c, float y0)
                 float pa = 0.25f + 0.25f * ui::pulse(2.2f, static_cast<float>(i) * 0.13f);
                 ui::dashed_rect(c.p, x + 54 * k, sy, 190 * k, 28 * k, k, ui::alpha(0xFFFFFFFF, pa + 0.15f));
                 ov::text(c.p, x + 149 * k, sy + 14 * k, ui::ts(12.5f * k, ui::kText2, ov::align::center | ov::align::middle, 1.6f * k),
-                         c.T("POR DECIDIR", "TO BE DECIDED"));
+                         c.T("TO BE DECIDED"));
                 continue;
             }
             uint32_t nc = seat.player ? ui::kGold : name_hov == s ? 0xFFFFFFFF : ui::kText;
-            std::string shown = ui::fit(c.p, ui::ts(18 * k), seat.name, w - 190 * k);
+            // 1.2.6: the TO RENEW tag (and the seat's game state beside it) take the room right of the name
+            float renew_left = x + w - 72 * k;
+            float name_w = w - 190 * k;
+            if (seat.renew) {
+                const char *rl = c.T("TO RENEW");
+                ov::TextStyle rs = ui::ts(11 * k, 0, ov::align::left | ov::align::middle, 1.3f * k);
+                renew_left = x + w - 72 * k - (ui::text_w(c.p, rs, rl) + 22 * k + 21 * k * 0.32f) - 8 * k;
+                float room = renew_left - 8 * k;
+                if (seat.game >= 0) {
+                    const char *gs0 = seat.game >= 2 ? c.T("IN THE GAME") : c.T("PENDING");
+                    room -= 12 * k + ui::text_w(c.p, ui::ts(11 * k, 0, ov::align::right | ov::align::middle, 1.2f * k), gs0) + 24 * k;
+                }
+                name_w = std::min(name_w, std::max(0.0f, room - (x + 56 * k)));
+            }
+            std::string shown = ui::fit(c.p, ui::ts(18 * k), seat.name, name_w);
             ov::text(c.p, x + 56 * k, sy + 14 * k, ui::ts(18 * k, nc, ov::align::left | ov::align::middle), shown);
             if (name_hov == s)
                 ov::rect(c.p, x + 56 * k, sy + 25 * k, ui::text_w(c.p, ui::ts(18 * k), shown), 1.2f * k, 0xFFFFFFA0);
+            // 1.2.6: the player's seat with his contract running out: TO RENEW, left of the YOU tag
+            if (seat.renew)
+                ui::tag(c.p, renew_left, sy + 3 * k, c.T("TO RENEW"), ui::kAmber, k, 11, true);
+            float end_w = 0; // 1.2.6: the last tag's room, more than English needs in some languages
             if (seat.player) {
                 ui::glow(c.p, x + w - 46 * k, sy + 14 * k, 40 * k, 0xFFD60A40);
-                ui::tag(c.p, x + w - 72 * k, sy + 3 * k, c.T("TÚ", "YOU"), ui::kGold, k, 11, true);
+                ui::tag(c.p, x + w - 72 * k, sy + 3 * k, c.T("YOU"), ui::kGold, k, 11, true);
             } else if (seat.fresh) {
+                end_w = std::max(80 * k, ui::tag_w(c.p, c.T("page_grid|NEW"), k, 11) + 8 * k);
                 ui::glow(c.p, x + w - 50 * k, sy + 14 * k, 40 * k, 0x30D15840);
-                ui::tag(c.p, x + w - 80 * k, sy + 3 * k, c.T("NUEVO", "NEW"), ui::kGreen, k, 11, true);
+                ui::tag(c.p, x + w - end_w, sy + 3 * k, c.T("page_grid|NEW"), ui::kGreen, k, 11, true);
             }
             // 1.1.4: the seat in the game, once written: waiting for the game to show it, or confirmed there
             if (seat.game >= 0) {
                 bool ok = seat.game >= 2;
-                const char *gs = ok ? c.T("EN EL JUEGO", "IN THE GAME") : c.T("PENDIENTE", "PENDING");
+                const char *gs = ok ? c.T("IN THE GAME") : c.T("PENDING");
                 uint32_t gc = ok ? ui::kGreen : ui::kAmber;
-                float gx = x + w - (seat.player || seat.fresh ? 100 : 18) * k;
+                float gx = seat.renew ? renew_left - 12 * k : x + w - std::max((seat.player || seat.fresh ? 100 : 18) * k, end_w + 12 * k);
                 ov::TextStyle gts = ui::ts(11 * k, gc, ov::align::right | ov::align::middle, 1.2f * k);
                 ov::text(c.p, gx, sy + 14 * k, gts, gs);
                 float dx = gx - ui::text_w(c.p, gts, gs) - 10 * k;
@@ -3162,8 +3159,8 @@ float page_drivers(const Ctx &c, float y0, bool free_agents)
     const std::vector<UiDriver> &all = free_agents ? d.free_agents : d.drivers;
     float k = c.k, y = y0;
     if (all.empty())
-        return empty_state(c, y0, free_agents ? ui::Icon::free : ui::Icon::drivers, c.T("Nadie en la lista", "Nobody on the list"),
-                           c.T("Todos los pilotos tienen equipo.", "Every driver has a seat."));
+        return empty_state(c, y0, free_agents ? ui::Icon::free : ui::Icon::drivers, c.T("Nobody on the list"),
+                           c.T("Every driver has a seat."));
     // the search, the filter and the order the player picked: worked out again only when one of them or the data
     // changes, not every frame (the list points into g_ov, which a new version replaces)
     struct Cache {
@@ -3188,11 +3185,11 @@ float page_drivers(const Ctx &c, float y0, bool free_agents)
                 cache.list.push_back(&u);
         }
     }
-    static const std::vector<std::pair<const char *, const char *>> grid_sorts = {
-        {"VALOR", "VALUE"}, {"EDAD", "AGE"}, {"CONTRATO", "CONTRACT"}, {"TENDENCIA", "TREND"}, {"NOMBRE", "NAME"}};
-    static const std::vector<std::pair<const char *, const char *>> free_sorts = {
-        {"POTENCIAL", "POTENTIAL"}, {"NIVEL", "LEVEL"}, {"EDAD", "AGE"}, {"NOMBRE", "NAME"}};
-    y += toolbar(c, y, free_agents ? free_sorts : grid_sorts, cache.teams, static_cast<int>(cache.list.size()), "pilotos", "drivers");
+    static const std::vector<const char *> grid_sorts_en = {
+        "VALUE", "AGE", "CONTRACT", "TREND", "NAME"};
+    static const std::vector<const char *> free_sorts_en = {
+        "POTENTIAL", "LEVEL", "AGE", "NAME"};
+    y += toolbar(c, y, free_agents ? free_sorts_en : grid_sorts_en, cache.teams, static_cast<int>(cache.list.size()), "drivers");
     if (stale()) { // the toolbar may have changed the order or the filter: the next frame filters again
         int key = ui4::sort_key;
         std::stable_sort(cache.list.begin(), cache.list.end(), [&](const UiDriver *a, const UiDriver *b) {
@@ -3211,8 +3208,8 @@ float page_drivers(const Ctx &c, float y0, bool free_agents)
     }
     const std::vector<const UiDriver *> &list = cache.list;
     if (list.empty())
-        return y - y0 + empty_state(c, y, ui::Icon::drivers, c.T("Nadie coincide", "Nobody matches"),
-                                    c.T("Prueba otra búsqueda u otro filtro.", "Try another search or filter."));
+        return y - y0 + empty_state(c, y, ui::Icon::drivers, c.T("Nobody matches"),
+                                    c.T("Try another search or filter."));
     // column header. 1.1.3: the columns spread over the whole width (they stopped at 1100 px and left the right of a
     // wide panel empty); the name and the value bar take most of the room a larger panel adds
     std::vector<float> col = ui::columns(c.area.x + 14 * k, c.area.w - 14 * k,
@@ -3225,17 +3222,17 @@ float page_drivers(const Ctx &c, float y0, bool free_agents)
         ov::TextStyle hs = ui::ts(12 * k, ui::kText2, ov::align::left | ov::align::middle, 1.6f * k);
         float hy = y + 16 * k;
         ov::text(c.p, cx_rank + 18 * k, hy, ui::ts(12 * k, ui::kText2, ov::align::center | ov::align::middle, 1.6f * k), "#");
-        ov::text(c.p, cx_name, hy, hs, c.T("PILOTO", "DRIVER"));
-        ov::text(c.p, cx_team, hy, hs, free_agents ? c.T("ÚLTIMO", "LAST") : c.T("EQUIPO", "TEAM"));
-        ov::text(c.p, cx_age, hy, hs, c.T("EDAD", "AGE"));
-        ov::text(c.p, cx_val, hy, hs, free_agents ? c.T("NIVEL / POTENCIAL", "LEVEL / POTENTIAL") : c.T("VALOR", "VALUE"));
+        ov::text(c.p, cx_name, hy, hs, c.T("DRIVER"));
+        ov::text(c.p, cx_team, hy, hs, free_agents ? c.T("LAST") : c.T("TEAM"));
+        ov::text(c.p, cx_age, hy, hs, c.T("AGE"));
+        ov::text(c.p, cx_val, hy, hs, free_agents ? c.T("LEVEL / POTENTIAL") : c.T("VALUE"));
         if (!free_agents) {
-            ov::text(c.p, cx_trend, hy, hs, c.T("TENDENCIA", "TREND"));
-            ov::text(c.p, cx_con, hy, hs, c.T("CONTRATO", "CONTRACT"));
+            ov::text(c.p, cx_trend, hy, hs, c.T("TREND"));
+            ov::text(c.p, cx_con, hy, hs, c.T("CONTRACT"));
             if (cx_sal + 60 * k < c.area.x + c.area.w)
-                ov::text(c.p, cx_sal, hy, hs, c.T("SUELDO", "SALARY"));
+                ov::text(c.p, cx_sal, hy, hs, c.T("SALARY"));
         } else {
-            ov::text(c.p, cx_trend, hy, hs, c.T("PAPEL", "ROLE")); // 1.1.0 phase 6: reserve or academy driver
+            ov::text(c.p, cx_trend, hy, hs, c.T("ROLE")); // 1.1.0 phase 6: reserve or academy driver
         }
     }
     y += 40 * k;
@@ -3269,21 +3266,24 @@ float page_drivers(const Ctx &c, float y0, bool free_agents)
             ov::text(c.p, cx_name, my, ui::ts(18 * k, ui::kText, ov::align::left | ov::align::middle), ui::fit(c.p, ui::ts(18 * k), u.name, name_w));
             // badges after the name (1.1.3: the player's own row first, marked YOU)
             float bx = cx_name + std::min(ui::text_w(c.p, ui::ts(18 * k), u.name), name_w) + 10 * k;
-            if (u.player && u.name != c.T("Tú", "You"))
-                bx += ui::tag(c.p, bx, my - 10 * k, c.T("TÚ", "YOU"), ui::kRed, k, 10, true) + 4 * k;
+            if (u.player && u.name != c.T("You"))
+                bx += ui::tag(c.p, bx, my - 10 * k, c.T("YOU"), ui::kRed, k, 10, true) + 4 * k;
             if (u.pressure)
-                bx += ui::tag(c.p, bx, my - 10 * k, c.T("PRESIÓN", "PRESSURE"), ui::kDanger, k, 10) + 4 * k;
-            if (u.clause && bx < cx_team - 80 * k)
-                bx += ui::tag(c.p, bx, my - 10 * k, c.T("CLÁUSULA", "CLAUSE"), 0xFF375FFF, k, 10) + 4 * k;
-            if (u.feud && bx < cx_team - 70 * k)
-                bx += ui::tag(c.p, bx, my - 10 * k, c.T("RIVAL", "FEUD"), 0xBF5AF2FF, k, 10) + 4 * k;
-            if (!u.trait.empty() && bx < cx_team - 90 * k) {
+                bx += ui::tag(c.p, bx, my - 10 * k, c.T("PRESSURE"), ui::kDanger, k, 10) + 4 * k;
+            // 1.2.6: a tag that would run into the team isn't drawn (some languages' are longer)
+            auto fits = [&](const char *label, float room) { return bx + std::max(room, ui::tag_w(c.p, label, k, 10) - 10 * k) < cx_team; };
+            if (u.clause && fits(c.T("CLAUSE"), 80 * k))
+                bx += ui::tag(c.p, bx, my - 10 * k, c.T("CLAUSE"), 0xFF375FFF, k, 10) + 4 * k;
+            if (u.feud && fits(c.T("page_drivers|FEUD"), 70 * k))
+                bx += ui::tag(c.p, bx, my - 10 * k, c.T("page_drivers|FEUD"), 0xBF5AF2FF, k, 10) + 4 * k;
+            if (!u.trait.empty()) {
                 ui::Tag tt = ui::trait_tag(u.trait);
-                ui::tag(c.p, bx, my - 10 * k, c.T(tt.es, tt.en), tt.col, k, 10);
+                if (fits(c.T(tt.en), 90 * k))
+                    ui::tag(c.p, bx, my - 10 * k, c.T(tt.en), tt.col, k, 10);
             }
             if (free_agents) {
                 ov::text(c.p, cx_team, my, ui::ts(15 * k, ui::kText2, ov::align::left | ov::align::middle),
-                         u.last_team.empty() ? std::string(u.kind == "f2" ? "F2" : u.kind == "legend" ? c.T("leyenda", "legend") : "-") : u.last_team);
+                         u.last_team.empty() ? std::string(u.kind == "f2" ? c.T("F2") : u.kind == "legend" ? c.T("legend") : "-") : u.last_team);
             } else {
                 ui::team_chip(c.p, cx_team, my - 12 * k, u.code, u.col, k);
             }
@@ -3310,7 +3310,7 @@ float page_drivers(const Ctx &c, float y0, bool free_agents)
                 ui::tag(c.p, cx_trend, my - 10 * k, u.role_code, 0xFFB547FF, k, 10, true);
             } else if (free_agents && !u.role.empty()) {
                 bool reserve = u.role == "reserve";
-                float tw = ui::tag(c.p, cx_trend, my - 10 * k, reserve ? c.T("RESERVA", "RESERVE") : c.T("ACADEMIA", "ACADEMY"),
+                float tw = ui::tag(c.p, cx_trend, my - 10 * k, reserve ? c.T("RESERVE") : c.T("ACADEMY"),
                                    reserve ? 0x40C8E0FF : 0x32D74BFF, k, 10, reserve);
                 ui::team_chip(c.p, cx_trend + tw + 8 * k, my - 11 * k, u.role_code, u.role_col, k, 22);
             }
@@ -3347,20 +3347,17 @@ float page_contracts(const Ctx &c, float y0)
             teams.push_back(u.team);
             shown += ui4::matches(u.name, u.team, u.trait);
         }
-        y0 += toolbar(c, y0, {}, teams, shown, "pilotos", "drivers");
+        y0 += toolbar(c, y0, {}, teams, shown, "drivers");
     }
     struct Group {
         int from, to;
-        std::string es, en, sub_es, sub_en;
+        std::string title, sub; // shown as they are (made with c.T)
         uint32_t col;
     };
     Group groups[] = {
-        {0, d.year, "TERMINAN EN " + std::to_string(d.year), "OUT OF CONTRACT AFTER " + std::to_string(d.year),
-         "Libres para firmar con otro", "Free to sign elsewhere", ui::kDanger},
-        {d.year + 1, d.year + 1, "TERMINAN EN " + std::to_string(d.year + 1), "OUT OF CONTRACT AFTER " + std::to_string(d.year + 1),
-         "El próximo verano en el mercado", "On the market next summer", ui::kAmber},
-        {d.year + 2, 9999, "ATADOS HASTA " + std::to_string(d.year + 2) + " O MÁS", "SIGNED TO " + std::to_string(d.year + 2) + " AND BEYOND",
-         "A salvo por ahora", "Safe for now", ui::kGreen},
+        {0, d.year, c.T("OUT OF CONTRACT AFTER ") + std::to_string(d.year), c.T("Free to sign elsewhere"), ui::kDanger},
+        {d.year + 1, d.year + 1, c.T("OUT OF CONTRACT AFTER ") + std::to_string(d.year + 1), c.T("On the market next summer"), ui::kAmber},
+        {d.year + 2, 9999, c.T("SIGNED TO ") + std::to_string(d.year + 2) + c.T(" AND BEYOND"), c.T("Safe for now"), ui::kGreen},
     };
     // three columns, like a board on the wall of the team's office
     float gap = 16 * k, cw = (c.area.w - 2 * gap) / 3, bottom = y0;
@@ -3380,8 +3377,8 @@ float page_contracts(const Ctx &c, float y0)
             ui::glow(c.p, x + cw - 40 * k, y + 30 * k, 140 * k, ui::alpha(g.col, 0.25f));
             ov::rect(c.p, x, y, cw, 3 * k, g.col);
             ov::text(c.p, x + 18 * k, y + 20 * k, ui::ts(13 * k, ui::kText, ov::align::left | ov::align::top, 1.6f * k),
-                     ui::fit(c.p, ui::ts(13 * k, ui::kText, ov::align::left | ov::align::top, 1.6f * k), c.es ? g.es : g.en, cw - 90 * k));
-            ov::text(c.p, x + 18 * k, y + 46 * k, ui::ts(14.5f * k, ui::kText2), c.es ? g.sub_es : g.sub_en);
+                     ui::fit(c.p, ui::ts(13 * k, ui::kText, ov::align::left | ov::align::top, 1.6f * k), g.title, cw - 90 * k));
+            ov::text(c.p, x + 18 * k, y + 46 * k, ui::ts(14.5f * k, ui::kText2), ui::fit(c.p, ui::ts(14.5f * k), g.sub, cw - 90 * k));
             ov::text(c.p, x + cw - 20 * k, y + hh / 2, ui::lifted(ui::ts(44 * k, g.col, ov::align::right | ov::align::middle), k),
                      std::to_string(c.count(static_cast<int>(list.size()))));
         }
@@ -3408,7 +3405,7 @@ float page_contracts(const Ctx &c, float y0)
         if (list.empty()) {
             if (c.visible(y, 40 * k)) {
                 ui::dashed_rect(c.p, x, y, cw, 46 * k, k, 0xFFFFFF22);
-                ov::text(c.p, x + cw / 2, y + 23 * k, ui::ts(14 * k, ui::kMuted, ov::align::center | ov::align::middle), c.T("Nadie.", "Nobody."));
+                ov::text(c.p, x + cw / 2, y + 23 * k, ui::ts(14 * k, ui::kMuted, ov::align::center | ov::align::middle), c.T("Nobody."));
             }
             y += 54 * k;
         }
@@ -3431,8 +3428,8 @@ float page_stock(const Ctx &c, float y0)
             list.push_back(&u);
         std::sort(list.begin(), list.end(), [](const UiDriver *a, const UiDriver *b) { return a->trend > b->trend; });
     }
-    y += section_title(c, c.area.x, y, c.T("BOLSA DE PILOTOS", "DRIVER STOCK"),
-                       c.T("cambio de valor en la última carrera", "value change over the last race"));
+    y += section_title(c, c.area.x, y, c.T("DRIVER STOCK"),
+                       c.T("value change over the last race"));
     float maxv = 0.5f;
     for (const UiDriver *u : list)
         maxv = std::max(maxv, std::fabs(u->trend));
@@ -3442,9 +3439,9 @@ float page_stock(const Ctx &c, float y0)
     // the axis: falling on the left, rising on the right
     if (c.visible(y, 30 * k)) {
         ov::text(c.p, chart_x + 4 * k, y + 10 * k, ui::ts(12 * k, ui::kDangerText, ov::align::left | ov::align::middle, 1.6f * k),
-                 c.T("BAJAN", "FALLING"));
+                 c.T("FALLING"));
         ov::text(c.p, chart_x + chart_w - 4 * k, y + 10 * k, ui::ts(12 * k, ui::kGreen, ov::align::right | ov::align::middle, 1.6f * k),
-                 c.T("SUBEN", "RISING"));
+                 c.T("RISING"));
         ov::text(c.p, mid, y + 10 * k, ui::ts(12 * k, ui::kMuted, ov::align::center | ov::align::middle), "0");
     }
     y += 26 * k;
@@ -3469,11 +3466,11 @@ float page_stock(const Ctx &c, float y0)
                 ov::gradient(c.p, c.area.x, y, name_w, h, 0xE1060022, 0xE1060000, true, 7 * k);
             ui::team_chip(c.p, c.area.x, y + 6 * k, u->code, u->col, k);
             ov::TextStyle ns = ui::ts(16 * k, ui::kText, ov::align::left | ov::align::middle);
-            bool you_tag = u->player && u->name != c.T("Tú", "You");
+            bool you_tag = u->player && u->name != c.T("You");
             std::string shown = ui::fit(c.p, ns, u->name, name_w - (you_tag ? 130 : 80) * k);
             ov::text(c.p, c.area.x + 66 * k, y + h / 2, ns, shown);
             if (you_tag) // 1.1.3: the player is on the chart too
-                ui::tag(c.p, c.area.x + 74 * k + ui::text_w(c.p, ns, shown), y + h / 2 - 10 * k, c.T("TÚ", "YOU"), ui::kRed, k, 10, true);
+                ui::tag(c.p, c.area.x + 74 * k + ui::text_w(c.p, ns, shown), y + h / 2 - 10 * k, c.T("YOU"), ui::kRed, k, 10, true);
             float len = (chart_w / 2 - 6 * k) * std::fabs(u->trend) / maxv * c.grow();
             bool up = u->trend >= 0;
             uint32_t col = up ? ui::kGreen : ui::kDanger;
@@ -3503,11 +3500,10 @@ float page_f2(const Ctx &c, float y0)
     const OverlayData &d = g_ov;
     float k = c.k, y = y0;
     if (d.f2.empty())
-        return empty_state(c, y0, ui::Icon::f2, c.T("La F2 todavía no ha arrancado", "F2 hasn't started yet"),
-                           c.T("La clasificación aparece después de la primera carrera.", "The standings show after the first race."));
-    char head[64];
-    std::snprintf(head, sizeof head, "%s %d", c.T("CLASIFICACIÓN DE F2", "F2 STANDINGS"), d.year);
-    y += section_title(c, c.area.x, y, head, c.T("la cantera de la F1", "F1's waiting room"));
+        return empty_state(c, y0, ui::Icon::f2, c.T("F2 hasn't started yet"),
+                           c.T("The standings show after the first race."));
+    std::string head = strf("%s %d", c.T("F2 STANDINGS"), d.year);
+    y += section_title(c, c.area.x, y, head, c.T("F1's waiting room"));
     const uint32_t medals[3] = {ui::kGold, 0xC7C7CCFF, 0xD08B4CFF};
     size_t first_row = 0;
     // the podium: second, first, third
@@ -3538,8 +3534,7 @@ float page_f2(const Ctx &c, float y0)
                 ui::glow(c.p, bx + pw / 2, ny - 4 * k, 24 * k, ui::alpha(medals[i], 0.5f));
                 ov::text(c.p, bx + pw / 2, ny + 22 * k, ui::lifted(ui::ts(19 * k, ui::kText, ov::align::center | ov::align::middle), k),
                          ui::fit(c.p, ui::ts(19 * k), u.name, pw + 20 * k));
-                char sub[48];
-                std::snprintf(sub, sizeof sub, "%d %s  ·  %.0f %s", u.age, c.T("años", "y/o"), u.potential, c.T("pot.", "pot."));
+                std::string sub = strf("%d %s  ·  %.0f %s", u.age, c.T("y/o"), u.potential, c.T("pot."));
                 ov::text(c.p, bx + pw / 2, ny + 46 * k, ui::ts(14 * k, ui::kText2, ov::align::center | ov::align::middle), sub);
             }
         }
@@ -3561,13 +3556,11 @@ float page_f2(const Ctx &c, float y0)
             ov::text(c.p, c.area.x + 32 * k, y + h / 2, ui::ts(15 * k, podium ? 0x111111FF : ui::kText, ov::align::center | ov::align::middle),
                      std::to_string(pos));
             ov::text(c.p, c.area.x + 66 * k, y + h / 2, ui::ts(18 * k, ui::kText, ov::align::left | ov::align::middle), u.name);
-            char age[16];
-            std::snprintf(age, sizeof age, "%d %s", u.age, c.T("años", "y/o"));
+            std::string age = strf("%d %s", u.age, c.T("y/o"));
             ov::text(c.p, c.area.x + 430 * k, y + h / 2, ui::ts(15 * k, ui::kText2, ov::align::left | ov::align::middle), age);
             float bw = 240 * k, bx = c.area.x + c.area.w - bw - 100 * k;
             ui::bar(c.p, bx, y + h / 2 - 4 * k, bw, 8 * k, (u.potential - 55) / 45.0f * c.grow(), 0x64D2FFFF);
-            char v[24];
-            std::snprintf(v, sizeof v, "%.0f %s", u.potential, c.T("pot.", "pot."));
+            std::string v = strf("%.0f %s", u.potential, c.T("pot."));
             ov::text(c.p, c.area.x + c.area.w - 18 * k, y + h / 2, ui::ts(15 * k, ui::kText, ov::align::right | ov::align::middle), v);
         }
         y += h + 6 * k;
@@ -3581,15 +3574,13 @@ float page_scout(const Ctx &c, float y0)
     const OverlayData &d = g_ov;
     float k = c.k, y = y0;
     if (d.scout.empty())
-        return empty_state(c, y0, ui::Icon::scout, c.T("El ojeador no tiene nombres todavía", "The scout has no names yet"),
-                           c.T("La lista llega cuando hay pilotos disponibles para el año que viene.",
-                               "The list fills once drivers are available for next season."));
-    char head[64];
-    std::snprintf(head, sizeof head, "%s %d", d.scout_own ? c.T("TU SEGUNDO ASIENTO EN", "YOUR SECOND SEAT IN") : c.T("A QUIÉN SIGUE TU EQUIPO PARA", "YOUR TEAM'S RADAR FOR"),
-                  d.year + 1);
+        return empty_state(c, y0, ui::Icon::scout, c.T("The scout has no names yet"),
+                           c.T("The list fills once drivers are available for next season."));
+    std::string head = strf("%s %d", d.scout_own ? c.T("YOUR SECOND SEAT IN") : c.T("YOUR TEAM'S RADAR FOR"),
+                            d.year + 1);
     y += section_title(c, c.area.x, y, head,
-                       d.scout_own ? c.T("tú decides a quién fichas en My Team", "you sign them yourself in My Team")
-                                   : c.T("según el plan del equipo", "by the team's plan"));
+                       d.scout_own ? c.T("you sign them yourself in My Team")
+                                   : c.T("by the team's plan"));
     std::vector<const UiScout *> list;
     std::vector<std::string> teams;
     for (const UiScout &u : d.scout) {
@@ -3597,16 +3588,16 @@ float page_scout(const Ctx &c, float y0)
         if (ui4::matches(u.name, u.team, u.trait))
             list.push_back(&u);
     }
-    static const std::vector<std::pair<const char *, const char *>> sorts = {
-        {"ENCAJE", "FIT"}, {"NIVEL", "LEVEL"}, {"POTENCIAL", "POTENTIAL"}, {"EDAD", "AGE"}, {"NOMBRE", "NAME"}};
-    y += toolbar(c, y, sorts, teams, static_cast<int>(list.size()), "candidatos", "candidates");
+    static const std::vector<const char *> sorts_en = {
+        "FIT", "LEVEL", "POTENTIAL", "AGE", "NAME"};
+    y += toolbar(c, y, sorts_en, teams, static_cast<int>(list.size()), "candidates");
     int key = ui4::sort_key;
     std::stable_sort(list.begin(), list.end(), [&](const UiScout *a, const UiScout *b) {
         return key == 1 ? a->value > b->value : key == 2 ? a->potential > b->potential : key == 3 ? a->age < b->age
              : key == 4 ? a->name < b->name : a->fit > b->fit;
     });
-    const char *status_es[3] = {"LIBRE", "ACABA CONTRATO", "F2"}, *status_en[3] = {"FREE AGENT", "OUT OF CONTRACT", "F2"};
-    const char *interest_es[3] = {"DIFÍCIL", "ESCUCHA", "INTERESADO"}, *interest_en[3] = {"HARD SELL", "OPEN", "KEEN"};
+    const char *status_en[3] = {"FREE AGENT", "OUT OF CONTRACT", "F2"};
+    const char *interest_en[3] = {"HARD SELL", "OPEN", "page_scout|KEEN"};
     const uint32_t interest_col[3] = {ui::kDanger, ui::kAmber, ui::kGreen};
     float best = d.scout.front().fit;
     int rank = 0;
@@ -3627,13 +3618,12 @@ float page_scout(const Ctx &c, float y0)
             float x = c.area.x + 70 * k;
             ov::text(c.p, x, y + 22 * k, ui::ts(19 * k, ui::kText, ov::align::left | ov::align::middle), ui::fit(c.p, ui::ts(19 * k), u.name, 300 * k));
             int si = u.status == "free" ? 0 : u.status == "expiring" ? 1 : 2;
-            char sub[96];
-            std::snprintf(sub, sizeof sub, "%s  ·  %d %s%s%s", c.T(status_es[si], status_en[si]), u.age, c.T("años", "y/o"),
-                          u.team.empty() ? "" : "  ·  ", u.team.c_str());
+            std::string sub = strf("%s  ·  %d %s%s%s", c.T(status_en[si]), u.age, c.T("y/o"),
+                                   u.team.empty() ? "" : "  ·  ", u.team.c_str());
             ov::text(c.p, x, y + 50 * k, ui::ts(13.5f * k, ui::kText2, ov::align::left | ov::align::middle), sub);
             if (!u.trait.empty()) {
                 ui::Tag tt = ui::trait_tag(u.trait);
-                ui::tag(c.p, x + 330 * k, y + 12 * k, c.T(tt.es, tt.en), tt.col, k, 10);
+                ui::tag(c.p, x + 330 * k, y + 12 * k, c.T(tt.en), tt.col, k, 10);
             }
             // level and potential
             float bx = c.area.x + 480 * k, bw = 200 * k;
@@ -3647,14 +3637,14 @@ float page_scout(const Ctx &c, float y0)
             // the fit: how close to the scout's first choice
             float fx = c.area.x + 820 * k;
             if (fx + 200 * k < c.area.x + c.area.w - 160 * k) {
-                ov::text(c.p, fx, y + 22 * k, ui::ts(11 * k, ui::kMuted, ov::align::left | ov::align::middle, 1.2f * k), c.T("ENCAJE", "FIT"));
+                ov::text(c.p, fx, y + 22 * k, ui::ts(11 * k, ui::kMuted, ov::align::left | ov::align::middle, 1.2f * k), c.T("FIT"));
                 float f = std::clamp(1.0f - (best - u.fit) / 25.0f, 0.1f, 1.0f);
                 ui::meter(c.p, fx, y + 42 * k, 5, static_cast<int>(std::lround(f * 5)), 0x40C8E0FF, k);
             }
             // how keen he is
             int iv = std::clamp(u.interest, 0, 2);
-            float tw = ui::text_w(c.p, ui::ts(12 * k), c.T(interest_es[iv], interest_en[iv])) + 24 * k;
-            ui::tag(c.p, c.area.x + c.area.w - tw - 20 * k, my - 11 * k, c.T(interest_es[iv], interest_en[iv]), interest_col[iv], k, 12, true);
+            float tw = std::max(ui::text_w(c.p, ui::ts(12 * k), c.T(interest_en[iv])) + 44 * k, ui::tag_w(c.p, c.T(interest_en[iv]), k, 12) + 4 * k);
+            ui::tag(c.p, c.area.x + c.area.w - tw, my - 11 * k, c.T(interest_en[iv]), interest_col[iv], k, 12, true);
         }
         y += h + 8 * k;
     }
@@ -3670,8 +3660,8 @@ float page_staff(const Ctx &c, float y0)
         if (t.id != "#own") // My Team: the player runs it, no technical director of the market's
             list.push_back(&t);
     std::sort(list.begin(), list.end(), [](const UiTeam *a, const UiTeam *b) { return a->td_rating > b->td_rating; });
-    y += section_title(c, c.area.x, y, c.T("DIRECTORES TÉCNICOS", "TECHNICAL DIRECTORS"),
-                       c.T("cada invierno mueven el nivel del coche", "they move the car's level every winter"));
+    y += section_title(c, c.area.x, y, c.T("TECHNICAL DIRECTORS"),
+                       c.T("they move the car's level every winter"));
     float gap = 14 * k, w = (c.area.w - gap) / 2, h = 108 * k;
     for (size_t i = 0; i < list.size(); ++i) {
         const UiTeam &t = *list[i];
@@ -3706,10 +3696,10 @@ float page_staff(const Ctx &c, float y0)
         char v[8];
         std::snprintf(v, sizeof v, "%.0f", t.td_rating);
         ov::text(c.p, gx, gy - 2 * k, ui::ts(20 * k, ui::kText, ov::align::center | ov::align::middle), v);
-        ov::text(c.p, gx, gy + 24 * k, ui::ts(9.5f * k, ui::kMuted, ov::align::center | ov::align::middle, 1.2f * k), "TD");
+        ov::text(c.p, gx, gy + 24 * k, ui::ts(9.5f * k, ui::kMuted, ov::align::center | ov::align::middle, 1.2f * k), c.T("TD"));
         ov::text(c.p, x + 118 * k, cy + 24 * k, ui::ts(20 * k, ui::kText), ui::fit(c.p, ui::ts(20 * k), t.td, w - 230 * k));
         ov::text(c.p, x + 118 * k, cy + 56 * k, ui::ts(15 * k, ui::kText2), t.name);
-        const char *lvl = f > 0.8f ? c.T("ÉLITE", "ELITE") : f > 0.55f ? c.T("SÓLIDO", "STRONG") : f > 0.3f ? c.T("NORMAL", "AVERAGE") : c.T("FLOJO", "WEAK");
+        const char *lvl = f > 0.8f ? c.T("ELITE") : f > 0.55f ? c.T("STRONG") : f > 0.3f ? c.T("AVERAGE") : c.T("WEAK");
         ui::tag(c.p, x + 118 * k, cy + 78 * k, lvl, gc, k, 10);
         char pos[8];
         std::snprintf(pos, sizeof pos, "#%d", static_cast<int>(i) + 1);
@@ -3769,7 +3759,7 @@ float followed_card(const Ctx &c, float x, float y, float w, const UiFollowed &u
         ov::TextStyle ms = ui::ts(14 * k, mc, ov::align::right | ov::align::middle);
         ov::text(c.p, rx, y + head / 2 - 8 * k, ms, mv);
         ov::text(c.p, rx, y + head / 2 + 9 * k, ui::ts(12 * k, ui::kMuted, ov::align::right | ov::align::middle),
-                 c.T("desde el último GP", "since the last GP"));
+                 c.T("since the last GP"));
         rx -= 130 * k;
     }
     odds_bar(c, rx - 172 * k, y + head / 2, 172 * k, u.interest);
@@ -3780,33 +3770,32 @@ float followed_card(const Ctx &c, float x, float y, float w, const UiFollowed &u
         float ly = y + head + 6 * k + s * line + line / 2;
         ov::TextStyle dn = ui::ts(15 * k, ui::kText2, ov::align::left | ov::align::middle);
         if (seat.id.empty()) {
-            ov::text(c.p, cx, ly, ui::ts(15 * k, ui::kGreen, ov::align::left | ov::align::middle), c.T("Asiento libre", "Open seat"));
+            ov::text(c.p, cx, ly, ui::ts(15 * k, ui::kGreen, ov::align::left | ov::align::middle), c.T("Open seat"));
             continue;
         }
         ov::text(c.p, cx, ly, dn, ui::fit(c.p, dn, seat.name, 200 * k));
         float tx = cx + 216 * k;
-        char until[40];
-        std::snprintf(until, sizeof until, "%s %d", c.T("contrato hasta", "contract until"), seat.contract);
+        std::string until = strf("%s %d", c.T("contract until"), seat.contract);
         ov::TextStyle us = ui::ts(13 * k, ui::kMuted, ov::align::left | ov::align::middle);
         ov::text(c.p, tx, ly, us, until);
         tx += ui::text_w(c.p, us, until) + 14 * k;
         std::string label;
         uint32_t col = 0;
         if (seat.state == 1) {
-            label = c.T("PUEDE QUEDAR LIBRE", "COULD OPEN");
+            label = c.T("COULD OPEN");
             col = ui::kAmber;
         } else if (seat.state == 2) {
-            label = seat.to.empty() ? c.T("SE VA", "LEAVING") : std::string(c.T("SE VA A ", "OFF TO ")) + seat.to;
+            label = seat.to.empty() ? c.T("LEAVING") : std::string(c.T("OFF TO ")) + seat.to;
             col = ui::kDanger;
         } else if (seat.state == 3) {
-            label = c.T("RENOVADO", "RENEWED");
+            label = c.T("RENEWED");
             col = ui::kBlue;
         }
         if (!label.empty())
             tx += ui::tag(c.p, tx, ly - 10 * k, ui::fit(c.p, ui::ts(10 * k), label, x + w - tx - 40 * k), col, k, 10) + 12 * k;
         // a seat that opens, and the driver already signed for next season
         if ((seat.state == 1 || seat.state == 2) && !u.coming.empty()) {
-            std::string in = std::string(c.T("llega ", "in: ")) + u.coming;
+            std::string in = std::string(c.T("in: ")) + u.coming;
             ov::text(c.p, tx, ly, us, ui::fit(c.p, us, in, x + w - tx - 16 * k));
         }
     }
@@ -3819,9 +3808,8 @@ float page_future(const Ctx &c, float y0)
     const UiFuture &f = d.future;
     float k = c.k, y = y0;
     if (!f.on)
-        return empty_state(c, y0, ui::Icon::future, c.T("Tu futuro, todavía en blanco", "Your future is still a blank page"),
-                           c.T("El mercado te conocerá en cuanto vuelvas a Team HQ con la parrilla cargada.",
-                               "The market gets to know you once you're back at Team HQ with the grid loaded."));
+        return empty_state(c, y0, ui::Icon::future, c.T("Your future is still a blank page"),
+                           c.T("The market gets to know you once you're back at Team HQ with the grid loaded."));
     // the head: who you are, what you're worth, your contract and how things stand with your team
     {
         float h = 150 * k;
@@ -3840,47 +3828,47 @@ float page_future(const Ctx &c, float y0)
         if (!f.code.empty())
             cx += ui::team_chip(c.p, cx, y + 70 * k, f.code, f.col, k, 24) + 10 * k;
         ov::text(c.p, cx, y + 82 * k, ui::ts(16 * k, ui::kText2, ov::align::left | ov::align::middle),
-                 f.team.empty() ? std::string(c.T("Sin equipo", "No team")) : f.team);
+                 f.team.empty() ? std::string(c.T("No team")) : f.team);
         // the tags: your word to the press, the team's confidence, reinforcements asked for
         float tx = x, ty = y + 112 * k;
-        const char *word = f.loyalty > 0 ? c.T("COMPROMETIDO", "COMMITTED") : f.loyalty < 0 ? c.T("ESCUCHA OFERTAS", "LISTENING TO OFFERS") : nullptr;
+        const char *word = f.loyalty > 0 ? c.T("COMMITTED") : f.loyalty < 0 ? c.T("LISTENING TO OFFERS") : nullptr;
         if (word)
             tx += ui::tag(c.p, tx, ty, word, f.loyalty > 0 ? ui::kBlue : ui::kAmber, k, 11) + 8 * k;
-        const char *conf = f.comfort >= 2 ? c.T("EL EQUIPO CONFÍA EN TI", "YOUR TEAM BACKS YOU")
-                           : f.comfort == 1 ? c.T("BUENA RELACIÓN CON EL EQUIPO", "GOOD TERMS WITH THE TEAM")
-                           : f.comfort == -1 ? c.T("TENSIÓN CON EL EQUIPO", "TENSION WITH THE TEAM")
-                           : f.comfort <= -2 ? c.T("EL EQUIPO DUDA DE TI", "YOUR TEAM HAS DOUBTS")
+        const char *conf = f.comfort >= 2 ? c.T("YOUR TEAM BACKS YOU")
+                           : f.comfort == 1 ? c.T("GOOD TERMS WITH THE TEAM")
+                           : f.comfort == -1 ? c.T("TENSION WITH THE TEAM")
+                           : f.comfort <= -2 ? c.T("YOUR TEAM HAS DOUBTS")
                                              : nullptr;
         if (conf)
             tx += ui::tag(c.p, tx, ty, conf, f.comfort > 0 ? ui::kGreen : ui::kDanger, k, 11) + 8 * k;
         if (f.push)
-            tx += ui::tag(c.p, tx, ty, c.T("PIDES REFUERZOS", "REINFORCEMENTS ASKED"), ui::kRed, k, 11) + 8 * k;
+            tx += ui::tag(c.p, tx, ty, c.T("REINFORCEMENTS ASKED"), ui::kRed, k, 11) + 8 * k;
         // the numbers, on the right
         struct Num {
             std::string v;
-            const char *es, *en;
+            const char *en;
         };
         char val[16], pot[16];
         std::snprintf(val, sizeof val, "%.0f", f.value);
         std::snprintf(pot, sizeof pot, "%.0f", f.potential);
         // the game's rating first (its ratings screen's number), when it was read
-        Num nums[4] = {{f.game_rating > 0 ? std::to_string(f.game_rating) : std::string(), "VALORACIÓN", "RATING"},
-                       {val, "VALOR DE MERCADO", "MARKET VALUE"},
-                       {pot, "POTENCIAL", "POTENTIAL"},
-                       {f.contract > 0 ? std::to_string(f.contract) : std::string("-"), "CONTRATO HASTA", "CONTRACT UNTIL"}};
+        Num nums[4] = {{f.game_rating > 0 ? std::to_string(f.game_rating) : std::string(), "RATING"},
+                       {val, "MARKET VALUE"},
+                       {pot, "POTENTIAL"},
+                       {f.contract > 0 ? std::to_string(f.contract) : std::string("-"), "CONTRACT UNTIL"}};
         float nx = c.area.x + c.area.w - 28 * k;
         for (int i = 3; i >= 0; --i) {
             if (nums[i].v.empty())
                 continue;
             ov::TextStyle vs = ui::lifted(ui::ts(38 * k, ui::kText, ov::align::right | ov::align::top), k);
             ov::text(c.p, nx, y + 34 * k, vs, nums[i].v);
-            ov::text(c.p, nx, y + 88 * k, ui::ts(11 * k, ui::kMuted, ov::align::right | ov::align::top, 1.4f * k), c.T(nums[i].es, nums[i].en));
+            ov::text(c.p, nx, y + 88 * k, ui::ts(11 * k, ui::kMuted, ov::align::right | ov::align::top, 1.4f * k), c.T(nums[i].en));
             nx -= std::max(ui::text_w(c.p, vs, nums[i].v), 120 * k) + 36 * k;
         }
         // 1.1.4: the season so far, between your name and your numbers
         float sx0 = c.area.x + std::max(c.area.w * 0.30f, 360 * k), sx1 = nx + 16 * k;
         if (f.values.size() >= 2 && sx1 - sx0 >= 160 * k) {
-            ov::text(c.p, sx0, y + 30 * k, ui::ts(11 * k, ui::kMuted, ov::align::left | ov::align::top, 1.4f * k), c.T("TU TEMPORADA", "YOUR SEASON"));
+            ov::text(c.p, sx0, y + 30 * k, ui::ts(11 * k, ui::kMuted, ov::align::left | ov::align::top, 1.4f * k), c.T("YOUR SEASON"));
             sparkline(c.p, sx0, y + 54 * k, sx1 - sx0, 56 * k, f.values, f.col ? ui::vivid(f.col) : ui::kRed, k, c.grow());
         }
         y += h + 24 * k;
@@ -3892,14 +3880,14 @@ float page_future(const Ctx &c, float y0)
     if (!f.followed.empty()) {
         char note[32];
         std::snprintf(note, sizeof note, "%d / 3", static_cast<int>(f.followed.size()));
-        ly += section_title(c, c.area.x, ly, c.T("EN SEGUIMIENTO", "FOLLOWING"), note, lw);
+        ly += section_title(c, c.area.x, ly, c.T("FOLLOWING"), note, lw);
         for (const UiFollowed &u : f.followed)
             ly += followed_card(c, c.area.x, ly, lw, u) + 10 * k;
         ly += 14 * k;
     }
-    ly += section_title(c, c.area.x, ly, c.T("QUIÉN TE QUIERE", "WHO WANTS YOU"),
-                        f.followed.size() < 3 ? c.T("P: seguir el equipo elegido", "P: follow the picked team")
-                                              : c.T("interés de cada equipo", "each team's interest"),
+    ly += section_title(c, c.area.x, ly, c.T("WHO WANTS YOU"),
+                        f.followed.size() < 3 ? c.T("P: follow the picked team")
+                                              : c.T("each team's interest"),
                         lw);
     for (const UiSuitor &s : f.suitors) {
         float h = 52 * k;
@@ -3916,32 +3904,31 @@ float page_future(const Ctx &c, float y0)
             float x = c.area.x + 16 * k;
             ui::team_chip(c.p, x, ly + h / 2 - 11 * k, s.code, s.col, k, 22);
             ov::text(c.p, x + 70 * k, ly + h / 2, ui::ts(16 * k, ui::kText, ov::align::left | ov::align::middle), ui::fit(c.p, ui::ts(16 * k), s.name, 170 * k));
-            const char *st_es = own ? "TE QUIERE RETENER" : s.status == "keen" ? "MUY INTERESADO" : s.status == "watching" ? "TE SIGUE" : "FRÍO";
-            const char *st_en = own ? "WANTS TO KEEP YOU" : s.status == "keen" ? "KEEN" : s.status == "watching" ? "WATCHING" : "COOL";
+            const char *st_en = own ? "WANTS TO KEEP YOU" : s.status == "keen" ? "page_future|KEEN" : s.status == "watching" ? "WATCHING" : "COOL";
             uint32_t sc = own ? ui::kBlue : s.status == "keen" ? ui::kGreen : s.status == "watching" ? ui::kAmber : 0x8E9AAFFF;
-            float tw = ui::tag(c.p, x + 250 * k, ly + h / 2 - 10 * k, c.T(st_es, st_en), sc, k, 10);
+            float tw = ui::tag(c.p, x + 250 * k, ly + h / 2 - 10 * k, c.T(st_en), sc, k, 10);
             if (s.open && !own)
-                tw += 8 * k + ui::tag(c.p, x + 258 * k + tw, ly + h / 2 - 10 * k, c.T("ASIENTO LIBRE", "SEAT OPEN"), ui::kGreen, k, 10, true);
+                tw += 8 * k + ui::tag(c.p, x + 258 * k + tw, ly + h / 2 - 10 * k, c.T("SEAT OPEN"), ui::kGreen, k, 10, true);
             if (following)
-                ui::tag(c.p, x + 258 * k + tw, ly + h / 2 - 10 * k, c.T("SIGUES", "FOLLOWED"), ui::kGold, k, 10, true);
+                ui::tag(c.p, x + 258 * k + tw, ly + h / 2 - 10 * k, c.T("FOLLOWED"), ui::kGold, k, 10, true);
             float bx = c.area.x + lw - 190 * k;
             odds_bar(c, bx, ly + h / 2, 172 * k, s.interest);
         }
         ly += h + 8 * k;
     }
     if (f.suitors.empty())
-        ly += empty_note(c, c.area.x, ly, lw, ui::Icon::future, c.T("Nadie pregunta por ti todavía.", "Nobody is asking about you yet."));
-    ry += section_title(c, rx, ry, c.T("TU VALOR, CARRERA A CARRERA", "YOUR VALUE, RACE BY RACE"), {}, rw);
+        ly += empty_note(c, c.area.x, ly, lw, ui::Icon::future, c.T("Nobody is asking about you yet."));
+    ry += section_title(c, rx, ry, c.T("YOUR VALUE, RACE BY RACE"), {}, rw);
     if (c.visible(ry, 220 * k)) {
         Reveal r(c);
         UiDriverCard chart;
         chart.values = f.values;
         chart.values_last = f.values_last;
-        value_chart(c.p, rx, ry, rw, 220 * k, k, chart, c.es, c.grow());
+        value_chart(c.p, rx, ry, rw, 220 * k, k, chart, c.lang, c.grow());
     }
     ry += 236 * k;
     if (f.own_team) {
-        ry += section_title(c, rx, ry, c.T("TU EQUIPO FRENTE AL RESTO", "YOUR TEAM AGAINST THE REST"), {}, rw);
+        ry += section_title(c, rx, ry, c.T("YOUR TEAM AGAINST THE REST"), {}, rw);
         float h = 118 * k;
         if (c.visible(ry, h)) {
             Reveal r(c);
@@ -3950,26 +3937,26 @@ float page_future(const Ctx &c, float y0)
             std::snprintf(rank, sizeof rank, "P%d", f.own_rank);
             ov::text(c.p, rx + 22 * k, ry + 22 * k, ui::lifted(ui::ts(40 * k, ui::kText, ov::align::left | ov::align::top), k), rank);
             ov::text(c.p, rx + 22 * k, ry + 80 * k, ui::ts(14 * k, ui::kText2, ov::align::left | ov::align::top),
-                     std::to_string(f.own_points) + c.T(" puntos", " points"));
+                     std::to_string(f.own_points) + c.T(" points"));
             float tx = rx + 150 * k;
-            char line[160];
+            std::string line;
             if (!f.ahead.empty()) {
-                std::snprintf(line, sizeof line, c.T("A %d pts de %s", "%d pts behind %s"), f.gap_ahead, f.ahead.c_str());
+                line = strf(c.T("%d pts behind %s"), f.gap_ahead, f.ahead.c_str());
                 ov::text(c.p, tx, ry + 38 * k, ui::ts(16 * k, ui::kText, ov::align::left | ov::align::middle), ui::fit(c.p, ui::ts(16 * k), line, rw - 170 * k));
             } else {
-                ov::text(c.p, tx, ry + 38 * k, ui::ts(16 * k, ui::kGold, ov::align::left | ov::align::middle), c.T("Lideras el campeonato de constructores", "You lead the constructors"));
+                ov::text(c.p, tx, ry + 38 * k, ui::ts(16 * k, ui::kGold, ov::align::left | ov::align::middle), c.T("You lead the constructors"));
             }
             if (!f.behind.empty()) {
-                std::snprintf(line, sizeof line, c.T("%d pts por delante de %s", "%d pts ahead of %s"), f.gap_behind, f.behind.c_str());
+                line = strf(c.T("%d pts ahead of %s"), f.gap_behind, f.behind.c_str());
                 ov::text(c.p, tx, ry + 74 * k, ui::ts(16 * k, ui::kText2, ov::align::left | ov::align::middle), ui::fit(c.p, ui::ts(16 * k), line, rw - 170 * k));
             }
         }
         ry += h + 16 * k;
     }
     // 1.1.4: what the paddock says about you, under your value (the column was empty there)
-    ry += section_title(c, rx, ry, c.T("LO QUE SE DICE DE TI", "WHAT THEY SAY ABOUT YOU"), {}, rw);
+    ry += section_title(c, rx, ry, c.T("WHAT THEY SAY ABOUT YOU"), {}, rw);
     if (f.stories.empty())
-        ry += empty_note(c, rx, ry, rw, ui::Icon::news, c.T("Silencio en el paddock, por ahora.", "Silence in the paddock, for now."));
+        ry += empty_note(c, rx, ry, rw, ui::Icon::news, c.T("Silence in the paddock, for now."));
     for (const UiNews &n : f.stories) {
         float h = news_card(c, rx, ry, rw, n, true);
         news_pick(c, rx, ry, rw, h, n);
@@ -3983,13 +3970,12 @@ float page_standings(const Ctx &c, float y0)
     const OverlayData &d = g_ov;
     float k = c.k, y = y0;
     if (d.standings.empty())
-        return empty_state(c, y0, ui::Icon::standings, c.T("Sin carreras todavía", "No races yet"),
-                           c.T("La clasificación aparece después de la primera carrera.", "The standings appear after the first race."));
+        return empty_state(c, y0, ui::Icon::standings, c.T("No races yet"),
+                           c.T("The standings appear after the first race."));
     float gap = 24 * k, lw = (c.area.w - gap) * 0.58f, rx = c.area.x + lw + gap, rw = c.area.w - lw - gap;
     float ly = y, ry = y;
-    char note[48];
-    std::snprintf(note, sizeof note, c.T("tras %d carreras", "after %d races"), d.round);
-    ly += section_title(c, c.area.x, ly, c.T("PILOTOS", "DRIVERS"), note, lw);
+    std::string note = strf(c.T("after %d races"), d.round);
+    ly += section_title(c, c.area.x, ly, c.T("DRIVERS"), note, lw);
     int lead = std::max(1, d.standings.front().points);
     for (size_t i = 0; i < d.standings.size(); ++i) {
         const UiStanding &s = d.standings[i];
@@ -4005,8 +3991,7 @@ float page_standings(const Ctx &c, float y0)
             ov::text(c.p, c.area.x + 62 * k, ly + h / 2, ui::ts(16 * k, ui::kText, ov::align::left | ov::align::middle), ui::fit(c.p, ui::ts(16 * k), s.name, 230 * k));
             if (!s.code.empty())
                 ui::team_chip(c.p, c.area.x + 300 * k, ly + h / 2 - 10 * k, s.code, s.col, k, 20);
-            char wp[48];
-            std::snprintf(wp, sizeof wp, c.T("%d V  ·  %d P", "%d W  ·  %d P"), s.wins, s.podiums);
+            std::string wp = strf(c.T("%d W  ·  %d P"), s.wins, s.podiums);
             ov::text(c.p, c.area.x + 370 * k, ly + h / 2, ui::ts(13 * k, ui::kMuted, ov::align::left | ov::align::middle), wp);
             // the last five races: gold a win, silver a podium, green the points, grey the rest, red out
             float fx = c.area.x + 470 * k;
@@ -4030,7 +4015,7 @@ float page_standings(const Ctx &c, float y0)
         }
         ly += h + 6 * k;
     }
-    ry += section_title(c, rx, ry, c.T("CONSTRUCTORES", "CONSTRUCTORS"), {}, rw);
+    ry += section_title(c, rx, ry, c.T("CONSTRUCTORS"), {}, rw);
     std::vector<const UiTeam *> teams;
     for (const UiTeam &t : d.teams)
         teams.push_back(&t);
@@ -4062,7 +4047,7 @@ float records_block(const Ctx &c, float y0)
     if (d.records.empty())
         return 0;
     float k = c.k, y = y0;
-    y += section_title(c, c.area.x, y, c.T("RÉCORDS", "RECORDS"), c.T("en esta carrera deportiva", "in this career"));
+    y += section_title(c, c.area.x, y, c.T("RECORDS"), c.T("in this career"));
     float gap = 12 * k, cols = std::min<float>(static_cast<float>(d.records.size()), 5), w = (c.area.w - gap * (cols - 1)) / cols, h = 104 * k;
     for (size_t i = 0; i < d.records.size(); ++i) {
         const UiRecord &r = d.records[i];
@@ -4071,9 +4056,8 @@ float records_block(const Ctx &c, float y0)
             continue;
         Reveal rv(c);
         ui::card(c.p, x, cy, w, h, k, c.hover(x, cy, w, h), ui::kGold);
-        const char *es = r.key == "titles" ? "TÍTULOS" : r.key == "wins" ? "VICTORIAS" : r.key == "podiums" ? "PODIOS" : r.key == "starts" ? "CARRERAS" : "PUNTOS";
-        const char *en = r.key == "titles" ? "TITLES" : r.key == "wins" ? "WINS" : r.key == "podiums" ? "PODIUMS" : r.key == "starts" ? "STARTS" : "POINTS";
-        ov::text(c.p, x + 16 * k, cy + 20 * k, ui::ts(11 * k, ui::kGold, ov::align::left | ov::align::middle, 1.8f * k), c.T(es, en));
+        const char *en = r.key == "titles" ? "TITLES" : r.key == "wins" ? "WINS" : r.key == "podiums" ? "PODIUMS" : r.key == "starts" ? "records_block|STARTS" : "POINTS";
+        ov::text(c.p, x + 16 * k, cy + 20 * k, ui::ts(11 * k, ui::kGold, ov::align::left | ov::align::middle, 1.8f * k), c.T(en));
         ov::text(c.p, x + w - 16 * k, cy + 14 * k, ui::lifted(ui::ts(30 * k, ui::kText, ov::align::right | ov::align::top), k), std::to_string(c.count(r.value)));
         ov::text(c.p, x + 16 * k, cy + 60 * k, ui::ts(16 * k, ui::kText, ov::align::left | ov::align::middle), ui::fit(c.p, ui::ts(16 * k), r.name, w - 32 * k));
         ov::text(c.p, x + 16 * k, cy + 84 * k, ui::ts(12 * k, ui::kText2, ov::align::left | ov::align::middle), ui::fit(c.p, ui::ts(12 * k), r.detail, w - 32 * k));
@@ -4089,7 +4073,7 @@ float awards_block(const Ctx &c, float y0)
     if (d.awards.empty())
         return 0;
     float k = c.k, y = y0;
-    y += section_title(c, c.area.x, y, c.T("SALÓN DE LA FAMA", "HALL OF FAME"), c.T("los premios de cada temporada", "every season's awards"));
+    y += section_title(c, c.area.x, y, c.T("HALL OF FAME"), c.T("every season's awards"));
     int year = d.awards.front().year;
     std::vector<const UiAward *> row;
     for (const UiAward &a : d.awards)
@@ -4110,12 +4094,9 @@ float awards_block(const Ctx &c, float y0)
             ov::ClipScope clip(c.p, x, cy, w, h);
             ov::gradient(c.p, x, cy, w * 0.6f, h, ui::alpha(col, 0.16f), ui::alpha(col, 0.0f), true);
         }
-        const char *es = a.key == "champion" ? "CAMPEÓN" : a.key == "constructors" ? "CONSTRUCTORES" : a.key == "rookie" ? "NOVATO DEL AÑO"
-                       : a.key == "overachiever" ? "MÁS QUE SU COCHE" : "EL QUE MÁS CRECE";
         const char *en = a.key == "champion" ? "CHAMPION" : a.key == "constructors" ? "CONSTRUCTORS" : a.key == "rookie" ? "ROOKIE OF THE YEAR"
                        : a.key == "overachiever" ? "BEAT THE CAR" : "MOST IMPROVED";
-        char label[64];
-        std::snprintf(label, sizeof label, "%s %d", c.T(es, en), a.year);
+        std::string label = strf("%s %d", c.T(en), a.year);
         ov::text(c.p, x + 18 * k, cy + 22 * k, ui::ts(11.5f * k, col, ov::align::left | ov::align::middle, 1.8f * k), label);
         ov::text(c.p, x + 18 * k, cy + 50 * k, ui::ts(19 * k, ui::kText, ov::align::left | ov::align::middle), ui::fit(c.p, ui::ts(19 * k), a.name, w - 36 * k));
         ov::text(c.p, x + 18 * k, cy + 74 * k, ui::ts(13 * k, ui::kText2, ov::align::left | ov::align::middle), ui::fit(c.p, ui::ts(13 * k), a.detail, w - 36 * k));
@@ -4169,12 +4150,9 @@ float page_audit(const Ctx &c, float y0)
             uint32_t col = !at_hq ? 0x8E9AAFFF : armed ? ui::kDanger : ui::kAmber;
             ui::card(c.p, c.area.x, y, c.area.w, h, k, false, col);
             ov::TextStyle ls = ui::ts(15 * k, armed ? ui::kText : ui::kText2, ov::align::left | ov::align::middle);
-            const char *line = !at_hq ? c.T("Rehacer el mercado con la parrilla cargada: solo en Team HQ.",
-                                            "Rebuild the market from the loaded grid: at Team HQ only.")
-                               : armed ? c.T("Pulsa R (X) otra vez para rehacer el mercado con esta parrilla. Antes se guarda una copia.",
-                                             "Press R (X) again to rebuild the market from this grid. A copy is kept first.")
-                                       : c.T("R (X): rehacer el mercado con la parrilla cargada (tras restaurar o cambiar de temporada).",
-                                             "R (X): rebuild the market from the loaded grid (after a restore or a season change).");
+            const char *line = !at_hq ? c.T("Rebuild the market from the loaded grid: at Team HQ only.")
+                               : armed ? c.T("Press R (X) again to rebuild the market from this grid. A copy is kept first.")
+                                       : c.T("R (X): rebuild the market from the loaded grid (after a restore or a season change).");
             ov::text(c.p, c.area.x + 18 * k, y + h / 2, ls, ui::fit(c.p, ls, line, c.area.w - 36 * k));
         }
         y += h + 14 * k;
@@ -4183,12 +4161,12 @@ float page_audit(const Ctx &c, float y0)
     {
         struct Kpi {
             int n;
-            const char *es, *en;
+            const char *en;
             uint32_t col;
-        } kpis[] = {{a.same, "IGUALES", "MATCHING", ui::kGreen},
-                    {a.waiting, "POR CONFIRMAR", "TO CONFIRM", ui::kAmber},
-                    {a.differ, "DISTINTOS", "DIFFERENT", ui::kDanger},
-                    {a.unread, "SIN LEER", "NOT READ", 0x8E9AAFFF}};
+        } kpis[] = {{a.same, "MATCHING", ui::kGreen},
+                    {a.waiting, "TO CONFIRM", ui::kAmber},
+                    {a.differ, "DIFFERENT", ui::kDanger},
+                    {a.unread, "NOT READ", 0x8E9AAFFF}};
         float gap = 12 * k, w = (c.area.w - gap * 4) / 5, h = 84 * k;
         if (c.visible(y, h)) {
             Reveal r(c);
@@ -4198,18 +4176,18 @@ float page_audit(const Ctx &c, float y0)
                 ov::text(c.p, x + 18 * k, y + 16 * k, ui::lifted(ui::ts(30 * k, ui::kText, ov::align::left | ov::align::top), k),
                          std::to_string(kpis[i].n));
                 ov::text(c.p, x + 18 * k, y + 58 * k, ui::ts(12 * k, ui::kMuted, ov::align::left | ov::align::top, 1.4f * k),
-                         c.T(kpis[i].es, kpis[i].en));
+                         c.T(kpis[i].en));
             }
             float x = c.area.x + 4 * (w + gap);
             ui::card(c.p, x, y, w, h, k, false, a.read ? ui::kGreen : ui::kAmber);
             ov::text(c.p, x + 18 * k, y + 16 * k, ui::lifted(ui::ts(24 * k, ui::kText, ov::align::left | ov::align::top), k),
                      a.at.empty() ? std::string("-") : a.at);
             ov::text(c.p, x + 18 * k, y + 58 * k, ui::ts(12 * k, ui::kMuted, ov::align::left | ov::align::top, 1.4f * k),
-                     a.read ? c.T("ÚLTIMA LECTURA", "LAST READ") : c.T("SIN LECTURA EN ESTA VISITA", "NOT READ THIS VISIT"));
+                     a.read ? c.T("LAST READ") : c.T("NOT READ THIS VISIT"));
         }
         y += h + 22 * k;
     }
-    y += section_title(c, c.area.x, y, c.T("ASIENTOS", "SEATS"), c.T("el mercado y lo que muestra el juego", "the market and what the game shows"));
+    y += section_title(c, c.area.x, y, c.T("SEATS"), c.T("the market and what the game shows"));
     for (const UiAuditTeam &t : a.teams) {
         float h = 58 * k;
         bool picked = pick_row(c, c.area.x, y, c.area.w, h, t.id, ui4::K_TEAM);
@@ -4227,22 +4205,22 @@ float page_audit(const Ctx &c, float y0)
                 float sx = c.area.x + 250 * k + s * colw;
                 ov::TextStyle dn = ui::ts(15 * k, ui::kText2, ov::align::left | ov::align::middle);
                 ov::text(c.p, sx, y + h / 2 - 9 * k, dn,
-                         ui::fit(c.p, dn, seat.driver.empty() ? std::string(c.T("(libre)", "(open)")) : seat.driver, colw - 20 * k));
+                         ui::fit(c.p, dn, seat.driver.empty() ? std::string(c.T("(open)")) : seat.driver, colw - 20 * k));
                 std::string label;
                 uint32_t col = 0x8E9AAFFF;
                 switch (seat.state) {
-                case 0: label = c.T("IGUAL EN EL JUEGO", "SAME IN THE GAME"); col = ui::kGreen; break;
-                case 1: label = c.T("POR CONFIRMAR", "TO CONFIRM"); col = ui::kAmber; break;
-                case 2: label = std::string(c.T("EL JUEGO: ", "GAME: ")) + seat.game; col = ui::kDanger; break;
-                case 3: label = std::string(c.T("SUPLENTE: ", "STAND-IN: ")) + seat.game; col = 0xFF9F0AFF; break;
-                case 5: label = c.T("TÚ", "YOU"); col = ui::kBlue; break;
-                default: label = c.T("SIN LEER", "NOT READ"); break;
+                case 0: label = c.T("SAME IN THE GAME"); col = ui::kGreen; break;
+                case 1: label = c.T("TO CONFIRM"); col = ui::kAmber; break;
+                case 2: label = std::string(c.T("GAME: ")) + seat.game; col = ui::kDanger; break;
+                case 3: label = std::string(c.T("STAND-IN: ")) + seat.game; col = 0xFF9F0AFF; break;
+                case 5: label = c.T("YOU"); col = ui::kBlue; break;
+                default: label = c.T("NOT READ"); break;
                 }
                 ui::tag(c.p, sx, y + h / 2 + 3 * k, ui::fit(c.p, ui::ts(10 * k), label, colw - 30 * k), col, k, 10);
             }
             ov::TextStyle rs = ui::ts(13 * k, ui::kMuted, ov::align::right | ov::align::middle);
-            std::string res = t.reserve.empty() ? std::string(c.T("sin reserva", "no reserve"))
-                                                : std::string(c.T("reserva: ", "reserve: ")) + t.reserve;
+            std::string res = t.reserve.empty() ? std::string(c.T("no reserve"))
+                                                : std::string(c.T("reserve: ")) + t.reserve;
             ov::text(c.p, c.area.x + c.area.w - 18 * k, y + h / 2, rs, ui::fit(c.p, rs, res, 210 * k));
         }
         y += h + 8 * k;
@@ -4251,9 +4229,9 @@ float page_audit(const Ctx &c, float y0)
     y += 14 * k;
     char note[24];
     std::snprintf(note, sizeof note, "%d", a.free_seatable);
-    y += section_title(c, c.area.x, y, c.T("LIBRES QUE EL JUEGO DEJA CORRER", "FREE DRIVERS THE GAME LETS RACE"), note);
+    y += section_title(c, c.area.x, y, c.T("FREE DRIVERS THE GAME LETS RACE"), note);
     if (a.free_best.empty()) {
-        y += empty_note(c, c.area.x, y, 0, ui::Icon::free, c.T("Ninguno en la última lectura.", "None at the last read."));
+        y += empty_note(c, c.area.x, y, 0, ui::Icon::free, c.T("None at the last read."));
     } else {
         std::string line;
         for (const std::string &n : a.free_best)
@@ -4282,8 +4260,7 @@ float page_history(const Ctx &c, float y0)
     float y = y0;
     if (d.history.empty()) // 1.1.4: a line, not a page-high box
         return ah + empty_note(c, c.area.x, y0, c.area.w, ui::Icon::history,
-                               c.T("La historia está por escribir: cada fichaje, retirada y despido quedará aquí.",
-                                   "History is yet to be written: every signing, retirement and sacking will land here."));
+                               c.T("History is yet to be written: every signing, retirement and sacking will land here."));
     float lx = c.area.x + 50 * k, rx = c.area.x + 84 * k, rw = c.area.w - 84 * k;
     float top = y0 + 30 * k;
     int year = -1;
@@ -4322,13 +4299,13 @@ float page_history(const Ctx &c, float y0)
 void draw_season_bar(ov::Paint *p, const OverlayData &d, float x, float y, float w, float k)
 {
     int R = std::max(1, d.rounds), done = std::clamp(d.round, 0, R);
-    auto T = [&](const char *es, const char *en) { return d.es ? es : en; };
-    char head[48], next[48];
-    std::snprintf(head, sizeof head, "%s %d / %d", T("CARRERA", "ROUND"), done, R);
+    auto T = [&](const char *en) { return tr(d.lang, en); };
+    std::string head, next;
+    head = strf("%s %d / %d", T("ROUND"), done, R);
     if (d.finalised || done >= R)
-        std::snprintf(next, sizeof next, "%s", T("TEMPORADA TERMINADA", "SEASON OVER"));
+        next = strf("%s", T("SEASON OVER"));
     else
-        std::snprintf(next, sizeof next, "%s %d", T("PRÓXIMA: CARRERA", "NEXT: ROUND"), done + 1);
+        next = strf("%s %d", T("NEXT: ROUND"), done + 1);
     ov::text(p, x, y, ui::ts(11.5f * k, ui::kText2, ov::align::left | ov::align::top, 2.2f * k), head);
     ov::text(p, x + w, y, ui::ts(11.5f * k, ui::kMuted, ov::align::right | ov::align::top, 1.6f * k), next);
     float ty = y + 24 * k, th = 6 * k;
@@ -4338,18 +4315,18 @@ void draw_season_bar(ov::Paint *p, const OverlayData &d, float x, float y, float
     struct Band {
         float from, to;
         uint32_t col;
-        const char *es, *en;
+        const char *en;
     };
     std::vector<Band> bands;
     if (d.midseason_on)
-        bands.push_back({std::ceil(0.40f * R) - 1, std::floor(0.65f * R), ui::kAmber, "CAMBIOS", "MID-SEASON"});
+        bands.push_back({std::ceil(0.40f * R) - 1, std::floor(0.65f * R), ui::kAmber, "MID-SEASON"});
     if (d.deadline_on && R >= 8)
-        bands.push_back({static_cast<float>(R - 3), static_cast<float>(R - 1), ui::kRed, "DEADLINE", "DEADLINE"});
+        bands.push_back({static_cast<float>(R - 3), static_cast<float>(R - 1), ui::kRed, "DEADLINE"});
     for (const Band &b : bands) {
         float bx = at(b.from), bw = at(b.to) - bx;
         ov::rect_rounded(p, bx, ty - 2 * k, bw, th + 4 * k, 3 * k, ui::alpha(b.col, 0.22f));
         ov::text(p, bx + bw / 2, ty + th + 6 * k, ui::ts(9.5f * k, ui::alpha(b.col, 0.9f), ov::align::center | ov::align::top, 1.2f * k),
-                 T(b.es, b.en));
+                 T(b.en));
     }
     // the races run
     float fw = at(static_cast<float>(done)) - x;
@@ -4372,7 +4349,7 @@ void draw_season_bar(ov::Paint *p, const OverlayData &d, float x, float y, float
 // rows below get the height it gives back.
 float draw_header_compact(ov::Paint *p, const OverlayData &d, float px, float py, float pw, float hh, float k, bool round_too = true)
 {
-    auto T = [&](const char *es, const char *en) { return d.es ? es : en; };
+    auto T = [&](const char *en) { return tr(d.lang, en); };
     {
         ov::ClipScope clip(p, px, py, pw, hh);
         ui::hatch(p, px + pw * 0.3f, py, pw * 0.7f, hh, k, 0xFFFFFF06, 9 * k);
@@ -4395,8 +4372,7 @@ float draw_header_compact(ov::Paint *p, const OverlayData &d, float px, float py
     float x = rx - std::max(ui::text_w(p, ys, season), 64 * k) - 18 * k;
     int R = std::max(1, d.rounds), done = std::clamp(d.round, 0, R);
     if (!d.waiting_year && round_too) { // 1.1.4: not when the season bar beside it says it
-        char round[40];
-        std::snprintf(round, sizeof round, "%s %d / %d", T("CARRERA", "ROUND"), done, R);
+        std::string round = strf("%s %d / %d", T("ROUND"), done, R);
         ov::TextStyle rs = ui::ts(12 * k, ui::kText2, ov::align::right | ov::align::middle, 1.8f * k);
         ov::text(p, x, py + hh / 2 - 2 * k, rs, round);
         x -= ui::text_w(p, rs, round) + 20 * k;
@@ -4406,12 +4382,12 @@ float draw_header_compact(ov::Paint *p, const OverlayData &d, float px, float py
     // the window's status, as a chip
     // 1.1.3 (15 Nov): "confirmed" only once the game confirms it: the market's closed grid is a projection until its
     // seats are written, and the written ones the game hasn't shown yet are pending
-    const char *status = d.waiting_year     ? T("LEYENDO LA TEMPORADA REAL", "READING THE REAL SEASON")
-                         : d.open_seats > 0 ? T("PENDIENTE DE CONFIRMAR", "PENDING CONFIRMATION")
-                         : d.finalised      ? (d.real ? T("PARRILLA CERRADA", "GRID CONFIRMED") : T("PARRILLA PREVISTA", "PROJECTED GRID"))
-                         : d.real           ? T("TEMPORADA REAL", "THE REAL SEASON")
-                         : d.deadline       ? (d.deadline == 1 ? "DEADLINE DAY · LAST RACE" : "DEADLINE DAY · 2 RACES LEFT")
-                                            : T("MERCADO ABIERTO", "TRANSFER WINDOW OPEN");
+    const char *status = d.waiting_year     ? T("READING THE REAL SEASON")
+                         : d.open_seats > 0 ? T("PENDING CONFIRMATION")
+                         : d.finalised      ? (d.real ? T("GRID CONFIRMED") : T("PROJECTED GRID"))
+                         : d.real           ? T("THE REAL SEASON")
+                         : d.deadline       ? (d.deadline == 1 ? T("DEADLINE DAY · LAST RACE") : T("DEADLINE DAY · 2 RACES LEFT"))
+                                            : T("TRANSFER WINDOW OPEN");
     uint32_t scol = d.waiting_year ? ui::kAmber : d.finalised ? ui::kGold : d.deadline ? ui::kRed : ui::kGreen;
     ov::TextStyle ss_ = ui::ts(12 * k, ui::kText, ov::align::right | ov::align::middle, 1.6f * k);
     float cw = ui::text_w(p, ss_, status) + 44 * k, ch = 30 * k;
@@ -4447,14 +4423,14 @@ void draw_ticker(ov::Paint *p, const OverlayData &d, float x, float y, float w, 
     ov::rect(p, x, y, w, 1 * k, 0xFFFFFF10);
     ov::rect(p, x, y + h - 1 * k, w, 1 * k, 0xFFFFFF10);
     bool dl = d.deadline && !d.finalised && !d.waiting_year; // 1.1.3: no market state while the real year is read
-    float tagw = (dl ? 196 : 150) * k;
+    const char *label = !dl ? tr(d.lang, "draw_ticker|LATEST") : d.deadline == 1 ? tr(d.lang, "DEADLINE · 1 TO GO") : tr(d.lang, "DEADLINE · 2 TO GO");
+    ov::TextStyle tag_s = ui::ts(dl ? 12.5f * k : 14 * k, 0xFFFFFFFF, ov::align::left | ov::align::middle, 1.6f * k);
+    float tagw = std::max((dl ? 196 : 150) * k, 44 * k + ui::text_w(p, tag_s, label)); // 1.2.6: longer in some languages
     ui::para(p, x, y, tagw + 14 * k, h, 14 * k, ui::kRed);
     ui::para(p, x, y, tagw + 14 * k, h * 0.45f, 6 * k, 0xFFFFFF14);
     float dot_x = x + 26 * k;
     ov::circle(p, dot_x, y + h / 2, 4.5f * k, 0xFFFFFF60 + static_cast<uint32_t>(0x9F * ui::pulse(1.2f)));
-    const char *label = dl ? (d.deadline == 1 ? "DEADLINE · 1 TO GO" : "DEADLINE · 2 TO GO") : d.es ? "ÚLTIMA HORA" : "LATEST";
-    ov::text(p, dot_x + 14 * k, y + h / 2, ui::ts(dl ? 12.5f * k : 14 * k, 0xFFFFFFFF, ov::align::left | ov::align::middle, 1.6f * k),
-             label);
+    ov::text(p, dot_x + 14 * k, y + h / 2, tag_s, label);
     float cx = x + tagw + 24 * k, cw = w - tagw - 24 * k;
     ov::TextStyle s = ui::ts(15 * k, ui::kText, ov::align::left | ov::align::middle, 0.4f * k);
     ov::TextStyle hs = ui::ts(13 * k, ui::kText, ov::align::left | ov::align::middle, 1.4f * k);
@@ -4470,21 +4446,16 @@ void draw_ticker(ov::Paint *p, const OverlayData &d, float x, float y, float w, 
             break; // 1.1.3: the baseline's stories are no part of this career yet
         if (items.size() >= 10)
             break;
-        std::string line = n.body.substr(0, n.body.find('\n')); // a list (the grid, the awards): its first line
-        size_t end = line.find(". ");
-        if (end != std::string::npos)
-            line = line.substr(0, end + 1);
-        if (line.size() > 140) {
-            line = line.substr(0, line.rfind(' ', 140));
-            line += "...";
-        }
+        // a list (the grid, the awards): its first line
+        std::string line = ss::text::first_sentence(std::string_view(n.body).substr(0, n.body.find('\n')));
+        if (std::string start = ss::text::clip(line, 140); start.size() < line.size()) // cut between two words
+            line = (line[start.size()] == ' ' ? start : start.substr(0, start.rfind(' '))) + "...";
         items.push_back({n.title, line, ui::news_tag(n.kind).col, 0, 0});
     }
     if (items.empty())
         items.push_back({"SILLY SEASON",
-                         d.waiting_year ? (d.es ? "Leyendo la temporada real: el mercado abre en tu próxima visita a Team HQ"
-                                                : "Reading the real season: the market opens at your next Team HQ visit")
-                         : d.es ? "El paddock empieza a hablar después de las primeras carreras" : "The paddock starts talking after the first races",
+                         d.waiting_year ? tr(d.lang, "Reading the real season: the market opens at your next Team HQ visit")
+                         : tr(d.lang, "The paddock starts talking after the first races"),
                          ui::kMuted, 0, 0});
     float sep = 56 * k, total = 0;
     for (Item &it : items) {
@@ -4580,16 +4551,16 @@ inline bool inspector_page(int page)
 
 // the inspector: who he is, what he's worth and where it's going, his deal and what's said about him, without opening
 // his card (Enter / A opens it)
-void draw_inspector(ov::Paint *p, float x, float y, float w, float h, float k, const std::string &id, bool es, float t)
+void draw_inspector(ov::Paint *p, float x, float y, float w, float h, float k, const std::string &id, const ss::text::Lang &lang, float t)
 {
-    auto T = [&](const char *a, const char *b) { return es ? a : b; };
+    auto T = [&](const char *en) { return tr(lang, en); };
     const OverlayData &d = g_ov;
     ui::card(p, x, y, w, h, k);
     const UiDriverCard *c = id.empty() ? nullptr : d.card(id);
     if (!c) {
         ui::icon(p, ui::Icon::drivers, x + w / 2, y + 90 * k, 34 * k, ui::kMuted, k);
         ov::text(p, x + w / 2, y + 130 * k, ui::ts(15 * k, ui::kMuted, ov::align::center | ov::align::top, 0, w - 40 * k),
-                 T("Elige un piloto con Arriba / Abajo o el ratón.", "Pick a driver with Up / Down or the mouse."));
+                 T("Pick a driver with Up / Down or the mouse."));
         return;
     }
     float grow = ui::g_lite ? 1.0f : ui::ease_out(std::fmod(t, 1000.0f) / 0.5f);
@@ -4610,8 +4581,8 @@ void draw_inspector(ov::Paint *p, float x, float y, float w, float h, float k, c
     float nx = x + pad + mono + 14 * k, nw = x + w - pad - nx;
     ov::text(p, nx, y + 30 * k, ui::lifted(ui::ts(21 * k, 0xFFFFFFFF, ov::align::left | ov::align::middle), k),
              ui::fit(p, ui::ts(21 * k), c->name, nw));
-    std::string sub = c->team.empty() ? std::string(c->kind == "f2" ? "F2" : T("Sin equipo", "No seat")) : c->team;
-    sub += "  ·  " + std::to_string(c->age) + T(" años", " y/o");
+    std::string sub = c->team.empty() ? std::string(c->kind == "f2" ? T("F2") : T("No seat")) : c->team;
+    sub += "  ·  " + std::to_string(c->age) + T(" y/o");
     ov::text(p, nx, y + 58 * k, ui::ts(14 * k, 0xFFFFFFD0, ov::align::left | ov::align::middle), ui::fit(p, ui::ts(14 * k), sub, nw));
 
     float yy = y + band + 18 * k;
@@ -4623,11 +4594,11 @@ void draw_inspector(ov::Paint *p, float x, float y, float w, float h, float k, c
     float third = (w - 2 * pad) / 3;
     char b[24];
     std::snprintf(b, sizeof b, "%.0f", c->game_rating > 0 ? static_cast<float>(c->game_rating) : c->value);
-    big(x + pad, c->game_rating > 0 ? T("VALORACIÓN", "RATING") : T("VALOR", "VALUE"), b, ui::kText);
+    big(x + pad, c->game_rating > 0 ? T("RATING") : T("VALUE"), b, ui::kText);
     std::snprintf(b, sizeof b, "%.0f", c->potential);
-    big(x + pad + third, T("POTENCIAL", "POTENTIAL"), b, ui::kText2);
+    big(x + pad + third, T("POTENTIAL"), b, ui::kText2);
     std::snprintf(b, sizeof b, "%+.1f", c->trend);
-    big(x + pad + 2 * third, T("TENDENCIA", "TREND"), b, c->trend > 0.04f ? ui::kGreen : c->trend < -0.04f ? ui::kDangerText : ui::kText2);
+    big(x + pad + 2 * third, T("TREND"), b, c->trend > 0.04f ? ui::kGreen : c->trend < -0.04f ? ui::kDangerText : ui::kText2);
     yy += 70 * k;
     // his value race by race
     if (c->values.size() >= 2) {
@@ -4641,13 +4612,12 @@ void draw_inspector(ov::Paint *p, float x, float y, float w, float h, float k, c
         ov::text(p, x + w - pad, yy + 9 * k, ui::ts(15 * k, ui::kText, ov::align::right | ov::align::middle), ui::fit(p, ui::ts(15 * k), v, w * 0.55f));
         yy += 28 * k;
     };
-    row(T("Contrato", "Contract"), c->contract > 0 ? std::string(T("hasta ", "until ")) + std::to_string(c->contract) : std::string(T("sin contrato", "none")));
+    row(T("Contract"), c->contract > 0 ? std::string(T("until ")) + std::to_string(c->contract) : std::string(T("none")));
     if (!c->salary.empty() && c->contract > 0)
-        row(T("Sueldo", "Salary"), c->salary + T(" / año", " a year"));
+        row(T("Salary"), c->salary + T(" a year"));
     if (c->starts > 0) {
-        char s[48];
-        std::snprintf(s, sizeof s, "%d pts  ·  %d %s", c->points, c->podiums, T("podios", "podiums"));
-        row(T("Esta temporada", "This season"), s);
+        std::string s = strf(T("%d pts"), c->points) + strf("  ·  %d %s", c->podiums, T("podiums"));
+        row(T("This season"), s);
     }
     // what's said about him: the rumours first, then the news
     yy += 10 * k;
@@ -4671,8 +4641,8 @@ void draw_inspector(ov::Paint *p, float x, float y, float w, float h, float k, c
     }
     if (!linked && c->links.empty() && yy + 26 * k < y + h - 50 * k)
         ov::text(p, x + pad, yy + 9 * k, ui::ts(13.5f * k, ui::kMuted, ov::align::left | ov::align::middle),
-                 T("Nadie habla de él ahora mismo.", "Nobody is talking about him right now."));
-    ui::hint(p, x + pad, y + h - 26 * k, ui4::pad_mode ? "A" : "Enter", T("ficha completa", "full card"), k);
+                 T("Nobody is talking about him right now."));
+    ui::hint(p, x + pad, y + h - 26 * k, ui4::pad_mode ? "A" : "Enter", T("full card"), k);
 }
 
 void draw_board(ov::Paint *p, const ov::Input &in, float dt)
@@ -4686,7 +4656,7 @@ void draw_board(ov::Paint *p, const ov::Input &in, float dt)
         explicit Floor(float f) { ui::g_text_floor = f; }
         ~Floor() { ui::g_text_floor = 0; }
     } floor_(12 * k);
-    auto T = [&](const char *es_text, const char *en_text) { return d.es ? es_text : en_text; };
+    auto T = [&](const char *en) { return tr(d.lang, en); };
 
     // a card or the search box takes the keys first
     bool card_open = ui4::modal != 0;
@@ -4851,7 +4821,7 @@ void draw_board(ov::Paint *p, const ov::Input &in, float dt)
         uint32_t col = on ? ui::kText : hov ? 0xD8DAE2FF : ui::kText2;
         ui::icon(p, kSections[s].icon, bx + box / 2, by + box / 2, box * 0.5f, on ? 0xFFFFFFFF : col, k * 0.9f);
         ov::text(p, px + rw / 2, by + box + 7 * k,
-                 ui::ts((compact ? 10 : 11.5f) * k, col, ov::align::center | ov::align::top, 1.3f * k), T(kSections[s].es, kSections[s].en));
+                 ui::ts((compact ? 10 : 11.5f) * k, col, ov::align::center | ov::align::top, 1.3f * k), T(kSections[s].en));
         Badge b = section_badge(d, s);
         if (!b.text.empty()) {
             ov::TextStyle bs = ui::ts(11 * k, b.col == ui::kAmber ? 0x111111FF : ui::kText, ov::align::center | ov::align::middle);
@@ -4871,7 +4841,7 @@ void draw_board(ov::Paint *p, const ov::Input &in, float dt)
             char con[24];
             std::snprintf(con, sizeof con, "%d", d.player_contract);
             ov::text(p, px + rw / 2, cy0 + 30 * k, ui::ts(10 * k, ui::kMuted, ov::align::center | ov::align::top, 1.4f * k),
-                     T("CONTRATO", "CONTRACT"));
+                     T("CONTRACT"));
             ov::text(p, px + rw / 2, cy0 + 44 * k, ui::ts(14 * k, ui::kText, ov::align::center | ov::align::top),
                      d.player_contract > 0 ? con : "-");
         }
@@ -4889,7 +4859,7 @@ void draw_board(ov::Paint *p, const ov::Input &in, float dt)
         for (int j = 0; j < S.count; ++j) {
             int pi = kOrder[S.first + j];
             bool on = pi == tab;
-            const char *label = T(kPages[pi].es, kPages[pi].en);
+            const char *label = T(kPages[pi].en);
             Badge b = page_badge(d, pi);
             float lw = ui::text_w(p, ls, label);
             float bw = b.text.empty() ? 0 : std::max(20 * k, ui::text_w(p, bs, b.text) + 10 * k);
@@ -4918,7 +4888,7 @@ void draw_board(ov::Paint *p, const ov::Input &in, float dt)
         }
         // the search, at the far right: the table's own on a table page, everyone elsewhere
         ov::TextStyle hs = ui::ts(13 * k, ui::kMuted, ov::align::right | ov::align::middle, 0.3f * k);
-        const char *what = table_page ? T("buscar en la tabla", "search the table") : T("buscar a cualquiera", "find anyone");
+        const char *what = table_page ? T("search the table") : T("find anyone");
         float rx = cx + cw;
         ov::text(p, rx, tby + tab_h / 2, hs, what);
         float kx = rx - ui::text_w(p, hs, what) - 8 * k;
@@ -4951,12 +4921,12 @@ void draw_board(ov::Paint *p, const ov::Input &in, float dt)
         float slide = (1 - ta) * 18 * k;
         float ts_ = (compact ? 22 : 28) * k;
         ov::TextStyle tst = ui::lifted(ui::ts(ts_, ui::kText, ov::align::left | ov::align::middle, 0.5f * k), k);
-        const char *title = T(pg.es, pg.en);
+        const char *title = T(pg.en);
         ov::text(p, cx - slide, cy + ts_ / 2, tst, title);
         float tw = ui::text_w(p, tst, title);
         ov::TextStyle dst = ui::ts((compact ? 13 : 15) * k, ui::kText2, ov::align::left | ov::align::middle);
         ov::text(p, cx + tw + 18 * k - slide * 0.5f, cy + ts_ / 2 + 2 * k, dst,
-                 ui::fit(p, dst, T(pg.desc_es, pg.desc_en), std::max(60 * k, cw - tw - 18 * k)));
+                 ui::fit(p, dst, T(pg.desc_en), std::max(60 * k, cw - tw - 18 * k)));
         ov::gradient(p, cx, cy + ts_ + 8 * k, 240 * k * ta, 2 * k, pg.accent, ui::alpha(pg.accent, 0), true);
         cy += ts_ + (compact ? 18 : 24) * k;
     }
@@ -4978,22 +4948,22 @@ void draw_board(ov::Paint *p, const ov::Input &in, float dt)
             ov::text(p, x, cyk + 12 * k, hs, what);
             x += ui::text_w(p, hs, what) + (compact ? 18 * k : 26 * k);
         };
-        hint({"Q", "E"}, {"LB", "RB"}, T("página", "page"));
-        hint({"1-5"}, {"LT", "RT"}, T("sección", "section"));
-        hint({T("Arriba", "Up"), T("Abajo", "Down")}, {T("Arriba", "Up"), T("Abajo", "Down")},
-             ui4::rows_last > 0 && !d.waiting_year ? T("elegir", "pick") : T("desplazar", "scroll"));
+        hint({"Q", "E"}, {"LB", "RB"}, T("page"));
+        hint({"1-5"}, {"LT", "RT"}, T("section"));
+        hint({T("Up"), T("Down")}, {T("Up"), T("Down")},
+             ui4::rows_last > 0 && !d.waiting_year ? T("pick") : T("scroll"));
         if (tab == P_PRESS && d.press_pending)
-            hint({"1", "2", "3"}, {"A"}, T("responder", "answer"));
+            hint({"1", "2", "3"}, {"A"}, T("answer"));
         if (table_page)
-            hint({"S", "F"}, {"X", "Y"}, T("ordenar, filtrar", "sort, filter"));
+            hint({"S", "F"}, {"X", "Y"}, T("sort, filter"));
         else if (tab == P_NEWS)
-            hint({"F"}, {"Y"}, T("filtrar", "filter"));
+            hint({"F"}, {"Y"}, T("filter"));
         else if (tab == P_FUTURE && d.future.on)
-            hint({"P"}, {"X"}, T("seguir equipo", "follow team")); // 1.2.2
+            hint({"P"}, {"X"}, T("follow team")); // 1.2.2
         else if (tab == P_AUDIT && g_at_hq.load())
-            hint({"R", "R"}, {"X", "X"}, T("rehacer mercado", "rebuild market")); // 1.2.3
-        hint({"Enter"}, {"A"}, T("ficha", "details"));
-        hint({panel_key_label(), "Esc"}, {"B"}, T("cerrar", "close"));
+            hint({"R", "R"}, {"X", "X"}, T("rebuild market")); // 1.2.3
+        hint({"Enter"}, {"A"}, T("details"));
+        hint({panel_key_label(), "Esc"}, {"B"}, T("close"));
         // where you are: the section and the page's place in it
         const SectionDef &S = kSections[sec];
         int at = order_of(tab) - S.first;
@@ -5006,7 +4976,7 @@ void draw_board(ov::Paint *p, const ov::Input &in, float dt)
             dx -= 6 * k;
         }
         ov::text(p, dx - 8 * k, fy + fh / 2, ui::ts(11 * k, ui::kMuted, ov::align::right | ov::align::middle, 2.0f * k),
-                 T(S.es, S.en));
+                 T(S.en));
     }
 
     bool pressing = tab == P_PRESS && d.press_pending;
@@ -5075,7 +5045,7 @@ void draw_board(ov::Paint *p, const ov::Input &in, float dt)
         // a little room around the area so shadows and glows aren't cut flat at the sides
         ov::ClipScope clip(p, page_area.x - 12 * k, page_area.y, page_area.w + 24 * k, page_area.h);
         static const ov::Input no_input; // the page under an open card doesn't react
-        Ctx c{p, card_open ? no_input : in, page_area, k, d.es, t_tab};
+        Ctx c{p, card_open ? no_input : in, page_area, k, d.lang, t_tab};
         float y0 = area.y - scroll;
         float h = 0;
         ui4::rows.clear();
@@ -5084,9 +5054,8 @@ void draw_board(ov::Paint *p, const ov::Input &in, float dt)
         if (slide != 0)
             ov::push_translate(p, slide, 0);
         if (d.waiting_year)
-            h = empty_state(c, y0, ui::Icon::history, T("Leyendo la temporada real", "Reading the real season"),
-                            T("Silly Season reconoce el año en la próxima visita a Team HQ y entonces se abre el mercado.",
-                              "Silly Season tells the year at your next Team HQ visit, and the market opens then."));
+            h = empty_state(c, y0, ui::Icon::history, T("Reading the real season"),
+                            T("Silly Season tells the year at your next Team HQ visit, and the market opens then."));
         else switch (tab) {
         case P_PADDOCK: h = page_paddock(c, y0); break;
         case P_NEWS: h = page_news(c, y0); break;
@@ -5149,7 +5118,7 @@ void draw_board(ov::Paint *p, const ov::Input &in, float dt)
                     focus = row.id;
                     break;
                 }
-        draw_inspector(p, page_area.x + page_area.w + 24 * k, area.y, ins_w, area.h - 4 * k, k, focus, d.es, t_tab);
+        draw_inspector(p, page_area.x + page_area.w + 24 * k, area.y, ins_w, area.h - 4 * k, k, focus, d.lang, t_tab);
     }
     // fade the content's edges and draw a scroll bar when it overflows
     if (content_h > area.h + 1) {
@@ -5164,7 +5133,7 @@ void draw_board(ov::Paint *p, const ov::Input &in, float dt)
         ui::glow(p, track_x + 2 * k, ty + th / 2, 20 * k, 0xE1060050);
     }
     ov::pop_transform(p);
-    draw_card(p, in, k, W, H, d.es);
+    draw_card(p, in, k, W, H, d.lang);
 }
 
 // The overlays outside the panel and their manager (paint)

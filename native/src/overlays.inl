@@ -29,20 +29,15 @@ float secs(Clock::time_point t) { return std::chrono::duration<float>(Clock::now
 // "Max Verstappen" -> "MV"
 std::string initials(const std::string &name)
 {
-    std::string out;
-    bool start = true;
-    for (char ch : name) {
-        if (ch == ' ') {
-            start = true;
+    std::string first, last; // 1.2.6: whole letters ("Ł", "Т"), not only ASCII ones
+    for (size_t i = 0; i < name.size(); ++i) {
+        if (name[i] == ' ' || (i > 0 && name[i - 1] != ' '))
             continue;
-        }
-        if (start && static_cast<unsigned char>(ch) < 0x80 && std::isalpha(static_cast<unsigned char>(ch)))
-            out += static_cast<char>(std::toupper(static_cast<unsigned char>(ch)));
-        start = false;
+        std::string letter = ss::text::first_letter(std::string_view(name).substr(i));
+        if (letter.size() == 2 || std::isalpha(static_cast<unsigned char>(letter[0])))
+            (first.empty() ? first : last) = letter;
     }
-    if (out.size() > 2)
-        out = std::string(1, out.front()) + out.back();
-    return out;
+    return first + last;
 }
 
 // the team of a story (by id), from this season's teams
@@ -188,7 +183,7 @@ void draw_banner(ov::Paint *p)
         banner_on = false;
         return;
     }
-    bool es = g_ov.es;
+    const ss::text::Lang &lang = g_ov.lang;
     float out = t > in_s + hold_s ? ui::ease_out((t - in_s - hold_s) / out_s) : 0;
     ov::Rect safe = ov::safe_area(p);
     float k = ov::ui_scale(p);
@@ -201,7 +196,7 @@ void draw_banner(ov::Paint *p)
     const UiDriverCard *who = banner.driver.empty() ? nullptr : g_ov.card(banner.driver);
     std::string text = banner.body;
     if (press)
-        text += std::string("   (") + panel_key_label() + (es ? " para responder)" : " to answer)");
+        text += std::string("   (") + panel_key_label() + tr(lang, " to answer)");
     float logo_w = 104 * k;
     ov::TextStyle body = ui::ts(19 * k, 0xDDDFE6FF, ov::align::left | ov::align::top, 0, w - logo_w - 2 * pad - 12 * k);
     body.line_height = 1.3f;
@@ -223,8 +218,7 @@ void draw_banner(ov::Paint *p)
             float gx = x + logo_w + 18 * k * static_cast<float>(i) + slide(a_body), gy = by - 9 * k * static_cast<float>(i);
             ov::rect_rounded(p, gx, gy, w - logo_w - 36 * k * static_cast<float>(i), 20 * k, 6 * k, ui::alpha(0x23252FF0, 1.0f - 0.25f * static_cast<float>(i)));
         }
-        char more[32];
-        std::snprintf(more, sizeof more, "+%zu %s", waiting, es ? "MÁS" : "MORE");
+        std::string more = strf("+%zu %s", waiting, tr(lang, "MORE"));
         ui::tag(p, x + w - 100 * k + slide(a_body), by - 30 * k, more, accent, k, 11, true);
     }
     if (a_body > 0) {
@@ -278,7 +272,7 @@ void draw_banner(ov::Paint *p)
     }
     // the label: BREAKING NEWS (or PRESS, DEADLINE DAY), with the story's icon and a shine running over it
     bool deadline = !press && (banner.kind == "deadline" || (g_ov.deadline > 0 && !g_ov.finalised && banner.kind == "official"));
-    const char *label = press ? (es ? "PRENSA" : "PRESS") : deadline ? "DEADLINE DAY" : (es ? "ÚLTIMA HORA" : "BREAKING NEWS");
+    const char *label = press ? tr(lang, "PRESS") : deadline ? tr(lang, "DEADLINE DAY") : tr(lang, "BREAKING NEWS");
     ov::TextStyle ls = ui::ts(18 * k, 0xFFFFFFFF, ov::align::left | ov::align::middle, 2.0f * k);
     float lw = ui::text_w(p, ls, label) + 88 * k;
     if (a_tag > 0) {
@@ -303,7 +297,7 @@ void draw_banner(ov::Paint *p)
         ov::OpacityScope sf(p, a_strip);
         ov::TextStyle bs = ui::ts(13 * k, ui::kText2, ov::align::left | ov::align::middle, 1.6f * k);
         ov::TextStyle ks = ui::ts(13.5f * k, ui::shade(accent, 1.25f), ov::align::left | ov::align::middle, 1.6f * k);
-        std::string brand = "SILLY SEASON", kind_text = es ? kind.es : kind.en;
+        std::string brand = "SILLY SEASON", kind_text = tr(lang, kind.en);
         float bw = ui::text_w(p, bs, brand), kw = bw + 26 * k + ui::text_w(p, ks, kind_text) + 40 * k;
         float sx = x + logo_w + lw + 2 * k + slide(a_strip);
         ui::para(p, sx, y + 6 * k, kw + 14 * k, tag_h - 6 * k, 12 * k, 0x15161FF0);
@@ -330,7 +324,7 @@ bool draw_signing(ov::Paint *p)
     if (t > in_s + hold_s + out_s)
         return false;
     const UiSigning &sg = signing;
-    bool es = g_ov.es;
+    const ss::text::Lang &lang = g_ov.lang;
     ov::Rect safe = ov::safe_area(p);
     float k = ov::ui_scale(p);
     float w = std::min(1140 * k, safe.w - 40 * k), h = 340 * k;
@@ -363,7 +357,7 @@ bool draw_signing(ov::Paint *p)
     ov::rect(p, x + 16 * k, y, w - 32 * k, 3 * k, ui::kGold);
     // the label
     ui::para(p, x + 30 * k, y - 18 * k, 300 * k, 38 * k, 12 * k, ui::kGold);
-    ov::text(p, x + 56 * k, y + 1 * k, ui::ts(17 * k, 0x111111FF, ov::align::left | ov::align::middle, 2.2f * k), es ? "BOMBAZO" : "BOMBSHELL SIGNING");
+    ov::text(p, x + 56 * k, y + 1 * k, ui::ts(17 * k, 0x111111FF, ov::align::left | ov::align::middle, 2.2f * k), tr(lang, "BOMBSHELL SIGNING"));
     float ta = ui::ease_out((t - 0.45f) / 0.5f);
     ov::OpacityScope tf(p, ta);
     // the driver, big, and his value counting up on the right
@@ -373,7 +367,7 @@ bool draw_signing(ov::Paint *p)
         char v[8];
         std::snprintf(v, sizeof v, "%.0f", sg.value * ui::ease_out((t - 0.6f) / 1.2f));
         ov::text(p, vx, vy, ui::lifted(ui::ts(46 * k, ui::kGold, ov::align::right | ov::align::middle), k), v);
-        ov::text(p, vx, vy + 34 * k, ui::ts(11 * k, 0xFFFFFFC0, ov::align::right | ov::align::middle, 1.6f * k), es ? "VALOR" : "VALUE");
+        ov::text(p, vx, vy + 34 * k, ui::ts(11 * k, 0xFFFFFFC0, ov::align::right | ov::align::middle, 1.6f * k), tr(lang, "VALUE"));
     }
     // from -> to
     float cy = y + 154 * k, cx = x + w / 2;
@@ -382,10 +376,9 @@ bool draw_signing(ov::Paint *p)
         ui::team_chip(p, cx - 60 * k - fw, cy - 15 * k, sg.from_code, sg.from_col, k, 30);
     ui::flow_arrow(p, cx - 40 * k, cy, 80 * k, k, ui::kGold, 50.0f);
     ui::team_chip(p, cx + 60 * k, cy - 15 * k, sg.to_code, sg.to_col, k, 30);
-    ov::text(p, cx, cy + 46 * k, ui::ts(22 * k, ui::kText, ov::align::center | ov::align::middle, 1 * k), (es ? "FICHA POR " : "SIGNS FOR ") + sg.to);
-    char facts[160];
-    std::snprintf(facts, sizeof facts, es ? "Contrato hasta %d   ·   %s al año   ·   %d años" : "Contract until %d   ·   %s a year   ·   %d y/o",
-                  sg.until, sg.salary.c_str(), sg.age);
+    ov::text(p, cx, cy + 46 * k, ui::ts(22 * k, ui::kText, ov::align::center | ov::align::middle, 1 * k), tr(lang, "SIGNS FOR ") + sg.to);
+    std::string facts = strf(tr(lang, "Contract until %d   ·   %s a year   ·   %d y/o"),
+                             sg.until, sg.salary.c_str(), sg.age);
     ov::text(p, cx, cy + 82 * k, ui::ts(16 * k, ui::kText2, ov::align::center | ov::align::middle), facts);
     if (!sg.quote.empty())
         ov::text(p, cx, cy + 122 * k, ui::ts(15 * k, 0xFFFFFFB0, ov::align::center | ov::align::middle), ui::fit(p, ui::ts(15 * k), sg.quote, w - 120 * k));
@@ -403,7 +396,7 @@ bool draw_farewell(ov::Paint *p)
     if (t > in_s + hold_s + out_s)
         return false;
     const UiFarewell &f = ovl::farewell;
-    bool es = g_ov.es;
+    const ss::text::Lang &lang = g_ov.lang;
     ov::Rect safe = ov::safe_area(p);
     float k = ov::ui_scale(p);
     float w = std::min(1000 * k, safe.w - 40 * k), h = 290 * k;
@@ -428,12 +421,11 @@ bool draw_farewell(ov::Paint *p)
     ov::rect_rounded_outline(p, x, y, w, h, 16 * k, 1.2f * k, ui::alpha(violet, 0.55f));
     ov::rect(p, x + 16 * k, y, w - 32 * k, 3 * k, violet);
     ui::para(p, x + 30 * k, y - 18 * k, 230 * k, 38 * k, 12 * k, violet);
-    ov::text(p, x + 56 * k, y + 1 * k, ui::ts(17 * k, 0xFFFFFFFF, ov::align::left | ov::align::middle, 2.4f * k), es ? "DESPEDIDA" : "FAREWELL");
+    ov::text(p, x + 56 * k, y + 1 * k, ui::ts(17 * k, 0xFFFFFFFF, ov::align::left | ov::align::middle, 2.4f * k), tr(lang, "FAREWELL"));
     float ta = ui::ease_out((t - 0.3f) / 0.6f);
     ov::OpacityScope tf(p, ta);
     ov::text(p, x + w / 2, y + 74 * k, ui::lifted(ui::ts(50 * k, 0xFFFFFFFF, ov::align::center | ov::align::middle, 1.2f * k), k), f.driver);
-    char sub[96];
-    std::snprintf(sub, sizeof sub, es ? "%d años  ·  %s" : "%d  ·  %s", f.age, f.team.empty() ? (es ? "su último equipo" : "his last team") : f.team.c_str());
+    std::string sub = strf(tr(lang, "%d  ·  %s"), f.age, f.team.empty() ? tr(lang, "his last team") : f.team.c_str());
     ov::text(p, x + w / 2, y + 116 * k, ui::ts(16 * k, ui::kText2, ov::align::center | ov::align::middle, 0.8f * k), sub);
     // 1.1.4: his initials in his last team's colour, at the left of his name
     {
@@ -449,7 +441,7 @@ bool draw_farewell(ov::Paint *p)
     }
     // the numbers of his career, counting up
     const int vals[5] = {f.seasons, f.starts, f.wins, f.podiums, f.titles};
-    const char *es_l[5] = {"TEMPORADAS", "SALIDAS", "VICTORIAS", "PODIOS", "TÍTULOS"}, *en_l[5] = {"SEASONS", "STARTS", "WINS", "PODIUMS", "TITLES"};
+    const char *en_l[5] = {"SEASONS", "draw_farewell|STARTS", "WINS", "PODIUMS", "TITLES"};
     float gw = (w - 240 * k) / 5, gx = x + 180 * k, gy = y + 160 * k; // 1.1.4: clear of the monogram
     float grow = ui::ease_out((t - 0.7f) / 1.6f);
     for (int i = 0; i < 5; ++i) {
@@ -458,7 +450,7 @@ bool draw_farewell(ov::Paint *p)
             ov::rect(p, gx + gw * static_cast<float>(i), gy + 6 * k, 1 * k, 60 * k, 0xFFFFFF14);
         ov::text(p, cx, gy + 26 * k, ui::lifted(ui::ts(38 * k, i == 4 && vals[i] > 0 ? ui::kGold : 0xFFFFFFFF, ov::align::center | ov::align::middle), k),
                  std::to_string(static_cast<int>(std::lround(vals[i] * grow))));
-        ov::text(p, cx, gy + 62 * k, ui::ts(11 * k, ui::kMuted, ov::align::center | ov::align::middle, 1.6f * k), es ? es_l[i] : en_l[i]);
+        ov::text(p, cx, gy + 62 * k, ui::ts(11 * k, ui::kMuted, ov::align::center | ov::align::middle, 1.6f * k), tr(lang, en_l[i]));
     }
     ovl::time_left(p, x, y + h - 3 * k, w, k, 1 - (t - in_s) / hold_s, violet);
     return true;
@@ -473,7 +465,7 @@ bool draw_strip(ov::Paint *p)
     constexpr float in_s = 0.5f, hold_s = 5.5f, out_s = 0.5f;
     if (t > in_s + hold_s + out_s)
         return false;
-    bool es = g_ov.es;
+    const ss::text::Lang &lang = g_ov.lang;
     float W = 0, H = 0;
     ov::size(p, &W, &H);
     float k = ov::ui_scale(p);
@@ -501,14 +493,14 @@ bool draw_strip(ov::Paint *p)
     ov::OpacityScope tf(p, ta);
     float cx = W / 2 - (1 - ta) * 80 * k;
     ov::text(p, cx - 40 * k, y + h / 2 - 10 * k, ui::lifted(ui::ts(72 * k, 0xFFFFFFFF, ov::align::right | ov::align::middle, 4 * k), k, 0x00000090),
-             "DEADLINE DAY");
+             tr(lang, "DEADLINE DAY"));
     // the countdown
     int left = std::max(1, ovl::strip.left);
     float rx = W / 2 + 20 * k;
     ov::text(p, rx, y + h / 2 - 22 * k, ui::lifted(ui::ts(64 * k, 0xFFFFFFFF, ov::align::left | ov::align::middle), k), std::to_string(left));
     ov::text(p, rx + 54 * k, y + h / 2 - 34 * k, ui::ts(16 * k, 0xFFFFFFFF, ov::align::left | ov::align::middle, 2 * k),
-             left == 1 ? (es ? "CARRERA" : "RACE") : (es ? "CARRERAS" : "RACES"));
-    ov::text(p, rx + 54 * k, y + h / 2 - 12 * k, ui::ts(16 * k, 0xFFFFFFC0, ov::align::left | ov::align::middle, 2 * k), es ? "PARA CERRAR" : "TO GO");
+             left == 1 ? tr(lang, "RACE") : tr(lang, "RACES"));
+    ov::text(p, rx + 54 * k, y + h / 2 - 12 * k, ui::ts(16 * k, 0xFFFFFFC0, ov::align::left | ov::align::middle, 2 * k), tr(lang, "TO GO"));
     ov::text(p, W / 2, y + h - 30 * k, ui::ts(16 * k, 0xFFFFFFE0, ov::align::center | ov::align::middle, 0, W - 200 * k),
              ui::fit(p, ui::ts(16 * k), ovl::strip.body, W - 200 * k));
     return true;
@@ -534,7 +526,7 @@ bool draw_press_popup(ov::Paint *p, const ov::Input &in)
                 choose_answer(i);
                 break;
             }
-    bool es = d.es;
+    const ss::text::Lang &lang = d.lang;
     ov::Rect safe = ov::safe_area(p);
     float k = ov::ui_scale(p);
     float w = std::min(940 * k, safe.w - 40 * k);
@@ -567,7 +559,7 @@ bool draw_press_popup(ov::Paint *p, const ov::Input &in)
     float spin = ui::g_lite ? 0.0f : ui::clock_s() * 1.3f;
     ov::arc(p, x + 52 * k, y + 46 * k, 33 * k, spin, spin + 1.2f, 2 * k, 0xFFB02090);
     ui::icon(p, ui::Icon::press, x + 52 * k, y + 46 * k, 22 * k, ui::kAmber, k);
-    ui::tag(p, x + 96 * k, y + 22 * k, es ? "RUEDA DE PRENSA" : "PRESS CONFERENCE", ui::kAmber, k, 12, true);
+    ui::tag(p, x + 96 * k, y + 22 * k, tr(lang, "PRESS CONFERENCE"), ui::kAmber, k, 12, true);
     ov::text(p, x + 96 * k, y + 60 * k, q, question);
     float ay = y + 60 * k + qh + 18 * k;
     for (size_t i = 0; i < answers.size() && i < 3; ++i) {
@@ -585,11 +577,11 @@ bool draw_press_popup(ov::Paint *p, const ov::Input &in)
     // the footer: the keys as key caps, as in every other overlay (answered: what happened, in green)
     if (answered) {
         ov::text(p, x + w - 24 * k, y + h - 24 * k, ui::ts(13 * k, ui::kGreen, ov::align::right | ov::align::middle, 0.6f * k),
-                 es ? "Respuesta enviada" : "Answer sent");
+                 tr(lang, "Answer sent"));
     } else {
         float fx = x + w - 24 * k;
         ov::TextStyle hs = ui::ts(ui::type::note * k, ui::kText2, ov::align::left | ov::align::middle, 0.2f * k);
-        std::string open = es ? "abrir el panel" : "open the panel", reply = es ? "responder" : "answer";
+        std::string open = tr(lang, "open the panel"), reply = tr(lang, "answer");
         float wo = ui::text_w(p, hs, open) + ui::space::s * k + std::max(26 * k, ui::text_w(p, ui::ts(12.5f * k), panel_key_label()) + 14 * k);
         float wr = ui::text_w(p, hs, reply) + ui::space::s * k + 3 * 26 * k + 2 * 4 * k;
         float hx = fx - wo - wr - ui::space::xl * k, cy = y + h - 26 * k;
@@ -613,7 +605,7 @@ bool draw_report(ov::Paint *p)
     if (t > hold + 0.6f)
         return false;
     const UiReport &r = g_ov.report;
-    bool es = g_ov.es;
+    const ss::text::Lang &lang = g_ov.lang;
     ov::Rect safe = ov::safe_area(p);
     float k = ov::ui_scale(p);
     float w = 560 * k, pad = 22 * k, iw = w - 2 * pad;
@@ -637,13 +629,12 @@ bool draw_report(ov::Paint *p)
     float x = safe.x + safe.w - w - 24 * k + (ui::g_lite ? 0 : (1 - a) * 40 * k), y = safe.y + safe.h * 0.12f;
     ov::OpacityScope fade(p, a);
     ovl::frame(p, x, y, w, h, k, ui::kRed);
-    char head[64];
-    std::snprintf(head, sizeof head, es ? "DESPUÉS DE LA CARRERA %d / %d" : "AFTER ROUND %d / %d", r.round, r.rounds);
+    std::string head = strf(tr(lang, "AFTER ROUND %d / %d"), r.round, r.rounds);
     ovl::head(p, x, y, w, k, head);
     float cy = y + 58 * k;
     // the main story
     if (lead_h > 0) {
-        ui::tag(p, x + pad, cy, es ? tag.es : tag.en, tag.col, k, 11, true);
+        ui::tag(p, x + pad, cy, tr(lang, tag.en), tag.col, k, 11, true);
         cy += 30 * k;
         ov::text(p, x + pad, cy, ui::lifted(ls, k), r.lead_title);
         cy += ui::text_h(p, ls, r.lead_title);
@@ -656,11 +647,12 @@ bool draw_report(ov::Paint *p)
         ov::rect(p, x + pad, cy - 8 * k, iw, 1 * k, 0xFFFFFF14);
     }
     // the player's value and its move, and his place
-    ov::text(p, x + pad, cy, ui::ts(11.5f * k, ui::kMuted, ov::align::left | ov::align::top, 1.6f * k), es ? "TU VALOR" : "YOUR VALUE");
+    ov::text(p, x + pad, cy, ui::ts(11.5f * k, ui::kMuted, ov::align::left | ov::align::top, 1.6f * k), tr(lang, "YOUR VALUE"));
     char v[16];
     std::snprintf(v, sizeof v, "%.1f", r.value);
     ov::text(p, x + pad, cy + 18 * k, ui::lifted(ui::ts(42 * k, ui::kText), k), v);
     float dx = x + pad + ui::text_w(p, ui::ts(42 * k), v) + 16 * k;
+    float line_x = 0; // 1.2.6: the season's line starts after the word, longer in some languages
     if (std::fabs(r.delta) >= 0.05f) {
         bool up = r.delta > 0;
         ui::triangle(p, dx + 6 * k, cy + 44 * k, 7 * k, up, up ? ui::kGreen : ui::kDanger);
@@ -668,17 +660,19 @@ bool draw_report(ov::Paint *p)
         std::snprintf(dv, sizeof dv, "%+.1f", r.delta);
         ov::text(p, dx + 20 * k, cy + 44 * k, ui::ts(20 * k, up ? ui::kGreen : ui::kDangerText, ov::align::left | ov::align::middle), dv);
     } else {
-        ov::text(p, dx, cy + 44 * k, ui::ts(13 * k, ui::kMuted, ov::align::left | ov::align::middle, 1 * k), es ? "SIN CAMBIOS" : "UNCHANGED");
+        ov::TextStyle us = ui::ts(13 * k, ui::kMuted, ov::align::left | ov::align::middle, 1 * k);
+        ov::text(p, dx, cy + 44 * k, us, tr(lang, "UNCHANGED"));
+        line_x = dx + ui::text_w(p, us, tr(lang, "UNCHANGED")) + 8 * k;
     }
     if (r.position > 0) {
         char pos[16];
         std::snprintf(pos, sizeof pos, "P%d", r.position);
         ov::text(p, x + w - pad, cy + 18 * k, ui::lifted(ui::ts(38 * k, ui::kGold, ov::align::right | ov::align::top), k), pos);
-        ov::text(p, x + w - pad, cy, ui::ts(11.5f * k, ui::kMuted, ov::align::right | ov::align::top, 1.6f * k), es ? "CAMPEONATO" : "CHAMPIONSHIP");
+        ov::text(p, x + w - pad, cy, ui::ts(11.5f * k, ui::kMuted, ov::align::right | ov::align::top, 1.6f * k), tr(lang, "CHAMPIONSHIP"));
     }
     // 1.1.4: the season so far, race by race, between the value and the place
     if (g_ov.future.values.size() >= 2) {
-        float sx = dx + 90 * k, sw = x + w - pad - 110 * k - sx;
+        float sx = std::max(dx + 90 * k, line_x), sw = x + w - pad - 110 * k - sx;
         if (sw >= 90 * k)
             sparkline(p, sx, cy + 22 * k, sw, 40 * k, g_ov.future.values, r.delta < -0.04f ? ui::kDanger : ui::kGreen, k,
                       ui::g_lite ? 1.0f : ui::ease_out((t - 0.3f) / 1.0f));
@@ -687,11 +681,11 @@ bool draw_report(ov::Paint *p)
     // three numbers of the market
     struct Stat {
         int v;
-        const char *es, *en;
+        const char *en;
         uint32_t col;
     };
-    const Stat stats[3] = {{r.rumours, "RUMORES", "RUMOURS", 0x8E9AAFFF}, {r.signings, "OFICIALES", "OFFICIAL", ui::kGreen},
-                           {r.keen, "TE QUIEREN", "KEEN ON YOU", ui::kRed}};
+    const Stat stats[3] = {{r.rumours, "RUMOURS", 0x8E9AAFFF}, {r.signings, "draw_report|OFFICIAL", ui::kGreen},
+                           {r.keen, "KEEN ON YOU", ui::kRed}};
     float sw = iw / 3;
     for (int i = 0; i < 3; ++i) {
         float sx = x + pad + sw * static_cast<float>(i);
@@ -701,11 +695,11 @@ bool draw_report(ov::Paint *p)
         ov::text(p, sx + (sw - 10 * k) / 2, cy + 23 * k, ui::ts(24 * k, ui::kText, ov::align::center | ov::align::middle),
                  std::to_string(static_cast<int>(std::lround(stats[i].v * grow))));
         ov::text(p, sx + (sw - 10 * k) / 2, cy + 45 * k, ui::ts(10.5f * k, ui::kMuted, ov::align::center | ov::align::middle, 1.2f * k),
-                 es ? stats[i].es : stats[i].en);
+                 tr(lang, stats[i].en));
     }
     cy += 78 * k;
     if (keenest) {
-        ov::text(p, x + pad, cy + 4 * k, ui::ts(11.5f * k, ui::kMuted, ov::align::left | ov::align::middle, 1.6f * k), es ? "MÁS INTERESADO" : "KEENEST ON YOU");
+        ov::text(p, x + pad, cy + 4 * k, ui::ts(11.5f * k, ui::kMuted, ov::align::left | ov::align::middle, 1.6f * k), tr(lang, "KEENEST ON YOU"));
         float kx = x + pad + 150 * k;
         kx += ui::team_chip(p, kx, cy - 7 * k, keenest->code, keenest->col, k, 22) + 10 * k;
         ov::text(p, kx, cy + 4 * k, ui::ts(16 * k, ui::kText, ov::align::left | ov::align::middle), ui::fit(p, ui::ts(16 * k), keenest->name, x + w - pad - 60 * k - kx));
@@ -719,7 +713,7 @@ bool draw_report(ov::Paint *p)
         cy += 26 * k;
     }
     ovl::foot(p, x, y, w, h, k, panel_key_label(),
-              r.lead_id ? (es ? "leer la historia" : "read the story") : (es ? "todo en el panel" : "everything in the panel"), 1 - t / hold,
+              r.lead_id ? tr(lang, "read the story") : tr(lang, "everything in the panel"), 1 - t / hold,
               ui::kRed);
     return true;
 }
@@ -734,7 +728,7 @@ bool draw_alert(ov::Paint *p)
     if (t > hold + 0.5f)
         return false;
     const UiAlert &al = ovl::alert;
-    bool es = g_ov.es;
+    const ss::text::Lang &lang = g_ov.lang;
     ov::Rect safe = ov::safe_area(p);
     float k = ov::ui_scale(p);
     float w = 460 * k, h = 104 * k;
@@ -748,14 +742,14 @@ bool draw_alert(ov::Paint *p)
     ov::OpacityScope fade(p, a);
     ovl::frame(p, x, y, w, h, k, ui::vivid(al.col), al.col);
     ui::team_chip(p, x + 16 * k, y + h / 2 - 13 * k, al.code, al.col, k, 26);
-    ov::text(p, x + 100 * k, y + 24 * k, ui::ts(11.5f * k, ui::kText2, ov::align::left | ov::align::middle, 1.8f * k), es ? "TU FUTURO" : "YOUR FUTURE");
-    std::string line = es ? al.team + " va a por ti" : al.team + " want you";
+    ov::text(p, x + 100 * k, y + 24 * k, ui::ts(11.5f * k, ui::kText2, ov::align::left | ov::align::middle, 1.8f * k), tr(lang, "YOUR FUTURE"));
+    std::string line = al.team + tr(lang, " want you");
     ov::text(p, x + 100 * k, y + 50 * k, ui::ts(19 * k, ui::kText, ov::align::left | ov::align::middle), ui::fit(p, ui::ts(19 * k), line, w - 190 * k));
     if (!strategy.empty()) {
         ui::Tag st = ui::strategy_tag(strategy);
-        ui::tag(p, x + 100 * k, y + 68 * k, es ? st.es : st.en, st.col, k, 10, true);
+        ui::tag(p, x + 100 * k, y + 68 * k, tr(lang, st.en), st.col, k, 10, true);
     }
-    ui::hint(p, x + w - 190 * k, y + h - 18 * k, panel_key_label(), es ? "tu futuro" : "your future", k);
+    ui::hint(p, x + w - 190 * k, y + h - 18 * k, panel_key_label(), tr(lang, "your future"), k);
     // the interest as a ring
     float cx = x + w - 42 * k, cy = y + h / 2, r = 22 * k;
     ov::circle_outline(p, cx, cy, r, 4 * k, 0xFFFFFF14);
@@ -781,24 +775,23 @@ bool draw_awards(ov::Paint *p, const ov::Input &in)
     float step = 2.2f, total = 1.0f + step * static_cast<float>(list.size()) + 3.5f;
     if ((t > 0.8f && ovl::skip_pressed(in)) || t > total)
         return false;
-    bool es = d.es;
+    const ss::text::Lang &lang = d.lang;
     float W = 0, H = 0;
     ov::size(p, &W, &H);
     float k = ov::ui_scale(p);
     float a = ui::ease_out(t / 0.4f), out = std::max(0.0f, (t - total + 0.6f) / 0.6f);
     ov::OpacityScope fade(p, a * (1 - out));
     ovl::backdrop(p, W, H, k, 1, 0xFFD60A24);
-    char title[48];
-    std::snprintf(title, sizeof title, "%s %d", es ? "PREMIOS DE LA TEMPORADA" : "SEASON AWARDS", d.awards_pending);
+    std::string title = strf("%s %d", tr(lang, "SEASON AWARDS"), d.awards_pending);
     ov::text(p, W / 2, H * 0.08f, ui::lifted(ui::ts(48 * k, 0xFFFFFFFF, ov::align::center | ov::align::top, 4 * k), k, 0xFFD60A60), title);
     ov::gradient(p, W / 2 - 240 * k, H * 0.08f + 66 * k, 480 * k, 2 * k, 0xFFD60A00, ui::kGold, true);
     // the award being handed out now
     int now = std::clamp(static_cast<int>((t - 1.0f) / step), 0, static_cast<int>(list.size()) - 1);
     float lt = t - 1.0f - step * static_cast<float>(now);
     auto title_of = [&](const std::string &key) {
-        return key == "champion" ? (es ? "CAMPEÓN DEL MUNDO" : "WORLD CHAMPION") : key == "constructors" ? (es ? "CAMPEONES DE CONSTRUCTORES" : "CONSTRUCTORS' CHAMPIONS")
-             : key == "rookie" ? (es ? "NOVATO DEL AÑO" : "ROOKIE OF THE YEAR") : key == "overachiever" ? (es ? "MÁS QUE SU COCHE" : "BEAT THE CAR")
-                                                                                                         : (es ? "EL QUE MÁS CRECE" : "MOST IMPROVED");
+        return key == "champion" ? tr(lang, "WORLD CHAMPION") : key == "constructors" ? tr(lang, "CONSTRUCTORS' CHAMPIONS")
+             : key == "rookie" ? tr(lang, "ROOKIE OF THE YEAR") : key == "overachiever" ? tr(lang, "BEAT THE CAR")
+                                                                                                         : tr(lang, "MOST IMPROVED");
     };
     if (t > 1.0f) {
         const UiAward &aw = *list[static_cast<size_t>(now)];
@@ -833,7 +826,7 @@ bool draw_awards(ov::Paint *p, const ov::Input &in)
         ov::text(p, x + 14 * k, ry + 50 * k, ui::ts(17 * k, ui::kText, ov::align::left | ov::align::middle), ui::fit(p, ui::ts(17 * k), list[i]->name, rw - 28 * k));
     }
     ov::text(p, W / 2, H - 46 * k, ui::ts(14 * k, ui::alpha(ui::kText2, 0.5f + 0.5f * ui::pulse(1.6f)), ov::align::center | ov::align::middle, 1.6f * k),
-             es ? "Esc / A  continuar" : "Esc / A  continue");
+             tr(lang, "Esc / A  continue"));
     return true;
 }
 
@@ -847,7 +840,7 @@ bool draw_cover(ov::Paint *p, const ov::Input &in)
     constexpr float total = 11.0f;
     if ((t > 0.8f && ovl::skip_pressed(in)) || t > total)
         return false;
-    bool es = d.es;
+    const ss::text::Lang &lang = d.lang;
     float W = 0, H = 0;
     ov::size(p, &W, &H);
     float k = ov::ui_scale(p);
@@ -863,26 +856,26 @@ bool draw_cover(ov::Paint *p, const ov::Input &in)
     ys.outline_px = 2 * k;
     ov::text(p, 70 * k - (1 - ya) * 120 * k, H * 0.08f, ys, year);
     ov::text(p, 80 * k, H * 0.08f + 270 * k, ui::lifted(ui::ts(30 * k, 0xFFFFFFFF, ov::align::left | ov::align::top, 6 * k), k),
-             es ? "LA TEMPORADA" : "THE SEASON");
+             tr(lang, "THE SEASON"));
     ov::text(p, 82 * k, H * 0.08f + 314 * k, ui::ts(15 * k, ui::kText2, ov::align::left | ov::align::top, 2.4f * k),
-             es ? "SILLY SEASON  ·  QUIÉN VA A POR QUÉ" : "SILLY SEASON  ·  WHO IS AFTER WHAT");
+             tr(lang, "SILLY SEASON  ·  WHO IS AFTER WHAT"));
     // two numbers of the season ahead
     {
         int title = static_cast<int>(std::count_if(d.teams.begin(), d.teams.end(), [](const UiTeam &x) { return x.strategy == "title"; }));
         const int vals[2] = {static_cast<int>(d.cover_moves.size()), title};
-        const char *es_l[2] = {"FICHAJES DEL INVIERNO", "VAN A POR EL TÍTULO"}, *en_l[2] = {"WINTER MOVES", "GOING FOR THE TITLE"};
+        const char *en_l[2] = {"WINTER MOVES", "GOING FOR THE TITLE"};
         float sy = H * 0.08f + 380 * k, grow = ui::ease_out((t - 0.8f) / 1.2f);
         for (int i = 0; i < 2; ++i) {
             float sx = 80 * k + static_cast<float>(i) * 230 * k;
             ov::rect(p, sx, sy, 3 * k, 74 * k, i ? ui::kGold : ui::kRed);
             ov::text(p, sx + 16 * k, sy - 4 * k, ui::lifted(ui::ts(54 * k, 0xFFFFFFFF), k), std::to_string(static_cast<int>(std::lround(vals[i] * grow))));
-            ov::text(p, sx + 16 * k, sy + 62 * k, ui::ts(11.5f * k, ui::kText2, ov::align::left | ov::align::middle, 1.6f * k), es ? es_l[i] : en_l[i]);
+            ov::text(p, sx + 16 * k, sy + 62 * k, ui::ts(11.5f * k, ui::kText2, ov::align::left | ov::align::middle, 1.6f * k), tr(lang, en_l[i]));
         }
     }
     ui::logo(p, 80 * k, H - 110 * k, 44 * k, k);
     // the teams' plans, a column of chips
     float px = W * 0.47f, py = H * 0.10f, rowh = 44 * k;
-    ov::text(p, px, py, ui::ts(13 * k, ui::kText2, ov::align::left | ov::align::top, 2.4f * k), es ? "EL PLAN DE CADA EQUIPO" : "EVERY TEAM'S PLAN");
+    ov::text(p, px, py, ui::ts(13 * k, ui::kText2, ov::align::left | ov::align::top, 2.4f * k), tr(lang, "EVERY TEAM'S PLAN"));
     py += 32 * k;
     int i = 0;
     for (const UiTeam &tm : d.teams) {
@@ -897,17 +890,17 @@ bool draw_cover(ov::Paint *p, const ov::Input &in)
                  ui::fit(p, ui::ts(15 * k), tm.name, W * 0.24f - 200 * k));
         if (!tm.strategy.empty()) {
             ui::Tag st = ui::strategy_tag(tm.strategy);
-            float tw = ui::text_w(p, ui::ts(10 * k), es ? st.es : st.en) + 40 * k;
-            ui::tag(p, px + W * 0.24f - tw - 6 * k, ry + 9 * k, es ? st.es : st.en, st.col, k, 10, true);
+            float tw = std::max(ui::text_w(p, ui::ts(10 * k), tr(lang, st.en)) + 40 * k, ui::tag_w(p, tr(lang, st.en), k, 10));
+            ui::tag(p, px + W * 0.24f - tw - 6 * k, ry + 9 * k, tr(lang, st.en), st.col, k, 10, true);
         }
         ++i;
     }
     // the winter's moves
     float mx = W * 0.74f, my = H * 0.10f;
-    ov::text(p, mx, my, ui::ts(13 * k, ui::kText2, ov::align::left | ov::align::top, 2.4f * k), es ? "LOS FICHAJES DEL INVIERNO" : "THE WINTER'S MOVES");
+    ov::text(p, mx, my, ui::ts(13 * k, ui::kText2, ov::align::left | ov::align::top, 2.4f * k), tr(lang, "THE WINTER'S MOVES"));
     my += 32 * k;
     if (d.cover_moves.empty())
-        ov::text(p, mx, my + 10 * k, ui::ts(15 * k, ui::kMuted), es ? "La misma parrilla que el año pasado." : "The same grid as last year.");
+        ov::text(p, mx, my + 10 * k, ui::ts(15 * k, ui::kMuted), tr(lang, "The same grid as last year."));
     for (size_t j = 0; j < d.cover_moves.size(); ++j) {
         const UiMove &m = d.cover_moves[j];
         float ma = ui::ease_out((t - 1.6f - 0.15f * static_cast<float>(j)) / 0.4f);
@@ -920,12 +913,12 @@ bool draw_cover(ov::Paint *p, const ov::Input &in)
         if (!m.from_code.empty())
             cx += ui::team_chip(p, cx, ry + 26 * k, m.from_code, m.from_col, k, 20) + 6 * k;
         else
-            cx += ui::tag(p, cx, ry + 27 * k, es ? "NUEVO" : "NEW", ui::kGreen, k, 9) + 6 * k;
+            cx += ui::tag(p, cx, ry + 27 * k, tr(lang, "draw_cover|NEW"), ui::kGreen, k, 9) + 6 * k;
         ui::arrow_right(p, cx, ry + 36 * k, 26 * k, k, ui::kMuted);
         ui::team_chip(p, cx + 32 * k, ry + 26 * k, m.to_code, m.to_col, k, 20);
     }
     ov::text(p, W / 2, H - 46 * k, ui::ts(14 * k, ui::alpha(ui::kText2, 0.5f + 0.5f * ui::pulse(1.6f)), ov::align::center | ov::align::middle, 1.6f * k),
-             es ? "Esc / A  continuar" : "Esc / A  continue");
+             tr(lang, "Esc / A  continue"));
     return true;
 }
 
@@ -948,14 +941,13 @@ bool draw_reveal(ov::Paint *p, const ov::Input &in)
     float a = ui::ease_out(t / 0.4f), out = std::max(0.0f, (t - all_in - 6.4f) / 0.6f);
     ov::OpacityScope fade(p, a * (1 - out));
     ovl::backdrop(p, W, H, k, 1, 0xE106002C);
-    char title[48];
-    std::snprintf(title, sizeof title, "%s %d", d.es ? "LA PARRILLA" : "THE GRID", d.year + 1);
+    std::string title = strf("%s %d", tr(d.lang, "THE GRID"), d.year + 1);
     float ta = ui::ease_out((t - 0.2f) / 0.6f);
     ov::text(p, W / 2, H * 0.06f + (1 - ta) * 20 * k, ui::lifted(ui::ts(58 * k, ui::alpha(0xFFFFFFFF, ta), ov::align::center | ov::align::top, 4 * k), k, 0xE1060080),
              title);
     ov::text(p, W / 2, H * 0.06f + 74 * k, ui::ts(15 * k, ui::alpha(ui::kText2, ta), ov::align::center | ov::align::top, 3 * k),
-             d.real ? (d.es ? "SILLY SEASON  ·  PARRILLA CONFIRMADA" : "SILLY SEASON  ·  GRID CONFIRMED")
-                    : (d.es ? "SILLY SEASON  ·  PARRILLA PREVISTA" : "SILLY SEASON  ·  PROJECTED GRID"));
+             d.real ? tr(d.lang, "SILLY SEASON  ·  GRID CONFIRMED")
+                    : tr(d.lang, "SILLY SEASON  ·  PROJECTED GRID"));
     ov::gradient(p, W / 2 - 260 * k * ta, H * 0.06f + 104 * k, 520 * k * ta, 2 * k, 0xE1060000, ui::kRed, true);
     // where each driver is now, and who leaves the grid
     auto now_team = [&](const std::string &id) -> const UiTeam * {
@@ -1012,7 +1004,7 @@ bool draw_reveal(ov::Paint *p, const ov::Input &in)
                 continue;
             ov::OpacityScope sf(p, sa);
             uint32_t col = seat.player ? ui::kGold : ui::kText;
-            std::string name = seat.name.empty() ? std::string(d.es ? "por decidir" : "to be decided") : ui::fit(p, ui::ts(20 * k), seat.name, cw - 420 * k);
+            std::string name = seat.name.empty() ? std::string(tr(d.lang, "to be decided")) : ui::fit(p, ui::ts(20 * k), seat.name, cw - 420 * k);
             ov::text(p, sx, sy, ui::ts(20 * k, col, ov::align::left | ov::align::middle), name);
             if (seat.fresh) {
                 // where he comes from
@@ -1021,12 +1013,12 @@ bool draw_reveal(ov::Paint *p, const ov::Input &in)
                     ui::team_chip(p, fx, sy - 10 * k, from->code, from->col, k, 20);
                     ui::arrow_right(p, fx + 62 * k, sy, 20 * k, k, ui::kGreen);
                 } else {
-                    ui::tag(p, fx, sy - 10 * k, d.es ? "DEBUTA" : "ROOKIE", 0x64D2FFFF, k, 9);
+                    ui::tag(p, fx, sy - 10 * k, tr(d.lang, "draw_reveal.1|ROOKIE"), 0x64D2FFFF, k, 9);
                 }
                 ui::glow(p, x + cw - 70 * k, sy, 36 * k, 0x30D15850);
-                ui::tag(p, x + cw - 100 * k, sy - 11 * k, d.es ? "NUEVO" : "NEW", ui::kGreen, k, 11, true);
+                ui::tag(p, x + cw - 100 * k, sy - 11 * k, tr(d.lang, "draw_reveal|NEW"), ui::kGreen, k, 11, true);
             } else if (seat.player) {
-                ui::tag(p, x + cw - 100 * k, sy - 11 * k, d.es ? "TÚ" : "YOU", ui::kGold, k, 11, true);
+                ui::tag(p, x + cw - 100 * k, sy - 11 * k, tr(d.lang, "YOU"), ui::kGold, k, 11, true);
             }
         }
         // who leaves this team
@@ -1042,7 +1034,7 @@ bool draw_reveal(ov::Paint *p, const ov::Input &in)
                     out_names += (out_names.empty() ? "" : ", ") + s.name;
         if (!out_names.empty() && ti > 0.6f)
             ov::text(p, x + 22 * k, y + ch - 14 * k, ui::ts(11.5f * k, 0xFF6A63FF, ov::align::left | ov::align::middle, 0.6f * k),
-                     ui::fit(p, ui::ts(11.5f * k), (d.es ? "SALE: " : "OUT: ") + out_names, 200 * k)); // under the team's name
+                     ui::fit(p, ui::ts(11.5f * k), tr(d.lang, "OUT: ") + out_names, 200 * k)); // under the team's name
         ov::pop_transform(p);
     }
     // the summary once every team is in
@@ -1052,23 +1044,23 @@ bool draw_reveal(ov::Paint *p, const ov::Input &in)
         float sy = std::min(H - 110 * k, y0 + total_h + 26 * k);
         // singular or plural, and only the parts that happened
         std::string line;
-        auto part = [&](int v, const char *one_en, const char *many_en, const char *one_es, const char *many_es) {
+        auto part = [&](int v, const char *one_en, const char *many_en) {
             if (v <= 0)
                 return;
             if (!line.empty())
                 line += "   ·   ";
-            line += std::to_string(v) + " " + (d.es ? (v == 1 ? one_es : many_es) : (v == 1 ? one_en : many_en));
+            line += std::to_string(v) + " " + tr(d.lang, (v == 1 ? one_en : many_en));
         };
-        part(fresh, "NEW FACE", "NEW FACES", "CARA NUEVA", "CARAS NUEVAS");
-        part(rookies, "ROOKIE", "ROOKIES", "DEBUTANTE", "DEBUTANTES");
-        part(gone, "WITHOUT A SEAT", "WITHOUT A SEAT", "SIN ASIENTO", "SIN ASIENTO");
+        part(fresh, "NEW FACE", "NEW FACES");
+        part(rookies, "draw_reveal.2|ROOKIE", "ROOKIES");
+        part(gone, "WITHOUT A SEAT", "WITHOUT A SEAT");
         if (line.empty())
-            line = d.es ? "SIN CAMBIOS EN LA PARRILLA" : "AN UNCHANGED GRID";
+            line = tr(d.lang, "AN UNCHANGED GRID");
         float lw = ui::text_w(p, ui::ts(18 * k, 0xFFFFFFFF, ov::align::center, 2.4f * k), line) + 80 * k;
         ui::para(p, W / 2 - lw / 2, sy, lw, 44 * k, 16 * k, 0xE10600D0);
         ov::text(p, W / 2, sy + 22 * k, ui::ts(18 * k, 0xFFFFFFFF, ov::align::center | ov::align::middle, 2.4f * k), line);
         ov::text(p, W / 2, H - 40 * k, ui::ts(14 * k, ui::alpha(ui::kText2, ui::pulse(1.6f) * 0.5f + 0.5f), ov::align::center | ov::align::middle, 1.6f * k),
-                 d.es ? "Esc / A  continuar" : "Esc / A  continue");
+                 tr(d.lang, "Esc / A  continue"));
     }
     return true;
 }
@@ -1097,9 +1089,8 @@ void draw_widget(ov::Paint *p)
     ovl::head(p, x, y, w, k, "SILLY SEASON");
     float tx = x + w - 16 * k;
     if (d.unread > 0) {
-        char b[32];
-        std::snprintf(b, sizeof b, d.es ? "%d NUEVAS" : "%d NEW", std::min(d.unread, 99));
-        float bw = ui::text_w(p, ui::ts(11 * k), b) + 40 * k;
+        std::string b = strf(tr(d.lang, "%d NEW"), std::min(d.unread, 99));
+        float bw = std::max(ui::text_w(p, ui::ts(11 * k), b) + 40 * k, ui::tag_w(p, b, k, 11));
         ui::tag(p, tx - bw, y + 16 * k, b, ui::kRed, k, 11, true);
         tx -= bw + 8 * k;
     }
@@ -1114,7 +1105,7 @@ void draw_widget(ov::Paint *p)
     // the last headlines, the newest bright
     float ly = y + 62 * k;
     if (lines == 0)
-        ov::text(p, x + 16 * k, ly, ui::ts(16 * k, ui::kText2, ov::align::left | ov::align::middle), d.es ? "El paddock está tranquilo" : "The paddock is quiet");
+        ov::text(p, x + 16 * k, ly, ui::ts(16 * k, ui::kText2, ov::align::left | ov::align::middle), tr(d.lang, "draw_widget|The paddock is quiet"));
     for (size_t i = 0; i < lines; ++i) {
         const UiNews &n = d.news[i];
         ui::para(p, x + 16 * k, ly - 6 * k, 6 * k, 12 * k, 3 * k, ui::news_tag(n.kind).col);
@@ -1127,7 +1118,7 @@ void draw_widget(ov::Paint *p)
         float delta = v.back() - v[v.size() - 2];
         ly += 8 * k;
         ov::rect(p, x + 16 * k, ly - 12 * k, w - 32 * k, 1 * k, 0xFFFFFF10);
-        ov::text(p, x + 16 * k, ly + 8 * k, ui::ts(11 * k, ui::kMuted, ov::align::left | ov::align::middle, 1.4f * k), d.es ? "TU VALOR" : "YOUR VALUE");
+        ov::text(p, x + 16 * k, ly + 8 * k, ui::ts(11 * k, ui::kMuted, ov::align::left | ov::align::middle, 1.4f * k), tr(d.lang, "YOUR VALUE"));
         char b[24];
         std::snprintf(b, sizeof b, "%.1f", v.back());
         ov::text(p, x + 110 * k, ly + 8 * k, ui::ts(18 * k, ui::kText, ov::align::left | ov::align::middle), b);
@@ -1143,9 +1134,15 @@ void draw_widget(ov::Paint *p)
         ov::circle_outline(p, cx, cy, r, 4 * k, 0xFFFFFF14);
         ov::arc(p, cx, cy, r, -1.5708f, -1.5708f + 6.2832f * (d.deadline == 1 ? 0.5f : 1.0f), 4 * k, ui::kRed);
         ov::text(p, cx, cy, ui::ts(16 * k, ui::kText, ov::align::center | ov::align::middle), std::to_string(d.deadline));
-        ov::text(p, cx, cy + 32 * k, ui::ts(9 * k, 0xFF6A63FF, ov::align::center | ov::align::middle, 1.2f * k), "DEADLINE");
+        // under the ring; one that would reach past the card's margin goes on two lines (1.2.6: Welsh)
+        const ov::TextStyle ds = ui::ts(9 * k, 0xFF6A63FF, ov::align::center | ov::align::middle, 1.2f * k);
+        const std::string word = tr(d.lang, "DEADLINE");
+        const size_t space = ui::text_w(p, ds, word) > 56 * k ? word.rfind(' ') : std::string::npos;
+        ov::text(p, cx, cy + 32 * k, ds, word.substr(0, space));
+        if (space != std::string::npos)
+            ov::text(p, cx, cy + 43 * k, ds, word.substr(space + 1));
     }
-    ovl::foot(p, x, y, w, h, k, panel_key_label(), d.es ? "abre el mercado" : "open the market hub", 1 - t / hold, ui::kRed);
+    ovl::foot(p, x, y, w, h, k, panel_key_label(), tr(d.lang, "open the market hub"), 1 - t / hold, ui::kRed);
 }
 
 // ---------------------------------------------------------------------------------------------------

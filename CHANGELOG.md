@@ -1,3 +1,24 @@
+# 1.2.6
+
+Added
+- **Silly Season in eight languages.** English, Spanish, Polish, Russian, Italian, Welsh, German and Czech: the F7 panel, Team HQ, notices, inbox mails, news and press questions. The new **Language** setting picks one. **Automatic, the default, uses the game's language** when Silly Season has it (a game in Spanish, German, Italian or Polish now gets the addon in that language), and English when it doesn't; choose English to keep it as it was. All except English and Spanish are automatic translations: corrections are very welcome (issue #1 on GitHub).
+- **Your own translation.** Put a file in the addon's data folder to correct a language or try a new one, with no code. The README says how, and the repository has two small tools to start the file and to check it. A text with a mistake in it is left out and shown in English; the log says which.
+- **Letters for every language.** In the F7 panel and every notice of ours, Polish, Czech, Welsh and Russian are drawn with a bundled free font (Exo 2, SIL Open Font License). The inbox mails, the pop-ups and the lines in Team HQ's own menu use the game's font, which has almost no Russian letters: there, Russian shows in English. Czech is only missing a few letters there (ů, ď and ť show as u, d and t).
+
+Improved
+- **Far fewer repeated phrases.** Headlines, stories, press questions and answers now take turns: within a season, a way of telling something comes back only once the others have been used. There are also some 300 new ways to tell the news. In simulated careers a player reads the same sentence about a third as often as before, and the same headline far less.
+- **Team HQ opens faster.** The first visit of a session costs about half of what it did, and the one after a race about a quarter less.
+- **Grid:** your seat shows TO RENEW while your contract runs out.
+
+Fixed
+- **My Team with Progressive:** the market only observes, as in any My Team career.
+- **"- for Audi".** A driver signed without a team no longer leaves "-" in the story.
+- **"1 seasons"** in farewells and driver cards.
+
+Good to know
+- News keep the language they were written in; after changing the language, the older ones show in English.
+- If you go back to 1.2.5, your career loads as usual and everything shows in English.
+
 # 1.2.5
 
 Fixed

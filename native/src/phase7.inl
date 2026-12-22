@@ -29,9 +29,9 @@ void refresh_grid_news(State &st)
             }
             return b;
         };
-        it->body_en = body(kEn);
-        it->body_es = body(kEs);
-        it->body = st.view_es ? it->body_es : it->body_en;
+        it->body_en = in_english(st, body(kEn));
+        it->body_es = body(text::lang_of(it->lang)); // in the language the item was written in
+        it->body = shows_local(st, it->lang) ? it->body_es : it->body_en;
         return;
     }
 }
@@ -52,9 +52,9 @@ void refresh_season_summary(State &st)
         std::string joined;
         for (size_t i = 0; i < list.size(); ++i)
             joined += (i ? ", " : "") + list[i];
-        it->body_en = text::season_start(kEn, st.year, static_cast<int>(list.size()), joined);
-        it->body_es = text::season_start(kEs, st.year, static_cast<int>(list.size()), joined);
-        it->body = st.view_es ? it->body_es : it->body_en;
+        it->body_en = in_english(st, text::season_start(kEn, st.year, static_cast<int>(list.size()), joined));
+        it->body_es = text::season_start(text::lang_of(it->lang), st.year, static_cast<int>(list.size()), joined);
+        it->body = shows_local(st, it->lang) ? it->body_es : it->body_en;
         return;
     }
 }
@@ -241,8 +241,9 @@ void apply_track_events(State &st, const Settings &s, const std::vector<TrackEve
                 if (failures >= 3 && !st.track_told.count(key)) {
                     st.track_told.insert(key);
                     std::string tn = t->name;
-                    add_news(st, round, "reliability", [&](text::Lang l) { return text::h_reliability(l, tn); },
-                             [&](text::Lang l) { return text::reliability(l, tn, failures); }, false);
+                    const int pick = st.next_news_id; // no draw: the market's rng stays as it was
+                    add_news(st, round, "reliability", [&](text::Lang l) { return text::h_reliability(l, pick, tn); },
+                             [&](text::Lang l) { return text::reliability(l, pick, tn, failures); }, false);
                     tag_news(st, "", t->id);
                 }
             }
@@ -261,25 +262,28 @@ void apply_track_events(State &st, const Settings &s, const std::vector<TrackEve
                 st.track_told.insert(key);
                 std::string dn = d.name, tn = team_name(st, d.team);
                 int n = static_cast<int>(d.s_incidents);
-                add_news(st, round, "incidents", [&](text::Lang l) { return text::h_incidents(l, dn, n); },
-                         [&](text::Lang l) { return text::incidents(l, dn, tn, n); }, false);
+                const int pick = st.next_news_id;
+                add_news(st, round, "incidents", [&](text::Lang l) { return text::h_incidents(l, pick, dn, n); },
+                         [&](text::Lang l) { return text::incidents(l, pick, dn, tn, n); }, false);
                 tag_news(st, id, d.team);
                 break;
             }
         }
     }
-    // past half distance, once a season: the best overtaker so far
+    // past half distance, once a season: the best overtaker so far (nothing while that is the player: the texts speak of
+    // another driver)
     if (st.overtakes_told != st.year && st.rounds > 0 && round * 2 >= st.rounds) {
         const Driver *best = nullptr;
         for (const auto &[id, d] : st.drivers)
             if (!d.team.empty() && (!best || d.s_overtakes > best->s_overtakes))
                 best = &d;
-        if (best && best->s_overtakes >= 8) {
+        if (best && best->id != st.player && best->s_overtakes >= 8) {
             st.overtakes_told = st.year;
             std::string dn = driver_name(st, best->id), tn = team_name(st, best->team);
             int n = static_cast<int>(best->s_overtakes);
-            add_news(st, round, "overtakes", [&](text::Lang l) { return text::h_overtake_king(l, dn); },
-                     [&](text::Lang l) { return text::overtake_king(l, dn, tn, n); }, false);
+            const int pick = st.next_news_id;
+            add_news(st, round, "overtakes", [&](text::Lang l) { return text::h_overtake_king(l, pick, dn); },
+                     [&](text::Lang l) { return text::overtake_king(l, pick, dn, tn, n); }, false);
             tag_news(st, best->id, best->team);
         }
     }

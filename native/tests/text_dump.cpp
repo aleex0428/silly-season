@@ -13,6 +13,7 @@
 #include <vector>
 
 #include "../src/market.hpp"
+#include "../src/text.hpp"
 
 using namespace ss;
 
@@ -67,6 +68,20 @@ int main(int argc, char **argv)
         std::printf("cannot read %s\n", argv[1]);
         return 2;
     }
+    {
+        // 1.2.6: the Spanish comes from data/lang/es.json (next to the baseline), loaded as the plugin loads a language
+        std::string path = argv[1];
+        path = path.substr(0, path.find_last_of("/\\") + 1) + "lang/es.json";
+        std::ifstream lf(path, std::ios::binary);
+        std::stringstream lt;
+        lt << lf.rdbuf();
+        std::vector<std::string> keys = ss::text::keys_of(lt.str());
+        ss::text::LoadResult r = ss::text::load_language("es", lt.str(), keys);
+        if (keys.empty() || !r.ok || r.ignored) {
+            std::printf("cannot read %s (%zu keys, %d ignored)\n", path.c_str(), keys.size(), r.ignored);
+            return 2;
+        }
+    }
     Value news = Value::array(), mails = Value::array(), press = Value::array(), reports = Value::array();
     std::set<std::string> names, teams;
     size_t items = 0;
@@ -92,12 +107,12 @@ int main(int argc, char **argv)
                     cars.push_back({who == human && c % 2 == 0 ? std::string("player") : who, t.id, who == human});
         sync_grid(st, cars);
         st.player_name = "You";
-        localize(st, false);
+        localize(st, "en");
         season_preview(st, s);
         Lcg rng{static_cast<uint64_t>(c) * 7 + 3};
         int last_news = 0, last_press = 0;
         auto take = [&](int season) {
-            localize(st, false);
+            localize(st, "en");
             for (const NewsItem &n : st.news)
                 if (n.id > last_news) {
                     last_news = n.id;
@@ -112,11 +127,11 @@ int main(int argc, char **argv)
             Settings s_es = s;
             s_es.lang = "es";
             st.player_name = "Tú";
-            localize(st, true);
+            localize(st, "es");
             refresh_mails(st, s_es);
             const State::Mail es_mails[] = {st.mail_preview, st.mail_radar, st.mail_grid};
             st.player_name = "You";
-            localize(st, false);
+            localize(st, "en");
             refresh_mails(st, s);
             int k = 0;
             for (const auto &[which, m] : {std::pair<const char *, const State::Mail &>{"preview", st.mail_preview},
@@ -155,9 +170,9 @@ int main(int argc, char **argv)
                     auto en = all_reports(s);
                     Settings s_es = s;
                     s_es.lang = "es";
-                    localize(st, true);
+                    localize(st, "es");
                     auto es = all_reports(s_es);
-                    localize(st, false);
+                    localize(st, "en");
                     for (size_t i = 0; i < en.size(); ++i)
                         reports.push_back(Value::object({{"which", en[i].first}, {"text", en[i].second},
                                                          {"text_es", es[i].second}, {"career", c}}));

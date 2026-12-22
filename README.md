@@ -6,7 +6,7 @@ A living driver market for F1 25's **Career mode**. Through the season rumours a
 signings, others are denied. Veterans announce their retirement, impatient teams sack underperforming drivers and the
 academies promote their F2 youngsters. When a new season starts, the game's grid really changes.
 
-- **Addon:** `alexs.silly-season` 1.2.5
+- **Addon:** `alexs.silly-season` 1.2.6
 - **Requires:** Swofty Launcher 1.10.86 or later and F1 25 on Steam
 - **Careers:** Driver Career and My Team (where the game makes the moves: see Known limits) for 2026 (`f1_career_2026`) and 2025 (`f1_career_2025`), and Progressive
   Career on the Swofty Seasons (`swofty.swofty-seasons-progressive`) in history mode. Careers from other addons keep
@@ -265,8 +265,60 @@ native\build.bat preview <dir> [en|es] draws every hub page and the banner into 
 To package:
 
 ```
-python -I ../_swofty-ref/tools/pack_addon.py . dist
+python -I -X utf8 ../_swofty-ref/tools/pack_addon.py . dist
 ```
+
+## Translating Silly Season
+
+Every text the addon shows lives in a file, `{ "English text": "translation" }`, so you can translate it without
+touching any code. Silly Season ships English, Spanish (`data/lang/es.json`) and automatic translations into Polish,
+Russian, Italian, Welsh, German and Czech. Those six were made by a machine: corrections are very welcome (issue #1 of
+[aleex0428/silly-season](https://github.com/aleex0428/silly-season/issues/1)).
+
+**Where your file goes.** `$DATA/addon-storage/alexs.silly-season/lang/<code>.json`, for example `lang/pl.json`. Put
+it there **before you launch the game** (the launcher moves that folder in at launch). It works for the languages
+the addon lists (Español, Polski, Русский, Italiano, Cymraeg, Deutsch, Čeština) and for the ones the game itself has
+(fr, pt, nl under Automatic): such a file wins over the shipped one, entry by entry (what it doesn't have reads as
+the shipped text), and updates never touch it. Pick the language in the addon's **Language** setting: Automatic (the
+game's language, else English), English, one of the listed ones, or **Own file**, which loads only `lang/custom.json`.
+A language the addon doesn't have (Hungarian, say) is tried as `lang/custom.json` with the setting on **Own file**,
+whatever language the game runs in; a file named `lang/hu.json` is never read. It applies the next time a career loads,
+and `swofty/loader.log` says how many texts were good, ignored and missing.
+
+**Start and keep a file.** The tools are not in the published addon: download or clone this repository and run the
+scripts from its `tools` folder (Python 3.9+). They write `lang/` in the folder you run them from; copy the file to the
+storage folder above. To use the installed addon's texts instead of the repository's, add `--lang-dir <the addon's
+data/lang folder>`.
+
+```
+python lang_template.py --lang custom        writes lang/custom.json: every English text with a null to fill in
+python lang_template.py --update lang/custom.json   after an update: adds the new texts, drops the removed ones
+python lang_check.py lang/custom.json        checks it before you play or send it
+python lang_check.py lang/custom.json --lang-dir "<installed addon folder>/data/lang"
+```
+
+`null` means "not translated": the addon shows English there (an empty `""` is a real translation that shows
+nothing). `--update` copies the file to `.bak` first (`.bak2`, `.bak3`… if one exists, never overwriting it), lists
+what it drops together with your translation of it, and does nothing when there is nothing to change. `lang_check.py`
+exits 0 when there are no errors; `--strict` makes its warnings errors too.
+
+**The rules**
+- **Placeholders** (`%1`, `%2`… and `%s`, `%d`, `%.1f`) must be there exactly as in the English: the same numbers
+  (you may move them or repeat one) and the same `%s`/`%d`/`%f` in the same order (a percent sign in one of those
+  texts is `%%`). An entry that breaks this is ignored, the English shows, and the log says so. A broken JSON file is
+  ignored whole. A translation can't break the game.
+- **Context keys** like `"news_tag|OUT"` are the text `OUT` in the context `news_tag` (the same English word may
+  need two translations). Translate the value as the text only: it carries no context.
+- **Spaces** at the start or end of a text stay (`" (since "` is glued to the next piece). Keep headlines about as long
+  as the English: the news panel fits about 44 characters, and `lang_check.py` warns about longer ones.
+- **Letters** outside Latin-1 (Cyrillic, ő, ğ, ŵ…) are drawn with a bundled font (Exo 2) in the F7 panel and the
+  addon's notices. The mails, the pop-ups and the lines in Team HQ's menu use the game's own font: it has the letters of
+  Polish, German, Italian, Spanish and Welsh and most of Czech's, but almost no Cyrillic or Greek, so a language that
+  needs those shows English there.
+
+**Sending it.** Open a GitHub issue or a pull request at
+[aleex0428/silly-season](https://github.com/aleex0428/silly-season) with your file (a new language or a correction),
+and say which game version you tried it in.
 
 ## Where the state lives
 

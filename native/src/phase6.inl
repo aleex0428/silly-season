@@ -64,7 +64,7 @@ void academy_round(State &st, const Settings &s, Rng &r, int round, double progr
         ++signed_now;
         std::string name = pick->name, team = t->name;
         int age = pick->age(st.year), n = r.range(0, 9);
-        add_news(st, round, "academy", [&](text::Lang l) { return text::h_academy(l, name, team); },
+        add_news(st, round, "academy", [&](text::Lang l) { return text::h_academy(l, name, team, n); },
                  [&](text::Lang l) { return text::academy(l, n, name, team, age); }, false);
         tag_news(st, pick->id, t->id);
     }

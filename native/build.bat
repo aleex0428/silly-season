@@ -8,7 +8,9 @@ rem   build.bat tests [n]        -> the four tests, without the DLL
 rem   build.bat sim [n]          -> only sim_test; "grid", "history" and "plugin" likewise (a quick loop)
 rem   build.bat plugin [what]    -> only plugin_test: plugin.cpp run through whole careers against a fake game
 rem                              (tests\fake_game.hpp). what: "bench" times the handlers, "quiet" hides the addon's log
-rem   build.bat preview <dir> [en|es] [rounds] -> draws the F7 hub, the cards and every overlay into SVG files
+rem   build.bat preview <dir> [lang] [rounds] [full] -> draws the F7 hub, the cards and every overlay into SVG files (lang: en, es
+rem                              or any code with a data\lang\<code>.json; full: every page to its foot, every tag and
+rem                              state; 1.2.6)
 rem   build.bat preview bench [en|es] [rounds]  -> 1.1.4: times drawing every F7 page (ms and draw calls a frame)
 rem   build.bat bench [careers] [seasons] -> times the engine (rounds, season turn, save, load) and the save's size,
 rem                              against the previous run (build\bench_last.json)
@@ -56,21 +58,22 @@ set TESTS=
 if /i "%WHAT%"=="dll" set DLL=1
 if /i "%WHAT%"=="test" (
     set DLL=1
-    set "TESTS=sim grid history plugin"
+    set "TESTS=sim grid history plugin text"
 )
-if /i "%WHAT%"=="tests" set "TESTS=sim grid history plugin"
+if /i "%WHAT%"=="tests" set "TESTS=sim grid history plugin text"
 rem quick: the same as test with sim_test's careers three seasons long instead of ten (the loop while working; run
 rem "test" before a release)
 set SIMSEASONS=10
 if /i "%WHAT%"=="quick" (
     set DLL=1
-    set "TESTS=sim grid history plugin"
+    set "TESTS=sim grid history plugin text"
     set SIMSEASONS=3
 )
 if /i "%WHAT%"=="sim" set "TESTS=sim"
 if /i "%WHAT%"=="grid" set "TESTS=grid"
 if /i "%WHAT%"=="history" set "TESTS=history"
 if /i "%WHAT%"=="plugin" set "TESTS=plugin"
+if /i "%WHAT%"=="text" set "TESTS=text"
 if "%DLL%"=="0" if "%TESTS%"=="" (
     echo build.bat: unknown target "%WHAT%" ^(dll, test, quick, tests, sim, grid, history, plugin, preview, bench, texts^)
     exit /b 1
@@ -113,7 +116,7 @@ exit /b 0
 cl %FLAGS% /LD tests\core_stub.cpp /Fe:build\swofty_core.dll /link /NOLOGO /NOIMPLIB || exit /b 1
 cl %FLAGS% /MP /c %ENGINE% tests\overlay_preview.cpp || exit /b 1
 link /NOLOGO build\overlay_preview.obj %ENGINE_OBJ% /OUT:build\overlay_preview.exe || exit /b 1
-build\overlay_preview.exe ..\data\baseline.json %2 %3 %4 || exit /b 1
+build\overlay_preview.exe ..\data\baseline.json %2 %3 %4 %5 || exit /b 1
 endlocal
 exit /b 0
 

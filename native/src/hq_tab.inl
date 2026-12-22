@@ -29,6 +29,16 @@ std::string cut(std::string s, size_t n)
     return s + "...";
 }
 
+// the same by letters: a two-byte letter counts as one
+std::string cut_letters(const std::string &s, size_t n)
+{
+    size_t letters = 0, keep = 0; // keep: the bytes of the first n - 3 letters, what stays before the "..."
+    for (size_t i = 0; i < s.size(); ++i)
+        if ((static_cast<unsigned char>(s[i]) & 0xC0) != 0x80 && letters++ == n - 3)
+            keep = i;
+    return letters <= n ? s : cut(s, keep + 3);
+}
+
 std::string signed1(float v)
 {
     char b[16];
@@ -45,30 +55,30 @@ std::string one1(float v)
 
 std::array<Text, R_COUNT> build(const ss::State &st, const ss::Settings &s)
 {
-    bool es = s.lang != "en";
+    const ss::text::Lang lang = ss::text::lang_of(s.lang);
     std::array<Text, R_COUNT> t;
     const ss::Driver *me = st.observer || st.real ? nullptr : st.driver(st.player);
 
     if (me) {
         float v = ss::driver_value(*me);
         t[R_VALUE].value = one1(v) + (std::fabs(me->trend) >= 0.05f ? " (" + signed1(me->trend) + ")" : "");
-        std::string form = me->form >= 0.35f ? (es ? "en racha" : "on fire")
-                           : me->form >= 0.10f ? (es ? "buena" : "good")
-                           : me->form > -0.10f ? (es ? "normal" : "steady")
-                           : me->form > -0.35f ? (es ? "floja" : "poor")
-                                               : (es ? "muy mala" : "awful");
-        std::string d = (es ? "Forma: " : "Form: ") + form + ". ";
-        d += me->contract > 0 ? (es ? "Contrato hasta " : "Contract until ") + std::to_string(me->contract) + ". "
-                              : std::string(es ? "Sin contrato. " : "No contract. ");
+        std::string form = me->form >= 0.35f ? tr(lang, "on fire")
+                           : me->form >= 0.10f ? tr(lang, "good")
+                           : me->form > -0.10f ? tr(lang, "steady")
+                           : me->form > -0.35f ? tr(lang, "poor")
+                                               : tr(lang, "awful");
+        std::string d = tr(lang, "Form: ") + form + ". ";
+        d += me->contract > 0 ? tr(lang, "Contract until ") + std::to_string(me->contract) + ". "
+                              : std::string(tr(lang, "No contract. "));
         if (me->game_overall > 0)
-            d += (es ? "Valoración del juego: " : "Game rating: ") + std::to_string(static_cast<int>(std::lround(me->game_overall))) + ". ";
-        d += me->trend >= 0.05f ? (es ? "Tu valor sube." : "Your value is rising.")
-             : me->trend <= -0.05f ? (es ? "Tu valor baja." : "Your value is falling.")
-                                   : (es ? "Tu valor se mantiene." : "Your value holds.");
+            d += tr(lang, "Game rating: ") + std::to_string(static_cast<int>(std::lround(me->game_overall))) + ". ";
+        d += me->trend >= 0.05f ? tr(lang, "Your value is rising.")
+             : me->trend <= -0.05f ? tr(lang, "Your value is falling.")
+                                   : tr(lang, "Your value holds.");
         t[R_VALUE].description = d;
     } else {
         t[R_VALUE].value = "-";
-        t[R_VALUE].description = es ? "Silly Season sigue el mercado de pilotos de esta partida." : "Silly Season follows this career's driver market.";
+        t[R_VALUE].description = tr(lang, "Silly Season follows this career's driver market.");
     }
 
     if (me) {
@@ -86,38 +96,37 @@ std::array<Text, R_COUNT> build(const ss::State &st, const ss::Settings &s)
                 top = &x;
             if (n < 4)
                 list += (n ? ", " : "") + tm->name + " " + std::to_string(x.interest) + "%" +
-                        (x.seat_open ? (es ? " (asiento libre)" : " (seat open)") : "");
+                        (x.seat_open ? tr(lang, " (seat open)") : "");
             ++n;
         }
         if (top) {
             t[R_SUITORS].value = st.team(top->team)->name;
-            t[R_SUITORS].description = (es ? "Te siguen: " : "Following you: ") + list + ".";
+            t[R_SUITORS].description = tr(lang, "Following you: ") + list + ".";
         } else {
-            t[R_SUITORS].value = es ? "Nadie aún" : "Nobody yet";
-            t[R_SUITORS].description = es ? "Ningún equipo pregunta por ti todavía. Los resultados cambian eso."
-                                          : "No team is asking about you yet. Results change that.";
+            t[R_SUITORS].value = tr(lang, "Nobody yet");
+            t[R_SUITORS].description = tr(lang, "No team is asking about you yet. Results change that.");
         }
     } else {
         t[R_SUITORS].value = "-";
-        t[R_SUITORS].description = es ? "Solo en Driver Career." : "Driver Career only.";
+        t[R_SUITORS].description = tr(lang, "Driver Career only.");
     }
 
     {
         int unread = ss::unread(st);
-        t[R_NEWS].value = unread > 0 ? std::to_string(unread) + (es ? " sin leer" : " unread")
-                                     : std::string(es ? "Al día" : "Up to date");
+        t[R_NEWS].value = unread > 0 ? std::to_string(unread) + tr(lang, " unread")
+                                     : std::string(tr(lang, "Up to date"));
         std::string d;
         int n = 0;
         for (auto it = st.news.rbegin(); it != st.news.rend() && n < 3; ++it, ++n)
             d += (n ? " | " : "") + it->title;
-        t[R_NEWS].description = d.empty() ? std::string(es ? "Sin noticias todavía." : "No news yet.") : d;
+        t[R_NEWS].description = d.empty() ? std::string(tr(lang, "No news yet.")) : d;
     }
 
     {
         int dl = s.deadline && !st.real && !st.finalised ? ss::deadline_races_left(st) : 0;
-        t[R_MARKET].value = st.finalised ? std::string(es ? "Parrilla cerrada" : "Grid settled")
-                            : dl > 0     ? (es ? "Cierre: " : "Deadline: ") + std::to_string(dl) + (es ? (dl == 1 ? " carrera" : " carreras") : (dl == 1 ? " race" : " races"))
-                                         : std::string(es ? "Abierto" : "Open");
+        t[R_MARKET].value = st.finalised ? std::string(tr(lang, "Grid settled"))
+                            : dl > 0     ? tr(lang, "Deadline: ") + std::to_string(dl) + ((dl == 1 ? tr(lang, " race") : tr(lang, " races")))
+                                         : std::string(tr(lang, "Open"));
         int rumours = 0, signings = 0, talks = 0;
         for (const ss::NewsItem &n : st.news)
             if (n.year == st.year) {
@@ -126,10 +135,8 @@ std::array<Text, R_COUNT> build(const ss::State &st, const ss::Settings &s)
             }
         for (const ss::Deal &d : st.deals)
             talks += d.stage == ss::Stage::talks || d.stage == ss::Stage::agreed;
-        t[R_MARKET].description = es ? std::to_string(rumours) + " rumores, " + std::to_string(talks) + " negociaciones y " +
-                                           std::to_string(signings) + " fichajes oficiales esta temporada."
-                                     : std::to_string(rumours) + " rumours, " + std::to_string(talks) + " talks and " +
-                                           std::to_string(signings) + " done deals this season.";
+        t[R_MARKET].description = std::to_string(rumours) + tr(lang, " rumours, ") + std::to_string(talks) + tr(lang, " talks and ") +
+                                           std::to_string(signings) + tr(lang, " done deals this season.");
     }
 
     if (const ss::State::Press *q = ss::press_pending(st)) {
@@ -138,14 +145,12 @@ std::array<Text, R_COUNT> build(const ss::State &st, const ss::Settings &s)
             d += " " + std::to_string(i + 1) + ") " + q->answers[i];
         t[R_PRESS].description = d;
     } else {
-        t[R_PRESS].description = es ? "No hay preguntas de la prensa ahora." : "No questions from the press right now.";
+        t[R_PRESS].description = tr(lang, "No questions from the press right now.");
     }
 
     t[R_OPEN].value = panel_key_label();
-    t[R_OPEN].description = es ? std::string("Abre el panel del mercado: noticias, fichajes, parrilla, contratos y tu futuro. También con ") +
-                                     panel_key_label() + " o Back + Y."
-                               : std::string("Opens the market panel: news, deals, grid, contracts and your future. Also with ") +
-                                     panel_key_label() + " or Back + Y.";
+    t[R_OPEN].description = std::string(tr(lang, "Opens the market panel: news, deals, grid, contracts and your future. Also with ")) +
+                                     panel_key_label() + tr(lang, " or Back + Y.");
     return t;
 }
 
@@ -158,14 +163,22 @@ bool due(double dt)
     return true;
 }
 
-void write(const ss::State &st, const ss::Settings &s)
+void write(ss::State &st, const ss::Settings &s)
 {
-    std::array<Text, R_COUNT> t = build(st, s);
+    std::array<Text, R_COUNT> t;
+    {
+        const ss::GameWords game(st, s); // the rows are drawn by the game, in its own font
+        t = build(st, game.settings);
+    }
+    for (Text &x : t) {
+        x.value = ss::text::for_game(x.value);
+        x.description = ss::text::for_game(x.description);
+    }
     swofty::Result first = swofty::Result::ok;
     for (int k = 0; k < R_COUNT; ++k) {
         std::string row = std::string(kBase) + ".o" + std::to_string(k);
         if (k != R_PRESS) {
-            swofty::Result r = swofty::ui::set_text(row + ".value", cut(t[static_cast<size_t>(k)].value, 40));
+            swofty::Result r = swofty::ui::set_text(row + ".value", cut_letters(t[static_cast<size_t>(k)].value, 40));
             if (k == 0)
                 first = r;
         }
