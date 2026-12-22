@@ -16,7 +16,7 @@
   "category": "career",
   "compat": {
     "game": "f1_25",
-    "launcher": ">=1.10.86",
+    "launcher": ">=1.13.8",
     "platforms": [
       "steam"
     ]
@@ -194,6 +194,7 @@
     {
       "id": "intensity",
       "type": "choice",
+      "section": "Market",
       "label": "Market intensity",
       "description": "Realistic: few, logical moves. Lively: more signings and surprises. Chaos: anything can happen.",
       "values": [
@@ -216,6 +217,7 @@
     {
       "id": "rumours",
       "type": "choice",
+      "section": "Market",
       "label": "Rumours",
       "description": "How many rumours appear each race weekend. Some are true, some are not.",
       "values": [
@@ -242,78 +244,170 @@
     {
       "id": "midseason",
       "type": "toggle",
+      "section": "Market",
       "label": "Mid-season changes",
       "description": "Impatient teams can sack an underperforming driver mid-season and bring in a free agent the game lets race.",
       "default": true,
       "binds": "native"
     },
     {
+      "id": "deadline_day",
+      "type": "toggle",
+      "section": "Market",
+      "label": "Deadline day",
+      "description": "The last two races before next season's grid is set: deals close fast, a surprise swoop can land, and the panel, ticker and banner count down.",
+      "default": true,
+      "binds": "native"
+    },
+    {
       "id": "standins",
       "type": "toggle",
+      "section": "Market",
       "label": "Stand-ins",
       "description": "Now and then a driver misses a race through injury or illness and the team calls up its reserve driver.",
       "default": true,
       "binds": "native"
     },
     {
+      "id": "academies",
+      "type": "toggle",
+      "section": "Market",
+      "label": "Academies and reserves",
+      "description": "Teams sign young drivers to their academies and a reserve driver each winter, bring rookies in through their second or partner team (Racing Bulls, Haas) and call the best of them up for stand-ins.",
+      "default": true,
+      "binds": "native"
+    },
+    {
       "id": "talents",
       "type": "toggle",
+      "section": "Market",
       "label": "New talents",
       "description": "Every season invented young drivers with their own names arrive in F2, so the market never runs dry.",
       "default": true,
       "binds": "native"
     },
     {
-      "id": "press",
-      "type": "toggle",
-      "label": "Press conferences",
-      "description": "The press asks you about your future, your team-mate and the signings. Your answers shape the market.",
-      "default": true,
-      "binds": "native"
-    },
-    {
-      "id": "protect_teammate",
-      "type": "toggle",
-      "label": "Protect my team-mate",
-      "description": "Your team-mate never changes. Your own seat is never touched.",
-      "default": false,
-      "binds": "native"
-    },
-    {
       "id": "legends",
       "type": "toggle",
+      "section": "Market",
       "label": "Legends on the market",
       "description": "Senna, Schumacher, Häkkinen and other icons can return to the grid.",
       "default": false,
       "binds": "native"
     },
     {
-      "id": "emails",
+      "id": "protect_teammate",
       "type": "toggle",
-      "label": "Market emails",
-      "description": "A paddock insider writes to you every race weekend: a market preview before practice, a radar after the race and the new grid when the season closes. Applies after restarting the game.",
+      "section": "Market",
+      "label": "Protect my team-mate",
+      "description": "Your team-mate never changes. Your own seat is never touched.",
+      "default": false,
+      "binds": "native"
+    },
+    {
+      "id": "game_market",
+      "type": "choice",
+      "section": "Market",
+      "label": "Who runs the market",
+      "description": "Silly Season (recommended): the game stops retiring and sacking drivers on its own. The game: its own moves run too and can clash with Silly Season's. Applies after restarting the game.",
+      "values": [
+        {
+          "value": "silly_season",
+          "label": "Silly Season"
+        },
+        {
+          "value": "game",
+          "label": "The game"
+        }
+      ],
+      "default": "silly_season",
+      "binds": "native"
+    },
+    {
+      "id": "personality",
+      "type": "toggle",
+      "section": "Teams and drivers",
+      "label": "Driver personalities",
+      "description": "Each driver is ambitious, loyal or after the money. It shapes who renews, who turns a team down, who asks to leave and how much a driver costs.",
       "default": true,
-      "binds": "db"
+      "binds": "native"
+    },
+    {
+      "id": "team_plans",
+      "type": "toggle",
+      "section": "Teams and drivers",
+      "label": "Team plans",
+      "description": "Each team follows a plan: title push, contender, rebuild, youth or survival. It shapes who they sign and how patient they are. Off: the plain rules of 1.0.",
+      "default": true,
+      "binds": "native"
+    },
+    {
+      "id": "living_market",
+      "type": "toggle",
+      "section": "Teams and drivers",
+      "label": "Living paddock",
+      "description": "Sister teams swap drivers mid-season, sponsors come and go, prize money moves the budgets, and team principals can be sacked. Off: fixed budgets, no swaps, no new bosses.",
+      "default": true,
+      "binds": "native"
+    },
+    {
+      "id": "in_game_texts",
+      "type": "toggle",
+      "section": "Teams and drivers",
+      "label": "New team principals in the game",
+      "description": "When a team sacks its principal, the game's own principal of that team shows the new one's name in mails and menus, only while this career is loaded. The face stays the game's.",
+      "default": true,
+      "binds": "native"
+    },
+    {
+      "id": "car_numbers",
+      "type": "toggle",
+      "section": "Teams and drivers",
+      "label": "Racing numbers for new talents",
+      "description": "New talents pick a racing number of their own when they reach F1. If another driver holds it, the next one is tried.",
+      "default": true,
+      "binds": "native"
+    },
+    {
+      "id": "progression",
+      "type": "toggle",
+      "section": "Teams and drivers",
+      "label": "Driver progression (experimental)",
+      "description": "Every winter young drivers improve and veterans fade in the market's view (value, interest, cards). Only new talents' ratings are written into the game, which develops its own drivers.",
+      "default": false,
+      "binds": "native"
+    },
+    {
+      "id": "on_track",
+      "type": "toggle",
+      "section": "Teams and drivers",
+      "label": "On-track reputation (experimental)",
+      "description": "Experimental, off by default. Overtakes, incidents and mechanical failures from your races move driver values and make news. Needs UDP Telemetry on in the game's settings.",
+      "default": false,
+      "binds": "native"
     },
     {
       "id": "headlines",
       "type": "toggle",
+      "section": "News and press",
       "label": "Breaking news banner and panel (F7)",
       "description": "A breaking news banner appears with every signing, retirement or sacking. F7, or Back + Y on a controller, opens the market panel outside sessions.",
       "default": true,
       "binds": "native"
     },
     {
-      "id": "effects",
+      "id": "emails",
       "type": "toggle",
-      "label": "Panel effects (F7)",
-      "description": "Shadows, glows and animations in the market panel and the banner. Turn off for a lighter panel on slower PCs.",
+      "section": "News and press",
+      "label": "Market emails",
+      "description": "A paddock insider writes to you every race weekend: a market preview before practice, a radar after the race and the new grid when the season closes. Applies after restarting the game.",
       "default": true,
-      "binds": "native"
+      "binds": "db"
     },
     {
       "id": "news",
       "type": "choice",
+      "section": "News and press",
       "label": "Pop-ups back at Team HQ",
       "description": "Which news also appear as a pop-up when you return to Team HQ.",
       "values": [
@@ -334,58 +428,45 @@
       "binds": "native"
     },
     {
-      "id": "progression",
+      "id": "press",
       "type": "toggle",
-      "label": "Driver progression (experimental)",
-      "description": "Every winter young drivers improve and veterans fade in the market's view (value, interest, cards). Only new talents' ratings are written into the game, which develops its own drivers.",
-      "default": false,
-      "binds": "native"
-    },
-    {
-      "id": "game_market",
-      "type": "choice",
-      "label": "Who runs the market",
-      "description": "Silly Season (recommended): the game stops retiring and sacking drivers on its own. The game: its own moves run too and can clash with Silly Season's. Applies after restarting the game.",
-      "values": [
-        {
-          "value": "silly_season",
-          "label": "Silly Season"
-        },
-        {
-          "value": "game",
-          "label": "The game"
-        }
-      ],
-      "default": "silly_season",
-      "binds": "native"
-    },
-    {
-      "id": "personality",
-      "type": "toggle",
-      "label": "Driver personalities",
-      "description": "Each driver is ambitious, loyal or after the money. It shapes who renews, who turns a team down, who asks to leave and how much a driver costs.",
+      "section": "News and press",
+      "label": "Press conferences",
+      "description": "The press asks you about your future, your team-mate and the signings. Your answers shape the market.",
       "default": true,
       "binds": "native"
     },
     {
-      "id": "team_plans",
+      "id": "press_popup",
       "type": "toggle",
-      "label": "Team plans",
-      "description": "Each team follows a plan: title push, contender, rebuild, youth or survival. It shapes who they sign and how patient they are. Off: the plain rules of 1.0.",
+      "section": "News and press",
+      "label": "Press questions on screen",
+      "description": "When the press has a question, it shows at Team HQ with the three answers: press 1, 2 or 3 to answer, or F7 to read it in the panel.",
       "default": true,
       "binds": "native"
     },
     {
-      "id": "deadline_day",
+      "id": "hq_widget",
       "type": "toggle",
-      "label": "Deadline day",
-      "description": "The last two races before next season's grid is set: deals close fast, a surprise swoop can land, and the panel, ticker and banner count down.",
+      "section": "Team HQ screens",
+      "label": "Team HQ market card",
+      "description": "A small card in a corner of Team HQ for a few seconds: unread news, the latest headline and the deadline countdown.",
+      "default": true,
+      "binds": "native"
+    },
+    {
+      "id": "race_report",
+      "type": "toggle",
+      "section": "Team HQ screens",
+      "label": "Report after each race",
+      "description": "Back at Team HQ after a race, a card sums up what changed: your value, new rumours, done deals and the teams following you.",
       "default": true,
       "binds": "native"
     },
     {
       "id": "signing_cards",
       "type": "toggle",
+      "section": "Team HQ screens",
       "label": "Bombshell signing cards",
       "description": "When a star signs for a team at least as good as his, a full card shows the move instead of the usual banner.",
       "default": true,
@@ -394,62 +475,16 @@
     {
       "id": "grid_reveal",
       "type": "toggle",
+      "section": "Team HQ screens",
       "label": "Grid reveal",
       "description": "Once next season's grid is final, the next Team HQ visit reveals it team by team on a full screen. Press R on the Grid page (F7) to see it again.",
       "default": true,
       "binds": "native"
     },
     {
-      "id": "hq_widget",
-      "type": "toggle",
-      "label": "Team HQ market card",
-      "description": "A small card in a corner of Team HQ for a few seconds: unread news, the latest headline and the deadline countdown.",
-      "default": true,
-      "binds": "native"
-    },
-    {
-      "id": "car_numbers",
-      "type": "toggle",
-      "label": "Racing numbers for new talents",
-      "description": "New talents pick a racing number of their own when they reach F1. If another driver holds it, the next one is tried.",
-      "default": true,
-      "binds": "native"
-    },
-    {
-      "id": "living_market",
-      "type": "toggle",
-      "label": "Living paddock",
-      "description": "Sister teams swap drivers mid-season, sponsors come and go, prize money moves the budgets, and team principals can be sacked. Off: fixed budgets, no swaps, no new bosses.",
-      "default": true,
-      "binds": "native"
-    },
-    {
-      "id": "in_game_texts",
-      "type": "toggle",
-      "label": "New team principals in the game",
-      "description": "When a team sacks its principal, the game's own principal of that team shows the new one's name in mails and menus, only while this career is loaded. The face stays the game's.",
-      "default": true,
-      "binds": "native"
-    },
-    {
-      "id": "press_popup",
-      "type": "toggle",
-      "label": "Press questions on screen",
-      "description": "When the press has a question, it shows at Team HQ with the three answers: press 1, 2 or 3 to answer, or F7 to read it in the panel.",
-      "default": true,
-      "binds": "native"
-    },
-    {
-      "id": "race_report",
-      "type": "toggle",
-      "label": "Report after each race",
-      "description": "Back at Team HQ after a race, a card sums up what changed: your value, new rumours, done deals and the teams following you.",
-      "default": true,
-      "binds": "native"
-    },
-    {
       "id": "awards_show",
       "type": "toggle",
+      "section": "Team HQ screens",
       "label": "Awards ceremony",
       "description": "When the season closes, the next Team HQ visit hands out the season awards one by one on a full screen.",
       "default": true,
@@ -458,36 +493,16 @@
     {
       "id": "season_cover",
       "type": "toggle",
+      "section": "Team HQ screens",
       "label": "Season cover",
       "description": "The first Team HQ visit of each season opens with its cover: every team's plan and the winter's moves.",
       "default": true,
       "binds": "native"
     },
     {
-      "id": "panel_size",
-      "type": "choice",
-      "label": "Panel size",
-      "description": "How big the market panel draws on screen. Small fits more on a laptop; large reads better from the sofa.",
-      "values": [
-        {
-          "value": "small",
-          "label": "Small"
-        },
-        {
-          "value": "normal",
-          "label": "Normal"
-        },
-        {
-          "value": "large",
-          "label": "Large"
-        }
-      ],
-      "default": "normal",
-      "binds": "native"
-    },
-    {
       "id": "panel_key",
       "type": "choice",
+      "section": "Panel and language",
       "label": "Panel key",
       "description": "The key that opens the market panel. Pick another one if a different addon already uses F7. Back + Y on a controller always works.",
       "values": [
@@ -520,8 +535,41 @@
       "binds": "native"
     },
     {
+      "id": "panel_size",
+      "type": "choice",
+      "section": "Panel and language",
+      "label": "Panel size",
+      "description": "How big the market panel draws on screen. Small fits more on a laptop; large reads better from the sofa.",
+      "values": [
+        {
+          "value": "small",
+          "label": "Small"
+        },
+        {
+          "value": "normal",
+          "label": "Normal"
+        },
+        {
+          "value": "large",
+          "label": "Large"
+        }
+      ],
+      "default": "normal",
+      "binds": "native"
+    },
+    {
+      "id": "effects",
+      "type": "toggle",
+      "section": "Panel and language",
+      "label": "Panel effects (F7)",
+      "description": "Shadows, glows and animations in the market panel and the banner. Turn off for a lighter panel on slower PCs.",
+      "default": true,
+      "binds": "native"
+    },
+    {
       "id": "language",
       "type": "choice",
+      "section": "Panel and language",
       "label": "Language",
       "description": "Automatic uses the game's language when Silly Season has it, else English. Own file loads lang/custom.json from the addon's data folder to test a translation. Changes apply the next time a career loads.",
       "values": [
@@ -567,22 +615,6 @@
         }
       ],
       "default": "auto",
-      "binds": "native"
-    },
-    {
-      "id": "academies",
-      "type": "toggle",
-      "label": "Academies and reserves",
-      "description": "Teams sign young drivers to their academies and a reserve driver each winter, bring rookies in through their second or partner team (Racing Bulls, Haas) and call the best of them up for stand-ins.",
-      "default": true,
-      "binds": "native"
-    },
-    {
-      "id": "on_track",
-      "type": "toggle",
-      "label": "On-track reputation (experimental)",
-      "description": "Experimental, off by default. Overtakes, incidents and mechanical failures from your races move driver values and make news. Needs UDP Telemetry on in the game's settings.",
-      "default": false,
       "binds": "native"
     }
   ],

@@ -7,7 +7,7 @@ signings, others are denied. Veterans announce their retirement, impatient teams
 academies promote their F2 youngsters. When a new season starts, the game's grid really changes.
 
 - **Addon:** `alexs.silly-season` 1.2.6
-- **Requires:** Swofty Launcher 1.10.86 or later and F1 25 on Steam
+- **Requires:** Swofty Launcher 1.13.8 or later and F1 25 on Steam
 - **Careers:** Driver Career and My Team (where the game makes the moves: see Known limits) for 2026 (`f1_career_2026`) and 2025 (`f1_career_2025`), and Progressive
   Career on the Swofty Seasons (`swofty.swofty-seasons-progressive`) in history mode. Careers from other addons keep
   their own market.
@@ -92,7 +92,7 @@ The news comes to you without opening any menu:
   - Intensity, rumours, mid-season changes and protect your team-mate.
 - **Pop-ups back at Team HQ:** off by default, because the mails already bring the news. Turn them on for all news or
   official news only.
-- **ADDON SETTINGS** (main menu, under Career) holds every option: mails, banner and hub, panel effects (turn them off on slower PCs), pop-ups, driver progression and who runs the market (keep **Silly Season**: with **The game** the game also retires and sacks drivers on its own, which can clash with the market). Mails turn on or off after restarting the game.
+- **ADDON SETTINGS** (main menu, under Career) holds every option, in five sections (Market, Teams and drivers, News and press, Team HQ screens, Panel and language): mails, banner and hub, panel effects (turn them off on slower PCs), pop-ups, driver progression and who runs the market (keep **Silly Season**: with **The game** the game also retires and sacks drivers on its own, which can clash with the market). Mails turn on or off after restarting the game.
 
 ## A season of Silly Season
 

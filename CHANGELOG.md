@@ -1,3 +1,11 @@
+# 1.2.7 (in progress)
+
+Improved
+- **Settings in sections.** The 32 settings are now grouped under Market, Teams and drivers, News and press, Team HQ screens, and Panel and language, in the launcher and in the game. Your values stay as they were.
+
+Good to know
+- This version needs Swofty Launcher 1.13.8 or later.
+
 # 1.2.6
 
 Added
