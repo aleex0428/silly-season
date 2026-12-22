@@ -4965,7 +4965,8 @@ void draw_board(ov::Paint *p, const ov::Input &in, float dt)
         else if (tab == P_AUDIT && g_at_hq.load())
             hint({"R", "R"}, {"X", "X"}, T("rebuild market")); // 1.2.3
         hint({"Enter"}, {"A"}, T("details"));
-        hint({panel_key_label(), "Esc"}, {"B"}, T("close"));
+        // with a pad too: B closes it, but the core never keeps a pad's buttons from the game, which takes B as its Back
+        hint({panel_key_label(), "Esc"}, {panel_key_label()}, T("close"));
         // where you are: the section and the page's place in it
         const SectionDef &S = kSections[sec];
         int at = order_of(tab) - S.first;

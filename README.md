@@ -6,7 +6,7 @@ A living driver market for F1 25's **Career mode**. Through the season rumours a
 signings, others are denied. Veterans announce their retirement, impatient teams sack underperforming drivers and the
 academies promote their F2 youngsters. When a new season starts, the game's grid really changes.
 
-- **Addon:** `alexs.silly-season` 1.2.9
+- **Addon:** `alexs.silly-season` 1.2.10
 - **Requires:** Swofty Launcher 1.13.8 or later and F1 25 on Steam
 - **Careers:** Driver Career and My Team (where the game makes the moves: see Known limits) for 2026 (`f1_career_2026`) and 2025 (`f1_career_2025`), and Progressive
   Career on the Swofty Seasons (`swofty.swofty-seasons-progressive`) in history mode. Careers from other addons keep
@@ -80,7 +80,7 @@ The news comes to you without opening any menu:
   - **Driver and team cards:** click a driver or a team, or pick one with Up/Down and press Enter/A. Left/Right (LB/RB)
     steps through the list.
   - **Search, sort and filter:** / (Y) searches every driver and team; S (X) sorts and F (Y) filters the tables.
-  - Q/E or LB/RB change page; Up/Down, the wheel, the right stick or the d-pad scroll; F7, Esc or B close it. The mouse
+  - Q/E or LB/RB change page; Up/Down, the wheel, the right stick or the d-pad scroll; F7, Esc or B close it (in Team HQ, better with the keyboard: the game sees a controller's B too). The mouse
     works everywhere.
 - **Overlays at Team HQ, one at a time:** the breaking-news banner, bombshell signing cards, the grid reveal, the awards
   ceremony, the season cover, farewells, the deadline-day strip, the report after each race, interest alerts, press

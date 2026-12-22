@@ -1,3 +1,14 @@
+# 1.2.10
+
+Fixed
+- **Team HQ tabs jumping when you close the panel.** Closing the F7 panel with Esc could pass that key press on to the game, which then went back to Overview and could run through the Team HQ tabs. The keyboard now goes back to the game only once the key is up. The same goes for the awards, the season cover and the grid reveal when you skip them with Esc or Enter.
+
+Changed
+- **Closing the panel with a controller.** The panel's footer now shows the keyboard key that closes it (F7, or the one you picked) instead of B.
+
+Good to know
+- B still closes the panel, but the game sees controller buttons too, so in Team HQ it can still make the tabs jump. Swofty Launcher has to solve that part; until then, close the panel with the keyboard.
+
 # 1.2.9
 
 Fixed

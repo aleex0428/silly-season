@@ -3551,6 +3551,194 @@ void overlay_hand_over()
     g_ov = std::move(saved);
 }
 
+// A stand-in for the core's overlay: it draws nothing, keeps who has the keyboard and gives the keys the test
+// holds. As in the core, a key press reaches the game only while the addon doesn't hold the focus
+namespace fake_overlay {
+bool held = false;
+SwoftyInput keys{};
+std::set<std::string> drawn; // the texts of the last frame
+
+const SwoftyOverlay table = {
+    [] { return 1; },
+    [](SwoftyPaintFn, void *, uint32_t *) { return int(SWOFTY_ASSET_OK); },
+    [](uint32_t) { return int(SWOFTY_ASSET_OK); },
+    [](const SwoftyPaint *, float *w, float *h) { *w = 1920; *h = 1080; },
+    [](SwoftyPaint *, float, float, float, float, uint32_t) {},
+    [](SwoftyPaint *, float, float, float, float, float, uint32_t) {},
+    [](SwoftyPaint *, float, float, float, float, float, uint32_t) {},
+    [](SwoftyPaint *, float, float, float, uint32_t, const char *) {},
+    [](const SwoftyPaint *, float size, const char *t, float *w, float *h) {
+        if (w) *w = size * 0.5f * static_cast<float>(std::strlen(t));
+        if (h) *h = size;
+    },
+    [](const char *, const char *) { return int(SWOFTY_ASSET_UNAVAILABLE); },
+    [](SwoftyPaint *, const char *, float, float, float, float, uint32_t) { return int(SWOFTY_ASSET_UNAVAILABLE); },
+    [](SwoftyPaint *, float, float, float, float, float, uint32_t) {},
+    [](SwoftyPaint *, float, float, float, float, float, float, uint32_t) {},
+    [](SwoftyPaint *, float, float, float, float, float, uint32_t, uint32_t, uint32_t) {},
+    [](SwoftyPaint *, float, float, float, uint32_t) {},
+    [](SwoftyPaint *, float, float, float, float, uint32_t) {},
+    [](SwoftyPaint *, float, float, float, float, float, float, uint32_t) {},
+    [](SwoftyPaint *, const float *, uint32_t, float, uint32_t, uint32_t) {},
+    [](SwoftyPaint *, const float *, uint32_t, uint32_t) {},
+    [](SwoftyPaint *, float, float, const SwoftyTextStyle *, const char *t) { drawn.insert(t); },
+    [](const SwoftyPaint *, const SwoftyTextStyle *st, const char *t, float *w, float *h) {
+        if (w) *w = st->size * 0.5f * static_cast<float>(std::strlen(t));
+        if (h) *h = static_cast<float>(st->size);
+    },
+    [](SwoftyPaint *, const char *, float, float, float, float, float, float, float, float, uint32_t) { return int(SWOFTY_ASSET_UNAVAILABLE); },
+    [](SwoftyPaint *, const char *, float, float, float, float, float, float, float, float, float, uint32_t) { return int(SWOFTY_ASSET_UNAVAILABLE); },
+    [](const char *, float *, float *) { return int(SWOFTY_ASSET_UNAVAILABLE); },
+    [](SwoftyPaint *, float, float, float, float) {},
+    [](SwoftyPaint *) {},
+    [](SwoftyPaint *, const float *) {},
+    [](SwoftyPaint *) {},
+    [](SwoftyPaint *, float) {},
+    [](SwoftyPaint *) {},
+    [](const SwoftyPaint *, float *x, float *y, float *w, float *h) { *x = *y = 0; *w = 1920; *h = 1080; },
+    [](const SwoftyPaint *) { return 1.0f; },
+    [](const SwoftyPaint *, SwoftyInput *o) {
+        uint32_t size = o->size;
+        *o = keys;
+        o->size = size;
+        return int(SWOFTY_ASSET_OK);
+    },
+    [](int on) { held = on != 0; return int(SWOFTY_ASSET_OK); }};
+
+// one frame with these keys down (a key that wasn't down on the last frame counts as pressed); tap: they went down and
+// came up within it
+void frame(std::initializer_list<uint32_t> down, bool tap = false)
+{
+    SwoftyInput next{};
+    next.x = next.y = -1;
+    for (uint32_t vk : down) {
+        uint8_t bit = static_cast<uint8_t>(1u << (vk & 7));
+        next.keys_down[vk >> 3] |= bit;
+        if (!(keys.keys_down[vk >> 3] & bit))
+            next.keys_pressed[vk >> 3] |= bit;
+    }
+    if (tap)
+        std::memset(next.keys_down, 0, sizeof next.keys_down);
+    keys = next;
+    drawn.clear();
+    paint(reinterpret_cast<ov::Paint *>(1), nullptr);
+}
+} // namespace fake_overlay
+
+// A player's report, 23 Dec: the panel gave the keyboard back while Esc was still down, and the game took the rest of
+// that key press as its own Back
+void esc_stays_with_the_panel(::fake::Game &g, const json::Value &baseline)
+{
+    begin("the Esc that closes the panel never reaches the game");
+    using fake_overlay::frame;
+    using fake_overlay::held;
+    Career c(g, baseline, "f1_career_2025", "f1_career_2025.driver_career:{esc}", "lando_norris");
+    c.load();
+    c.enter_hub();
+    g.frames(2.5);
+    {
+        std::lock_guard lock(g_lock);
+        update_overlay(settings());
+    }
+    g.api.overlay = &fake_overlay::table;
+    const uint32_t key = static_cast<uint32_t>(panel_key_vk());
+    auto open_panel = [&] {
+        frame({});
+        frame({key});
+        frame({});
+    };
+    frame({});
+    g_ov.awards_pending = g_ov.cover_pending = 0;
+    g_ov.reveal_pending = false;
+    ovl::current = ovl::Show::none;
+
+    open_panel();
+    check(g_board_open && held, "the panel opens and takes the keyboard");
+    frame({VK_ESCAPE});
+    check(!g_board_open, "Esc closes it at once");
+    check(held, "with Esc still down the keyboard isn't the game's yet");
+    frame({VK_ESCAPE});
+    check(held, "nor while it stays down");
+    frame({});
+    check(held, "nor on the frame it comes up");
+    frame({});
+    check(!held && !g_board_open, "one frame later the game has it back");
+
+    open_panel();
+    frame({VK_ESCAPE});
+    frame({VK_ESCAPE});
+    check(held, "Alt+Tab with Esc down: its release never comes");
+    keyboard::closed_at -= std::chrono::seconds(3);
+    frame({VK_ESCAPE});
+    check(!held, "after a while it is given back anyway");
+
+    open_panel();
+    frame({VK_ESCAPE});
+    frame({});
+    frame({VK_ESCAPE});
+    check(held, "Esc twice in a row: the second press is kept too");
+    frame({});
+    frame({});
+    check(!held, "until it comes up");
+
+    open_panel();
+    frame({VK_ESCAPE}, true);
+    check(!g_board_open && held, "a tap shorter than a frame waits a frame as well");
+    frame({});
+    frame({});
+    check(!held, "and then goes back");
+
+    open_panel();
+    frame({key});
+    check(!g_board_open && !held, "closed with the panel's key: given back at once, as before");
+
+    open_panel();
+    frame({VK_ESCAPE});
+    frame({VK_ESCAPE, key});
+    check(g_board_open && held, "opened again with Esc still down: the panel has the keyboard");
+    frame({});
+    frame({});
+    frame({});
+    check(g_board_open && held, "and keeps it when Esc comes up");
+    frame({VK_ESCAPE});
+    ++g_ov_generation; // the career goes away with the key down
+    frame({VK_ESCAPE});
+    check(!held, "another career: nothing of the last one keeps the keyboard");
+    frame({});
+
+    // the core never keeps a pad's buttons from the game, so with a pad the footer names the keyboard's key to close
+    open_panel();
+    ui4::pad_mode = true;
+    frame({});
+    check(fake_overlay::drawn.contains("LB") && fake_overlay::drawn.contains(panel_key_label()) && !fake_overlay::drawn.contains("B"),
+          std::string("with a pad the footer closes the panel with ") + panel_key_label() + ", not with B");
+    frame({key});
+    frame({});
+
+    // a full-screen moment skipped with Enter: the game would press what's under it
+    g_ov.awards_pending = 2025;
+    g_ov.awards.clear();
+    UiAward award;
+    award.year = 2025;
+    g_ov.awards.push_back(award);
+    g_at_hq = true;
+    ovl::current = ovl::Show::none;
+    frame({});
+    check(ovl::current == ovl::Show::awards && held, "the awards take the keyboard");
+    ovl::at -= std::chrono::seconds(1);
+    frame({VK_RETURN});
+    check(ovl::current != ovl::Show::awards && held, "skipped with Enter: kept while it is down");
+    frame({});
+    frame({});
+    check(!held, "and given back once it is up");
+
+    g.api.overlay = nullptr;
+    fake_overlay::keys = {};
+    reset_paint_state();
+    c.unload();
+    end();
+}
+
 // 1.1.4: the panel's sections: every page once, in order, Q/E reach them all and come back
 void panel_sections()
 {
@@ -4354,6 +4542,7 @@ int main(int argc, char **argv)
     }
     languages(g, baseline);
     game_texts(g, baseline);
+    esc_stays_with_the_panel(g, baseline);
 
     std::printf("\n%s\n", failures ? "plugin_test: FAILURES" : "all plugin checks passed");
     return failures ? 1 : 0;

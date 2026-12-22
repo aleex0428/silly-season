@@ -1192,6 +1192,59 @@ void report()
 }
 } // namespace paint_cost
 
+// The keyboard, while the panel or a full-screen moment has it. The core keeps key presses from the game only while we
+// hold the focus: given back with the closing Esc (or Enter) still down, the game took the rest of that press as its own
+// Back. So it goes back one frame after the key comes up. A key whose release never comes (Alt+Tab) holds it kMaxWait at
+// most. Gamepads aren't covered: the core never keeps their buttons from the game.
+namespace keyboard {
+constexpr auto kMaxWait = std::chrono::milliseconds(2500);
+bool closing = false; // closed, waiting for the key to come up
+bool up = false;      // it was up on the last frame
+std::chrono::steady_clock::time_point closed_at;
+
+void take()
+{
+    closing = false;
+    ov::focus(true);
+}
+
+void give_back()
+{
+    closing = false;
+    ov::focus(false);
+}
+
+// down now, or a tap that began and ended within this frame
+bool close_key_down(const ov::Input &in)
+{
+    return in.key_down(VK_ESCAPE) || in.key_down(VK_RETURN) || in.key_pressed(VK_ESCAPE) || in.key_pressed(VK_RETURN);
+}
+
+// what had the keyboard closed on this frame
+void release(const ov::Input &in)
+{
+    if (!close_key_down(in)) {
+        give_back();
+        return;
+    }
+    closing = true;
+    up = false;
+    closed_at = std::chrono::steady_clock::now();
+}
+
+// every frame, before anything can take the keyboard again
+void tick(const ov::Input &in)
+{
+    if (!closing)
+        return;
+    bool down = close_key_down(in); // down again before the keyboard went back: that press is kept as well
+    if ((up && !down) || std::chrono::steady_clock::now() - closed_at > kMaxWait)
+        give_back();
+    else
+        up = !down;
+}
+} // namespace keyboard
+
 // render thread: every remembered thing of the overlays, as when the addon loaded
 void reset_paint_state()
 {
@@ -1206,7 +1259,7 @@ void reset_paint_state()
     ui4::widget_hq = false;
     ui4::widget_unread = -1;
     g_board_open = false;
-    ov::focus(false);
+    keyboard::give_back();
 }
 
 void paint(ov::Paint *p, void *)
@@ -1222,6 +1275,7 @@ void paint(ov::Paint *p, void *)
         ovl::generation_seen = gen;
         reset_paint_state();
     }
+    keyboard::tick(in);
     ui::g_lite = !g_ov.effects;
     bool usable = g_ov.career && g_ov.enabled && !g_in_session.load();
     // 1.1.3: the F7 panel also opens while a session is paused (the pause menu), and closes when the game runs again.
@@ -1236,12 +1290,12 @@ void paint(ov::Paint *p, void *)
         ui4::reveal_on = true;
         ui4::reveal_manual = false;
         ui4::reveal_at = now;
-        ov::focus(true);
+        keyboard::take();
     }
     if (ui4::reveal_on) {
         if (!usable || !draw_reveal(p, in)) {
             ui4::reveal_on = false;
-            ov::focus(false);
+            keyboard::release(in);
             if (!ui4::reveal_manual) {
                 g_reveal_done = g_ov.year;
                 g_ov.reveal_pending = false;
@@ -1259,14 +1313,14 @@ void paint(ov::Paint *p, void *)
     if (open && (!panel_ok || toggle || (back && !inner))) {
         open = false;
         paint_cost::report();
-        ov::focus(false);
+        keyboard::release(in);
         ui4::modal = 0;
         ui4::modal_back.clear();
         ui4::typing = false;
         page_scroll[static_cast<size_t>(tab)] = scroll_target; // found where it was next time
     } else if (!open && panel_ok && toggle && !full) {
         open = true;
-        ov::focus(true);
+        keyboard::take();
         scroll = scroll_target = page_scroll[static_cast<size_t>(tab)];
         press_sel = 0;
         menu_y = -1;
@@ -1310,7 +1364,7 @@ void paint(ov::Paint *p, void *)
     }
     if (!usable || g_ov.waiting_year) { // 1.1.3: nothing from the baseline's market while the real year is unknown
         if (full)
-            ov::focus(false);
+            keyboard::release(in);
         ovl::current = Show::none;
         return;
     }
@@ -1320,11 +1374,11 @@ void paint(ov::Paint *p, void *)
         if (hq && g_ov.awards_pending && ovl::awards_local != g_ov.awards_pending) {
             ovl::current = Show::awards;
             ovl::awards_local = g_ov.awards_pending;
-            ov::focus(true);
+            keyboard::take();
         } else if (hq && g_ov.cover_pending && ovl::cover_local != g_ov.cover_pending) {
             ovl::current = Show::cover;
             ovl::cover_local = g_ov.cover_pending;
-            ov::focus(true);
+            keyboard::take();
         } else if (hq && g_ov.press_popup && g_ov.press_pending && ovl::press_shown != g_ov.press_id) {
             ovl::current = Show::press;
             ovl::press_shown = g_ov.press_id;
@@ -1358,14 +1412,14 @@ void paint(ov::Paint *p, void *)
         alive = draw_awards(p, in);
         if (!alive) {
             g_awards_done = ovl::awards_local;
-            ov::focus(false);
+            keyboard::release(in);
         }
         break;
     case Show::cover:
         alive = draw_cover(p, in);
         if (!alive) {
             g_cover_done = ovl::cover_local;
-            ov::focus(false);
+            keyboard::release(in);
         }
         break;
     case Show::press: alive = draw_press_popup(p, in); break;
