@@ -1,4 +1,4 @@
-# 1.2.8 (in progress)
+# 1.2.8
 
 Fixed
 - **A created driver's season after updating.** If Silly Season couldn't read the career's grid on the first Team HQ visit, a created driver who had been taken for a stock driver got his own identity back without this season's results, and showed in his team-mate's seat until the next visit. His results and his seat now go with him.
