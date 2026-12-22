@@ -1382,6 +1382,56 @@ void created_driver_identity(::fake::Game &g, const json::Value &baseline)
     end();
 }
 
+// 1.2.8 (Swofty's review of 1.2.7): the same career, but the first Team HQ can't read the rows: the career state alone
+// says he is a created driver. He took his own name there without his season, and the next visit had nothing to mend.
+void created_driver_identity_unread(::fake::Game &g, const json::Value &baseline)
+{
+    begin("the same when the first Team HQ can't read the career's rows");
+    Career c(g, baseline, "f1_career_2026", "f1_career_2026.driver_career:{created-unread}", "lance_stroll");
+    ::fake::put32(::fake::rows, human_row() + 0x50, 4u << 16); // as 1.2.6 read it: Massa's number, no kind
+    c.load();
+    c.enter_hub();
+    g.frames(2.5);
+    check(g_state.player == "felipe_massa", "(set up: the market has him as Massa: " + g_state.player + ")");
+    c.weekend(false);
+    c.weekend(false);
+    const int points = g_state.driver(g_state.player)->points;
+    const std::string team = g_state.player_team;
+    std::string mate;
+    for (const std::string &who : g_state.team(team)->seats)
+        if (who != g_state.player)
+            mate = who;
+    check(player_starts() == 2 && !mate.empty(), "(set up: two races beside " + mate + ")");
+    c.game_save();
+    c.unload();
+    // the update: his key with its kind, and the rows busy at the first visit
+    ::fake::put32(::fake::rows, human_row() + 0x50, (4u << 16) | 1u);
+    ::fake::career_state.player_driver = (4u << 16) | 1u;
+    c.load();
+    ::fake::entity[0x2f8] = 1;
+    c.enter_hub();
+    g.frames(2.5);
+    auto his = [&](const char *when) {
+        const ss::Driver *me = g_state.driver("player"), *massa = g_state.driver("felipe_massa"), *m = g_state.driver(mate);
+        check(g_state.player == "player" && me && me->starts == 2 && me->points == points && me->race_pos.size() == 2,
+              std::string(when) + ": he is himself, with his season: " + g_state.player + ", " + std::to_string(player_starts()));
+        check(massa && massa->starts == 0 && massa->team.empty(), std::string(when) + ": Massa has none of it, nor a seat");
+        check(me && me->team == team && m && m->team == team,
+              std::string(when) + ": he takes his own seat, not " + mate + "'s: " + (m ? m->team : std::string("?")));
+    };
+    his("rows unread");
+    c.leave_hub();
+    ::fake::entity[0x2f8] = 0;
+    c.enter_hub();
+    g.frames(2.5);
+    his("rows read");
+    c.weekend(false);
+    check(player_starts() == 3, "the next race goes to him");
+    c.unload();
+    ::fake::career_state.player_driver = 0;
+    end();
+}
+
 // 1.2.7 (the same report: 8 races driven, 7 counted): the race ends, the game closes before Team HQ and the calendar
 // stays on that round until the weekend is left. Nothing of this run says a race ended; the standings do.
 void race_before_a_restart(::fake::Game &g, const json::Value &baseline)
@@ -4028,6 +4078,7 @@ int main(int argc, char **argv)
     borrowed_identity(g, baseline);
     created_driver_ratings(g, baseline); // 1.2.7
     created_driver_identity(g, baseline);
+    created_driver_identity_unread(g, baseline); // 1.2.8
     race_before_a_restart(g, baseline);
     player_contract(g, baseline);
     card_points(g, baseline);

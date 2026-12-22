@@ -1564,6 +1564,18 @@ void sync_player()
     }
     if (g_state.player == driver && g_state.player_team == team && (t->seats[0] == driver || t->seats[1] == driver))
         return;
+    // 1.2.8 (Swofty's review of 1.2.7): a created driver the market had as the stock driver with his number, met with the
+    // rows unread: his season goes with him here too (sync_real_grid does it when the rows are read), and the seat he
+    // takes is the one he had under that name, never his team-mate's
+    std::string old_name;
+    if (const ss::Driver *was = g_state.driver(g_state.player);
+        kind && was && was->id != driver && was->kind != "player" && static_cast<uint32_t>(was->stat) == driver_stat &&
+        was->team == team) {
+        old_name = was->id;
+        log("[silly-season] player: he went by %s, the stock driver with his number; he is his own driver again, with his season",
+            old_name.c_str());
+        ss::hand_over(g_state, old_name, driver);
+    }
     // the grid as the model has it, with the player in his team: he takes the seat of the team's weaker
     // driver (the one the game left out), unless he is already in it
     std::vector<ss::GridCar> cars;
@@ -1573,6 +1585,8 @@ void sync_player()
         if (mine && x.seats[0] != driver && x.seats[1] != driver) {
             const ss::Driver *a = g_state.driver(x.seats[0]), *b = g_state.driver(x.seats[1]);
             out = !a ? 0 : !b ? 1 : ss::driver_value(*a) <= ss::driver_value(*b) ? 0 : 1;
+            if (!old_name.empty())
+                out = x.seats[0] == old_name ? 0 : x.seats[1] == old_name ? 1 : out;
         }
         for (int k = 0; k < 2; ++k) {
             std::string who = k == out ? driver : x.seats[static_cast<size_t>(k)];
