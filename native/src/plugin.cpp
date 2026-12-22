@@ -569,7 +569,10 @@ void save_state(const char *why, bool only_if_changed = false)
 // taken; of the two that are this career's, the higher revision is the newer (a write that failed on one side left
 // the other ahead). A save from before 1.1.3 has no revision (0) and its career field is still checked; one without a
 // career at all is taken as it always was.
-bool load_saved(const std::string &career)
+// `group`: the data group of the career it is for. 1.2.9 (a player's report: Haas, Cadillac and Hadjar in a Progressive
+// career started in 2011): a market of another kind of career is never taken. The one a driver had under the career
+// tracker's key ("dc-...") can be of any career of his.
+bool load_saved(const std::string &career, const std::string &group)
 {
     struct Copy {
         ss::State st;
@@ -583,6 +586,11 @@ bool load_saved(const std::string &career)
         if (!st.career.empty() && st.career != career) {
             log("[silly-season] career %s: the copy in the %s is career %s's; it is left alone", career.c_str(), from,
                 st.career.c_str());
+            return;
+        }
+        if (!st.group.empty() && !group.empty() && st.group != group) {
+            log("[silly-season] career %s: the market in the %s is another kind of career's (%s, this one is %s); it is left alone",
+                career.c_str(), from, st.group.c_str(), group.c_str());
             return;
         }
         c.st = std::move(st);
@@ -619,13 +627,13 @@ std::string g_adopted_from;
 
 // A career saved before the core named careers by their save slot ("f1_career_2025.driver_career:<guid>")
 // kept its market under the career tracker's key ("dc-00070000"): take it, checked at the first Team HQ.
-bool adopt_tracker_key(const std::string &id)
+bool adopt_tracker_key(const std::string &id, const std::string &group)
 {
     career::State cs{};
     if (career::state(&cs) != career::Result::ok || !cs.key[0])
         return false;
     std::string key(cs.key, strnlen(cs.key, sizeof cs.key));
-    if (key == id || !load_saved(key))
+    if (key == id || !load_saved(key, group))
         return false;
     g_adopted_from = key;
     log("[silly-season] career %s: no market under this id; taking the one saved under the career's older id %s, checked "
@@ -673,7 +681,7 @@ bool adopt_provisional(const std::string &id, const std::string &group)
     }
     if (from.empty())
         return false;
-    if (!load_saved(from)) {
+    if (!load_saved(from, group)) {
         forget_provisional(from);
         return false;
     }
@@ -891,6 +899,7 @@ std::string market_id_now()
 
 bool load_real_data();                // history.inl
 void real_people_in(ss::State &st);   // history.inl
+bool g_real_checked = false;           // 1.2.9: this load's market was checked against the grid's real year (on_hub)
 
 // F2 Revamp (miguelvf3.f2-revamp): its career races an F2 season first, then F1 from 2027 on the 2026 data. The
 // market waits, unloaded, while the player is in F2 and starts at the first Team HQ of his F1 years.
@@ -1148,8 +1157,9 @@ void begin_market(const std::string &group, const std::string &id, bool fresh)
     g_identity_language.reset();
     g_badge_refs.clear();
     g_adopted_from.clear();
+    g_real_checked = false;
     bool have = !fresh && !id.empty() &&
-                (load_saved(id) || adopt_tracker_key(id) || (!provisional_id(id) && adopt_provisional(id, group)));
+                (load_saved(id, group) || adopt_tracker_key(id, group) || (!provisional_id(id) && adopt_provisional(id, group)));
     if (!have) {
         std::string err;
         if (!ss::init(g_state, g_baseline, group, seed_for(id), &err)) {
@@ -2904,6 +2914,18 @@ void read_season_results()
 
 void take_season_results();
 
+// g_lock held: the market's driver of a standings row ("" when it can't be told). 1.2.9: with its kind, the player is the
+// row with his whole key, and a stock driver with a created player's number is himself; without it (a launcher before
+// 1.13.12), the player is whoever has his number, as before
+std::string result_driver(uint32_t stat, uint8_t kind)
+{
+    if (kind == SWOFTY_STANDINGS_KIND_UNKNOWN || g_player_key == 0xffffffffu)
+        return stat == g_player_stat && g_player_stat && !g_state.player.empty() ? g_state.player : known_driver(stat);
+    if (((stat << 16) | (kind - 1u)) == g_player_key && !g_state.player.empty())
+        return g_state.player;
+    return kind == SWOFTY_STANDINGS_KIND_DATABASE ? known_driver(stat) : std::string(); // else another created driver
+}
+
 // g_lock held: the standings read and taken in one go (the engine's tests)
 void take_season_data()
 {
@@ -2948,10 +2970,10 @@ void take_season_results()
             }
             std::vector<std::pair<std::string, int>> list;
             for (const game_data::Finish &f : round) {
-                std::string id = f.stat == g_player_stat && g_player_stat && !g_state.player.empty() ? g_state.player : known_driver(f.stat);
+                std::string id = result_driver(f.stat, f.kind);
                 if (id.empty()) {
                     if (++unknown <= 4) {
-                        std::string label = db_label(f.stat);
+                        std::string label = f.kind > SWOFTY_STANDINGS_KIND_DATABASE ? "a created driver" : db_label(f.stat);
                         unknown_list += (unknown_list.empty() ? "" : ", ") + std::to_string(f.stat) + " (" +
                                         (label.empty() ? std::string("no label") : label) + ")";
                     }
@@ -2999,7 +3021,7 @@ void take_season_results()
             if (g_results_confirmed > 0)
                 for (const game_data::Finish &f : g_rounds[static_cast<size_t>(g_results_confirmed - 1)])
                     if (f.position == 1)
-                        winner = f.stat == g_player_stat && g_player_stat ? g_state.player : known_driver(f.stat);
+                        winner = result_driver(f.stat, f.kind);
             log("[silly-season] results: %s, %d round(s) taken now and %d with their round's decisions%s%s%s%s", said, fed, queued,
                 winner.empty() ? "" : "; last winner ", winner.c_str(), unknown ? "; drivers the market can't tell: " : "",
                 unknown_list.c_str());
@@ -3509,7 +3531,9 @@ GameTables game_tables(const ss::State &st, bool own_team)
     if (!season || season->season_index != st.season_index)
         return out;
     for (const sd::Row &r : sd::drivers()) {
-        std::string id = sd::is_player(r) ? st.player : known_driver(r.driver);
+        // 1.2.9: a created driver who isn't the player is no stock driver, whatever his number
+        std::string id = sd::is_player(r) ? st.player
+                         : r.driver_kind > SWOFTY_STANDINGS_KIND_DATABASE ? std::string() : known_driver(r.driver);
         if (id.empty() || !st.driver(id))
             continue;
         out.drivers.push_back({id, r.position, r.points, r.wins, r.podiums});
@@ -3873,7 +3897,8 @@ void update_overlay(const ss::Settings &s) // flow thread, g_lock held
 
     for (const auto &[id, d] : st.drivers)
         if (d.team.empty() && !d.retired && !d.retiring && d.kind != "player" && id != st.player && id != st.own_mate &&
-            !st.shielded(id) && (d.kind != "legend" || s.legends)) {
+            !st.shielded(id) && (d.kind != "legend" || s.legends) &&
+            !(st.real && d.age(st.year) < 18)) { // 1.2.9: in 2011 Verstappen is 14: he comes with his real debut
             UiDriver u = ui_driver(d);
             for (auto it = st.history.rbegin(); it != st.history.rend(); ++it)
                 if (it->driver == id && !it->from.empty()) {
@@ -4921,6 +4946,10 @@ void reset_market(const char *why, int season_index)
     g_state.career = id;
     g_state.group = group;
     g_state.season_index = -1; // the first visit takes the career where it is
+    if (g_real_career) { // 1.2.9: as when the career loads
+        real_people_in(g_state);
+        g_real_now = false;
+    }
     if (!sync_real_grid())
         sync_player();
 }
@@ -5437,6 +5466,19 @@ void on_hub()
         if (!g_loaded)
             return;
     }
+    // 1.2.9: a Progressive career that already took a market of today's teams (its driver's older 2026 career): the cars on
+    // the grid tell a real year the market isn't in. A market past the real years (2026 on) never sees one again.
+    if (g_real_career && !g_real_checked && g_grid_read_now && g_last_seats_owner == rows_owner()) {
+        g_real_checked = true;
+        if (g_state.season_index >= 0 && !g_state.real)
+            if (int year = detect_real_year(true); year && year < g_real_last && year != g_state.year) {
+                char why[160];
+                std::snprintf(why, sizeof why, "its market is in %d but the grid is %d's: it was another career's", g_state.year, year);
+                reset_market(why, 0);
+                if (!g_loaded)
+                    return;
+            }
+    }
     // 1.1.0's probe (probe::run) did its job during development: the readers it led to live in game_data.inl and
     // game_ratings.inl, and it no longer writes to the log of a released build
     take_game_ratings(); // before the market moves: it decides on what the game shows
@@ -5615,6 +5657,13 @@ void on_hub()
         if (completed > g_state.round)
             ss::complete_round(g_state, s, completed, pos->rounds);
         g_state.incoming.clear(); // a round not completed now is read again from the standings next time
+    } else if (g_real_career && g_state.season_index < 0) {
+        // 1.2.9: the real year isn't known yet and the game doesn't say its round: the market waits (it would play a
+        // season of today's teams)
+        log("[silly-season] history: the game's round isn't readable yet; the market waits for the next Team HQ");
+        g_weekends_ended = 0;
+        update_overlay(s);
+        return;
     } else {
         // older core: count weekends and season ends ourselves
         if (g_results_rounds < 0 && g_state.counted_as(g_state.round + 1) == '-') // the telemetry's results

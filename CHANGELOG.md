@@ -1,3 +1,10 @@
+# 1.2.9
+
+Fixed
+- **Today's teams in a Progressive career.** A Progressive career could take the market you had with the same driver in an older 2025 or 2026 career: a career started in 2011 talked about Haas, Cadillac and Hadjar, and could even seat today's drivers. A market of another kind of career is no longer taken, and a career that already had one gets its own, for its real year, at the next Team HQ visit (a copy of the old one is kept).
+- **Children among the free agents.** Free agents in a Progressive career no longer list drivers who were under 18 that year (Verstappen in 2011).
+- **A created driver and a stock driver with the same number.** If your created driver had the internal number of a driver on the grid (Alonso's, for example), that driver's results were added to yours. Each has his own now, with Swofty Launcher 1.13.12 or later; on older launchers it stays as it was.
+
 # 1.2.8
 
 Fixed

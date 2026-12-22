@@ -256,7 +256,7 @@ void real_people_in(ss::State &st)
 // the real year the career is in, from the looks of the drivers on its grid (0: can't tell). 1.1.3: the look is the
 // row's own field (RealSeat::look). A row without a look counts by its driver field, in case it holds the look there
 // (a layout not seen yet); a row with one never does, since drivers' stat ids and looks' overlap in number
-int detect_real_year()
+int detect_real_year(bool quiet = false)
 {
     int best = 0;
     size_t best_n = 0, second_n = 0, looks_read = 0;
@@ -278,8 +278,9 @@ int detect_real_year()
     // year. Six for 2015, six for 2016 and eight unknown cars gave 2015 before; now the market waits for a clearer read.
     size_t cars = g_last_seats.size();
     bool clear = best_n >= 6 && best_n * 10 >= cars * 6 && best_n >= second_n + 4;
-    log("[silly-season] history: the grid's looks match %d best (%zu of %zu cars; %zu look(s) read; the next year %zu)%s",
-        best, best_n, cars, looks_read, second_n, clear || !best_n ? "" : ": not clear enough, the year waits");
+    if (!quiet)
+        log("[silly-season] history: the grid's looks match %d best (%zu of %zu cars; %zu look(s) read; the next year %zu)%s",
+            best, best_n, cars, looks_read, second_n, clear || !best_n ? "" : ": not clear enough, the year waits");
     return clear ? best : 0;
 }
 

@@ -60,7 +60,7 @@ void add_round(const std::vector<uint32_t> &order)
     records.emplace_back(order.size() * 0x10);
     std::vector<uint8_t> &rec = records.back();
     for (size_t i = 0; i < order.size(); ++i) {
-        put32(rec, i * 0x10, order[i] << 16);
+        put32(rec, i * 0x10, order[i] >= 0x10000 ? order[i] : order[i] << 16); // a stat id, or a whole driver key
         put32(rec, i * 0x10 + 4, static_cast<uint32_t>(i)); // the game counts from 0
     }
     sessions.emplace_back(0x28);
@@ -76,7 +76,7 @@ std::string standings_text()
 {
     static const int kPoints[] = {25, 18, 15, 12, 10, 8, 6, 4, 2, 1};
     struct Row {
-        uint32_t stat;
+        uint32_t key;
         int points = 0;
         std::vector<std::pair<int, int>> finishes;
     };
@@ -88,10 +88,9 @@ std::string standings_text()
             uint32_t key = 0, pos = 0;
             std::memcpy(&key, rec.data() + i, 4);
             std::memcpy(&pos, rec.data() + i + 4, 4);
-            uint32_t stat = key >> 16;
-            auto it = std::find_if(rows.begin(), rows.end(), [&](const Row &x) { return x.stat == stat; });
+            auto it = std::find_if(rows.begin(), rows.end(), [&](const Row &x) { return x.key == key; });
             if (it == rows.end()) {
-                rows.push_back({stat});
+                rows.push_back({key});
                 it = rows.end() - 1;
             }
             it->finishes.resize(rounds);
@@ -105,7 +104,7 @@ std::string standings_text()
     for (size_t i = 0; i < rows.size(); ++i) {
         Row &x = rows[i];
         x.finishes.resize(rounds);
-        out += std::string(i ? ", " : "") + "{\"driver\": " + std::to_string(x.stat) + ", \"position\": " + std::to_string(i + 1) +
+        out += std::string(i ? ", " : "") + "{\"driver\": " + std::to_string(x.key >> 16) + ", \"position\": " + std::to_string(i + 1) +
                ", \"points\": " + std::to_string(x.points) + ", \"rounds\": [";
         for (size_t r = 0; r < rounds; ++r) {
             const auto &[pos, pts] = x.finishes[r];

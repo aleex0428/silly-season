@@ -10,8 +10,32 @@ struct Finish {
     uint32_t stat = 0; // the driver's stat id
     int position = 0;  // 1.., 0 when not classified
     uint32_t status = 0; // 1.1.3: the record's last word (+0xc): logged per round, its meaning still to be seen in game
+    // 1.2.9: which of the game's driver tables the stat id is of (SWOFTY_STANDINGS_KIND_*: 1 its database, above that a
+    // created driver); 0 when the launcher doesn't say (before 1.13.12)
+    uint8_t kind = SWOFTY_STANDINGS_KIND_UNKNOWN;
 };
 using Round = std::vector<Finish>;
+
+// 1.2.9: the kind of each driver of career::standings(), which gives only his number: a created driver can have a stock
+// driver's. The championship snapshot tells it (launcher 1.13.12) and lists the same drivers in the same order; one
+// that doesn't match line by line (it is up to a second old) says nothing.
+std::vector<uint8_t> driver_kinds(const career::Standings &s)
+{
+    namespace sd = swofty::standings;
+    std::vector<uint8_t> out(s.drivers.size(), uint8_t(SWOFTY_STANDINGS_KIND_UNKNOWN));
+    if (!sd::available())
+        return out;
+    const auto season = sd::season();
+    const std::vector<sd::Row> rows = sd::drivers();
+    if (!season || season->season_index != s.season_index || rows.size() != s.drivers.size())
+        return out;
+    for (size_t i = 0; i < rows.size(); ++i)
+        if (rows[i].driver != s.drivers[i].driver_stat || rows[i].points != s.drivers[i].points)
+            return out;
+    for (size_t i = 0; i < rows.size(); ++i)
+        out[i] = rows[i].driver_kind;
+    return out;
+}
 
 int read_results_api(std::vector<Round> &rounds, std::string &why)
 {
@@ -19,17 +43,19 @@ int read_results_api(std::vector<Round> &rounds, std::string &why)
     std::optional<career::Standings> s = career::standings();
     if (!s)
         return 0;
+    const std::vector<uint8_t> kinds = driver_kinds(*s);
     for (int r = 0; r < s->rounds; ++r) {
         // the round's results sessions in the order the drivers list them, and each one's finishes
         std::vector<uint32_t> order;
         std::map<uint32_t, Round> by_session;
-        for (const career::StandingsDriver &d : s->drivers) {
+        for (size_t i = 0; i < s->drivers.size(); ++i) {
+            const career::StandingsDriver &d = s->drivers[i];
             if (r >= int(d.rounds.size()))
                 continue;
             for (const career::StandingsFinish &f : d.rounds[size_t(r)].finishes) {
                 if (!by_session.count(f.session))
                     order.push_back(f.session);
-                by_session[f.session].push_back({d.driver_stat, f.position, f.status});
+                by_session[f.session].push_back({d.driver_stat, f.position, f.status, kinds[i]});
             }
         }
         const Round *best = nullptr;
