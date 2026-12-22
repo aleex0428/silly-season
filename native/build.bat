@@ -5,6 +5,9 @@ rem   build.bat test [n]         -> the DLL, then runs sim_test, grid_test, hist
 rem                              sim_test argument)
 rem   build.bat quick            -> the same with sim_test's careers 3 seasons long: the quick loop while working
 rem   build.bat tests [n]        -> the four tests, without the DLL
+rem   build.bat all              -> compiles the DLL, every test, the benches (bench, overlay_preview) and text_dump in one
+rem                              go and runs nothing (tools\release.py runs them side by side afterwards)
+rem   build.bat benches          -> only the programs tools\bench_gate.py times (never the DLL), and runs nothing
 rem   build.bat sim [n]          -> only sim_test; "grid", "history" and "plugin" likewise (a quick loop)
 rem   build.bat plugin [what]    -> only plugin_test: plugin.cpp run through whole careers against a fake game
 rem                              (tests\fake_game.hpp). what: "bench" times the handlers, "quiet" hides the addon's log
@@ -55,6 +58,16 @@ if /i "%WHAT%"=="benchexe" goto benchexe
 if /i "%WHAT%"=="texts" goto texts
 set DLL=0
 set TESTS=
+set EXTRA=
+if /i "%WHAT%"=="benches" (
+    set TESTS=plugin
+    set "EXTRA=bench overlay_preview"
+)
+if /i "%WHAT%"=="all" (
+    set DLL=1
+    set "TESTS=sim grid history plugin text"
+    set "EXTRA=bench overlay_preview text_dump"
+)
 if /i "%WHAT%"=="dll" set DLL=1
 if /i "%WHAT%"=="test" (
     set DLL=1
@@ -75,13 +88,14 @@ if /i "%WHAT%"=="history" set "TESTS=history"
 if /i "%WHAT%"=="plugin" set "TESTS=plugin"
 if /i "%WHAT%"=="text" set "TESTS=text"
 if "%DLL%"=="0" if "%TESTS%"=="" (
-    echo build.bat: unknown target "%WHAT%" ^(dll, test, quick, tests, sim, grid, history, plugin, preview, bench, texts^)
+    echo build.bat: unknown target "%WHAT%" ^(dll, test, quick, tests, all, benches, sim, grid, history, plugin, preview, bench, texts^)
     exit /b 1
 )
 
 set "SRC=%ENGINE%"
 if "%DLL%"=="1" set "SRC=!SRC! src\plugin.cpp"
 for %%t in (%TESTS%) do set "SRC=!SRC! tests\%%t_test.cpp"
+for %%x in (%EXTRA%) do set "SRC=!SRC! tests\%%x.cpp"
 cl %FLAGS% /MP /c %SRC% || exit /b 1
 
 if "%DLL%"=="1" (
@@ -92,6 +106,9 @@ if "%DLL%"=="1" (
 for %%t in (%TESTS%) do (
     link /NOLOGO build\%%t_test.obj %ENGINE_OBJ% /OUT:build\%%t_test.exe || exit /b 1
 )
+for %%x in (%EXTRA%) do (
+    link /NOLOGO build\%%x.obj %ENGINE_OBJ% /OUT:build\%%x.exe || exit /b 1
+)
 rem plugin_test needs the core's stand-in next to it (the SDK's typed events look for its exports)
 set "PLUGIN_ARG="
 if /i "%WHAT%"=="plugin" set "PLUGIN_ARG=%~2"
@@ -99,6 +116,11 @@ for %%t in (%TESTS%) do (
     if /i "%%t"=="plugin" (
         cl %FLAGS% /LD tests\core_stub.cpp /Fe:build\swofty_core.dll /link /NOLOGO /NOIMPLIB >nul || exit /b 1
     )
+)
+if defined EXTRA (
+    echo everything built, nothing run
+    endlocal
+    exit /b 0
 )
 for %%t in (%TESTS%) do (
     if /i "%%t"=="sim" (
