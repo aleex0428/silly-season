@@ -1,3 +1,10 @@
+# 1.3.1
+
+Fixed
+- **Older seasons in Progressive careers no longer show anything of today.** Before 2025, team cards listed today's reserve and academy drivers (children at the time), and the free agents, the search and the cards included today's Formula 2 drivers and the game's invented ones. The same goes for "Single season" careers.
+- **Teams that join the next year** are told by their own name. In 2009 the news said "Cadillac sign Di Grassi" about the team that became Virgin.
+- **Next season's grid** now has every team that joins, HRT in 2010 included.
+
 # 1.3.0
 
 A new look for everything you see. The market itself plays exactly as in 1.2.10, and your careers go on as they were.

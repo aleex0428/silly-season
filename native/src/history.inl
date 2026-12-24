@@ -322,13 +322,59 @@ int single_season_told(int year)
     return -1;
 }
 
-// drivers who weren't 18 yet leave a career of another time (the real years bring each one when he was really there)
+// a season before 2025 in a career of the real years: the market's reserves, academies, F2 and invented drivers are 2026's,
+// and none of them belongs in it. In a Single season career the first year comes again and again, whatever the market's own
+// year says
+bool past_season(const ss::State &st)
+{
+    const int year = st.single ? st.year - std::max(0, st.season_index) : st.year;
+    return (st.real || st.single) && year < 2025;
+}
+
+// 1.3.1: a driver of today in such a season: a child then, or one of 2026's who never raced in the real years nor in this
+// career
+bool of_today(const ss::State &st, const ss::Driver &d)
+{
+    if (!past_season(st) || !d.team.empty() || d.kind == "player" || d.id == st.player || d.id == st.own_mate || d.last_raced > 0 || d.starts > 0)
+        return false;
+    return (d.born > 0 && d.age(st.year) < 18) || ((d.kind == "reserve" || d.kind == "pool" || d.kind == "f2") && !real_people().count(d.id));
+}
+
+// 1.3.1: a slot no team races in has a name of its own in Progressive's data ("Cadillac" in 2009). A team that comes to it
+// next year is told by its real name
+void name_coming_teams(ss::State &st)
+{
+    if (!st.real || st.year >= g_real_last)
+        return;
+    ss::RealSeason next;
+    for (ss::Team &t : st.teams) {
+        const auto it = st.real_next.find(t.id);
+        if (!t.seats[0].empty() || !t.seats[1].empty() || it == st.real_next.end() || (it->second[0].empty() && it->second[1].empty()))
+            continue;
+        if (!next.year)
+            next = real_season_of(st.year + 1);
+        if (const auto name = next.names.find(t.id); name != next.names.end()) {
+            t.name = name->second.first.empty() ? t.name : name->second.first;
+            t.code = name->second.second.empty() ? t.code : name->second.second;
+        }
+    }
+}
+
+// a Single season career: drivers who weren't 18 yet, and those of today, leave it (the real years bring each one when he
+// was really there), and so does a slot no team races in: nobody signs for it
 void keep_grown_ups(ss::State &st)
 {
+    if (past_season(st))
+        for (ss::Team &t : st.teams)
+            if (t.seats[0].empty() && t.seats[1].empty()) {
+                t.optional = true; // back if the game's grid ever shows it
+                t.active = false;
+            }
     std::set<std::string> gone;
     for (auto it = st.drivers.begin(); it != st.drivers.end();) {
         const ss::Driver &d = it->second;
-        if (d.team.empty() && d.born > 0 && d.age(st.year) < 18 && d.kind != "player" && it->first != st.player && !st.shielded(it->first)) {
+        const bool child = d.team.empty() && d.born > 0 && d.age(st.year) < 18 && d.kind != "player" && it->first != st.player;
+        if ((child || of_today(st, d)) && !st.shielded(it->first)) {
             gone.insert(it->first);
             it = st.drivers.erase(it);
         } else {
@@ -379,6 +425,7 @@ void start_real_season(int year, int rounds)
     ss::RealSeason next = has_next ? real_season_of(year + 1) : ss::RealSeason{};
     ss::RealContext ctx = real_context(now, has_next ? &next : nullptr);
     ss::real_season(g_state, now, has_next ? &next : nullptr, ctx);
+    name_coming_teams(g_state);
     g_real_now = g_state.real;
     log("[silly-season] history: %d, %zu real move(s) to tell before %d, %zu mid-season change(s)%s", year, g_state.real_moves.size(),
         year + 1, g_state.real_changes.size(), has_next ? "" : "; from here on the market is Silly Season's own");

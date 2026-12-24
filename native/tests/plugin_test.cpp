@@ -1821,6 +1821,137 @@ void progressive_single_season(::fake::Game &g, const json::Value &baseline)
     end();
 }
 
+// 1.3.1 (Swofty, 24 Dec): the seasons before 2025 show nothing of today's: the 2026 reserves and academies (children then),
+// the game's invented drivers, and the name of a slot no team races in ("Cadillac" in 2009)
+void progressive_past_seasons(::fake::Game &g, const json::Value &baseline)
+{
+    begin("the seasons before 2025 show nobody and no team of today");
+    if (!load_real_data()) {
+        std::printf("  (Progressive Career on the Swofty Seasons isn't installed: skipped)\n");
+        end();
+        return;
+    }
+    struct Case {
+        int year;
+        bool single;
+        const char *me;
+    };
+    for (const Case &x : {Case{2009, false, "sw17_massa"}, {2013, false, "fernando_alonso"}, {2021, false, "charles_leclerc"}, {2013, true, "fernando_alonso"}, {2020, true, "charles_leclerc"}, {2024, true, "charles_leclerc"}}) {
+        if (x.year < g_real_first)
+            continue;
+        g_single_season_test = x.single ? 1 : 0;
+        const std::string how = std::to_string(x.year) + (x.single ? " again and again: " : ": ");
+        Career c(g, baseline, "f1_career_2026", "f1_career_sw_progressive.driver_career:{past-" + std::to_string(x.year) + (x.single ? "s}" : "}"), x.me);
+        c.group = kRealGroup;
+        real_rows(g, x.year, x.me);
+        g.rounds = 12;
+        c.load();
+        c.enter_hub();
+        g.frames(2.5);
+        std::set<std::string> young, names, cards;
+        const std::set<std::string> fillers = {"Cadillac", "HRT"};
+        auto today = [&](const std::string &id) {
+            const ss::Driver *d = g_state.driver(id);
+            return d && id != x.me && d->team.empty() && d->last_raced == 0 && (d->age(g_state.year) < 18 || ((d->kind == "reserve" || d->kind == "pool" || d->kind == "f2") && !real_people().count(id)));
+        };
+        auto look = [&] {
+            {
+                std::lock_guard lock(g_lock);
+                update_overlay(settings());
+            }
+            for (const UiTeamCard &t : g_ov.team_cards) {
+                // Single season signs reserves of its own, of that time; the real years have none
+                if (!t.reserve.empty() && (!x.single || today(t.reserve_id)))
+                    young.insert(t.name + ": " + t.reserve);
+                for (const auto &[id, line] : t.juniors)
+                    if (!x.single || today(id))
+                        young.insert(t.name + ": " + id);
+                if (fillers.count(t.name))
+                    names.insert("card " + t.name);
+            }
+            for (const UiAuditTeam &t : g_ov.audit.teams) {
+                if (!t.reserve.empty() && !x.single)
+                    young.insert("seat check " + t.name + ": " + t.reserve);
+                if (fillers.count(t.name))
+                    names.insert("seat check " + t.name);
+            }
+            for (const std::vector<UiTeam> *list : {&g_ov.teams, &g_ov.grid})
+                for (const UiTeam &t : *list)
+                    if (fillers.count(t.name))
+                        names.insert("grid " + t.name);
+            for (const UiDriver &d : g_ov.free_agents)
+                if (today(d.id) || (!x.single && (d.role == "reserve" || d.role == "academy")))
+                    cards.insert("free " + d.name);
+            for (const UiDriverCard &d : g_ov.cards)
+                if (today(d.id) || (!x.single && (d.role == "reserve" || d.role == "academy")))
+                    cards.insert("card " + d.name);
+            for (const ss::NewsItem &n : g_state.news)
+                for (const std::string &f : fillers)
+                    if ((ss::text::upper(n.title_en) + " " + ss::text::upper(n.body_en)).find(ss::text::upper(f)) != std::string::npos)
+                        names.insert("news " + n.title_en);
+        };
+        auto first = [](const std::set<std::string> &s) { return s.empty() ? std::string("none") : std::to_string(s.size()) + ", as " + *s.begin(); };
+        look();
+        for (int r = 0; r < 12; ++r) {
+            c.weekend(false);
+            look();
+        }
+        if (x.year == 2024) { // the grid is 2024's again, while the market's own year goes on
+            c.leave_hub();
+            c.next_season();
+            c.enter_hub();
+            g.frames(2.5);
+            look();
+            c.game_save();
+            c.unload();
+            c.load();
+            c.enter_hub();
+            g.frames(2.5);
+            for (int r = 0; r < 12; ++r) {
+                c.weekend(false);
+                look();
+            }
+            check(g_state.single && g_state.year == 2025, how + "the second season, loaded again: " + std::to_string(g_state.year));
+        }
+        check(young.empty(), how + "no reserve or junior of 2026: " + first(young));
+        check(cards.empty(), how + "nor a card or a free driver who isn't of that time: " + first(cards));
+        check(names.empty(), how + "no team by the name of an empty slot: " + first(names));
+        if (x.year == 2009) {
+            std::set<std::string> next;
+            for (const UiTeam &t : g_ov.grid)
+                next.insert(t.id);
+            int now = 0;
+            for (const UiTeam &t : g_ov.teams)
+                now += board::races(g_ov, t);
+            check(now == 10, how + "and only 2009's ten are on this season's pages: " + std::to_string(now));
+            const ss::RealSeason y = real_season_of(2010);
+            int there = 0, coming = 0;
+            for (const auto &[team, pair] : y.grid)
+                if (!pair[0].empty() || !pair[1].empty()) {
+                    ++coming;
+                    there += next.count(team) > 0;
+                }
+            int no_card = 0;
+            for (const UiTeam &t : g_ov.grid)
+                no_card += !g_ov.team_card(t.id);
+            check(no_card == 0, how + "and each one opens its card: " + std::to_string(no_card) + " without");
+            check(there == coming, how + "every team of 2010 is on next season's grid: " + std::to_string(there) + " of " + std::to_string(coming));
+            // a career 1.3.0 saved with the slot's name
+            {
+                std::lock_guard lock(g_lock);
+                g_state.team("gm_cadillac_26")->name = "Cadillac";
+            }
+            c.game_save();
+            c.unload();
+            c.load();
+            check(g_state.team("gm_cadillac_26")->name != "Cadillac", how + "a saved career gets the right name back: " + g_state.team("gm_cadillac_26")->name);
+        }
+        c.unload();
+    }
+    g_single_season_test = -1;
+    end();
+}
+
 // 1.3.0: the telemetry gives one byte of a driver's number: an added driver's can read as a stock driver's
 void one_byte_drivers(::fake::Game &g, const json::Value &baseline)
 {
@@ -6612,6 +6743,7 @@ int main(int argc, char **argv)
         progressive_career(g, baseline);
         progressive_not_todays_market(g, baseline);
         progressive_single_season(g, baseline);
+        progressive_past_seasons(g, baseline);
         one_byte_drivers(g, baseline);
         std::printf("\n%s\n", failures ? "plugin_test: FAILURES" : "the history checks passed");
         return failures ? 1 : 0;
@@ -6663,6 +6795,7 @@ int main(int argc, char **argv)
     created_driver_results(g, baseline); // 1.2.9
     progressive_not_todays_market(g, baseline);
     progressive_single_season(g, baseline);
+    progressive_past_seasons(g, baseline);
     one_byte_drivers(g, baseline);
     results_before_the_first_race(g, baseline);
     progressive_career(g, baseline);

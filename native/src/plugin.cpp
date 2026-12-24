@@ -900,6 +900,7 @@ std::string market_id_now()
 bool load_real_data();                // history.inl
 void real_people_in(ss::State &st);   // history.inl
 void keep_grown_ups(ss::State &st);   // history.inl
+void name_coming_teams(ss::State &st);
 bool g_real_checked = false;           // 1.2.9: this load's market was checked against the grid's real year (on_hub)
 
 // F2 Revamp (miguelvf3.f2-revamp): its career races an F2 season first, then F1 from 2027 on the 2026 data. The
@@ -1165,6 +1166,8 @@ void begin_market(const std::string &group, const std::string &id, bool fresh)
         real_people_in(g_state);
     if (g_state.single)
         keep_grown_ups(g_state);
+    if (g_real_career)
+        name_coming_teams(g_state); // 1.3.1: a career 1.3.0 saved
     g_real_now = g_state.real;
     g_loaded = true;
     g_ov_generation.fetch_add(1); // 1.1.3: the overlays start this career afresh
@@ -3576,6 +3579,19 @@ void update_overlay(const ss::Settings &s) // flow thread, g_lock held
 {
     const ss::State &st = g_state;
     const home13::TidyOnce once; // the short names, made once for all of it
+    const bool past = st.real && past_season(st); // 1.3.1: the reserves and academies there are of 2026 (Single season signs its own)
+    const auto grid = ss::projected_grid(st, s);
+    auto next_of = [&](const ss::Team &t) {
+        const auto it = grid.find(t.id);
+        return it == grid.end() ? std::array<std::string, 2>{} : it->second;
+    };
+    auto shown = [&](const ss::Team &t) {
+        const std::array<std::string, 2> next = next_of(t);
+        const bool now = !t.seats[0].empty() || !t.seats[1].empty(), then = !next[0].empty() || !next[1].empty();
+        // a slot of Progressive's no team races in, this year or next (Cadillac before 2026), or a team this career doesn't
+        // have (Konnersport, when the game doesn't show it). One that comes next year in the real seasons is shown
+        return t.active ? !g_real_career || now || then : st.real && then;
+    };
     const ss::text::Lang lang = ss::text::lang_of(s.lang);
     auto dname = [&](const std::string &id) {
         if (!st.player.empty() && id == st.player)
@@ -3635,14 +3651,14 @@ void update_overlay(const ss::Settings &s) // flow thread, g_lock held
         if (g_grid_valid_at)
             a.at = clock_of(g_grid_valid_at);
         for (const ss::Team &t : st.teams) {
-            if (!t.active)
+            if (!t.active || (g_real_career && t.seats[0].empty() && t.seats[1].empty()))
                 continue;
             UiAuditTeam u;
             u.id = t.id;
             u.name = t.name;
             u.code = t.code;
             u.col = t.colour;
-            if (const ss::Driver *r = st.driver(t.reserve))
+            if (const ss::Driver *r = past ? nullptr : st.driver(t.reserve))
                 u.reserve = dname(r->id);
             auto row_team = g_row_team_stat.find(t.id);
             for (int k = 0; k < 2; ++k) {
@@ -3752,20 +3768,17 @@ void update_overlay(const ss::Settings &s) // flow thread, g_lock held
             o.moves_year.push_back(o.history.back());
     }
 
-    auto grid = ss::projected_grid(st, s);
     for (const ss::Team &t : st.teams) {
-        // a real season: a team that doesn't race this year or next (Cadillac before 2026) isn't shown
-        if (g_real_career && t.seats[0].empty() && t.seats[1].empty() && grid[t.id][0].empty() && grid[t.id][1].empty())
+        const std::array<std::string, 2> coming = next_of(t);
+        if (!shown(t))
             continue;
-        if (!t.active)
-            continue; // a team this career doesn't have (Konnersport, when the game doesn't show it)
         UiTeam now{t.id, t.name, t.code, t.td_name, t.colour, ss::team_rank(st, t.id), t.points, t.td_rating, {},
                    st.real || !s.strategies ? "" : t.strategy};
         UiTeam next = now;
         for (int k = 0; k < 2; ++k) {
             const std::string &cur = t.seats[static_cast<size_t>(k)];
             now.seat[k] = {cur.empty() ? std::string() : dname(cur), false, !cur.empty() && cur == st.player, cur};
-            const std::string &who = grid[t.id][static_cast<size_t>(k)];
+            const std::string &who = coming[static_cast<size_t>(k)];
             const ss::Driver *d = st.driver(who);
             next.seat[k] = {who.empty() ? std::string() : dname(who), d && d->team != t.id,
                             !who.empty() && who == st.player, who};
@@ -3865,7 +3878,7 @@ void update_overlay(const ss::Settings &s) // flow thread, g_lock held
             u.role = "away";
             u.role_code = ss::text::series_code(lang, d.away);
             u.role_col = 0xFFB547;
-        } else if (s.academies) {
+        } else if (s.academies && !past) {
             // 1.1.0 phase 6: a reserve driver, or a driver in a team's academy
             if (const ss::Team *rt = ss::reserve_team_of(st, d.id)) {
                 u.role = "reserve";
@@ -3911,7 +3924,7 @@ void update_overlay(const ss::Settings &s) // flow thread, g_lock held
     for (const auto &[id, d] : st.drivers)
         if (d.team.empty() && !d.retired && !d.retiring && d.kind != "player" && id != st.player && id != st.own_mate &&
             !st.shielded(id) && (d.kind != "legend" || s.legends) &&
-            !(st.real && d.age(st.year) < 18)) { // 1.2.9: in 2011 Verstappen is 14: he comes with his real debut
+            !(st.real && d.age(st.year) < 18) && !of_today(st, d)) { // 1.2.9: in 2011 Verstappen is 14: he comes with his real debut
             UiDriver u = ui_driver(d);
             for (auto it = st.history.rbegin(); it != st.history.rend(); ++it)
                 if (it->driver == id && !it->from.empty()) {
@@ -4009,7 +4022,7 @@ void update_overlay(const ss::Settings &s) // flow thread, g_lock held
         for (const GameTables::D &g : tables.drivers)
             in_table.emplace(g.id, &g);
         for (const auto &[id, d] : st.drivers) {
-            if (d.retired || (st.shielded(id) && id != st.player && id != st.own_mate) || (d.kind == "legend" && !s.legends))
+            if (d.retired || (st.shielded(id) && id != st.player && id != st.own_mate) || (d.kind == "legend" && !s.legends) || of_today(st, d))
                 continue;
             UiDriverCard c;
             c.id = id;
@@ -4121,7 +4134,7 @@ void update_overlay(const ss::Settings &s) // flow thread, g_lock held
             if (d.team.empty() && !d.away.empty()) {
                 c.role = "away";
                 c.role_team = ss::text::series_code(lang, d.away);
-            } else if (s.academies && d.team.empty()) {
+            } else if (s.academies && !past && d.team.empty()) {
                 if (const ss::Team *rt = ss::reserve_team_of(st, id)) {
                     c.role = "reserve";
                     c.role_team = rt->name;
@@ -4135,7 +4148,7 @@ void update_overlay(const ss::Settings &s) // flow thread, g_lock held
         }
         // the teams' cards
         for (const ss::Team &t : st.teams) {
-            if (!t.active)
+            if (!shown(t))
                 continue;
             UiTeamCard c;
             c.id = t.id;
@@ -4153,13 +4166,13 @@ void update_overlay(const ss::Settings &s) // flow thread, g_lock held
             for (int k = 0; k < 2; ++k) {
                 c.now_id[k] = t.seats[static_cast<size_t>(k)];
                 c.now[k] = c.now_id[k].empty() ? std::string() : dname(c.now_id[k]);
-                c.next_id[k] = grid[t.id][static_cast<size_t>(k)];
+                c.next_id[k] = next_of(t)[static_cast<size_t>(k)];
                 c.next[k] = c.next_id[k].empty() ? std::string() : dname(c.next_id[k]);
                 const ss::Driver *nd = st.driver(c.next_id[k]);
                 c.next_new[k] = nd && nd->team != t.id;
             }
             // 1.1.0 phase 6: the reserve it calls on, then its academy (Haas: Ferrari's too)
-            c.reserve_id = s.academies ? ss::reserve_for(st, t) : std::string();
+            c.reserve_id = s.academies && !past ? ss::reserve_for(st, t) : std::string();
             if (!c.reserve_id.empty()) {
                 c.reserve = dname(c.reserve_id);
                 const ss::Team *lead = ss::lead_team(st, t);
@@ -4169,7 +4182,7 @@ void update_overlay(const ss::Settings &s) // flow thread, g_lock held
                     c.reserve_shared = owner->name;
             }
             for (const auto &[id, d] : st.drivers)
-                if (d.team.empty() && !d.retired && !st.shielded(id) && id != c.reserve_id &&
+                if (!past && d.team.empty() && !d.retired && !st.shielded(id) && id != c.reserve_id &&
                     (d.reserve_of == t.id || (s.academies ? ss::in_academy(t, d) : !d.academy.empty() && d.academy == t.family)) &&
                     c.juniors.size() < 6) {
                     // with phase 6 the team's reserve is listed above: the game's other reserves are its test drivers

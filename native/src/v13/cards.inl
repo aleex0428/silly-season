@@ -298,7 +298,7 @@ void team_card(const Frame &f, const UiTeamCard &c)
                         marked = !q.id.empty() && !q.under_contract;
                     }
             const std::string &who = n ? next_id : c.now_id[k];
-            const std::string name = who.empty() ? std::string(f.T("to be decided")) : n ? next_name : c.now[k];
+            const std::string name = who.empty() ? std::string(n ? f.T("to be decided") : f.T("tag|None")) : n ? next_name : c.now[k];
             const Spot sp = spot(f, id++, px - 10, y + 4, half + 20, 92);
             if (sp.on)
                 ov::rect(s.p, px - 10, y + 4, half + 20, 92, kWhite);

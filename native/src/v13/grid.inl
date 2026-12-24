@@ -106,6 +106,9 @@ const char *plan_text(const Frame &f, const std::string &p)
     return p == "title" ? f.T("Fight for the title") : p == "rebuild" ? f.T("Build for later") : p == "youth" ? f.T("Young drivers") : p == "survival" ? f.T("Survive") : p.empty() ? "" : f.T("Move forward");
 }
 
+// 1.3.1: in the real seasons, a team that only comes next year isn't one of this year's
+bool races(const OverlayData &d, const UiTeam &t) { return !d.real || !t.seat[0].name.empty() || !t.seat[1].name.empty(); }
+
 void teams(const Frame &f)
 {
     const Stage &s = f.s;
@@ -113,7 +116,8 @@ void teams(const Frame &f)
     static std::vector<const UiTeam *> rows;
     rows.clear();
     for (const UiTeam &t : d.teams)
-        rows.push_back(&t);
+        if (races(d, t))
+            rows.push_back(&t);
     if (rows.empty()) {
         title(f, f.T("Teams"), kW - kMargin);
         nothing(f, f.T("No teams yet"), f.T("They show here once the game's grid is read at Team HQ."));
@@ -392,7 +396,8 @@ void standings(const Frame &f)
     static std::vector<const UiTeam *> rows;
     rows.clear();
     for (const UiTeam &t : d.teams)
-        rows.push_back(&t);
+        if (races(d, t))
+            rows.push_back(&t);
     std::stable_sort(rows.begin(), rows.end(), [](const UiTeam *a, const UiTeam *b) { return a->points != b->points ? a->points > b->points : a->rank < b->rank; });
     for (const UiTeam *t : rows)
         cars.push_back(t->id);
