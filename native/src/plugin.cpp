@@ -2109,6 +2109,8 @@ bool sync_real_grid()
                 // 1.2.7: he raced under that name until now: his season is his (not when the seat is another car's too)
                 if (borrowed && same_number && !shared_player(g_state.player, seats))
                     ss::hand_over(g_state, g_state.player, driver);
+                else if (borrowed && !shared_player(g_state.player, seats)) // his season isn't known; next season's seat is
+                    ss::rename_ahead(g_state, g_state.player, driver);
             }
             player = driver;
             player_team = team;
@@ -4022,7 +4024,8 @@ void update_overlay(const ss::Settings &s) // flow thread, g_lock held
         for (const GameTables::D &g : tables.drivers)
             in_table.emplace(g.id, &g);
         for (const auto &[id, d] : st.drivers) {
-            if (d.retired || (st.shielded(id) && id != st.player && id != st.own_mate) || (d.kind == "legend" && !s.legends) || of_today(st, d))
+            if (d.retired || (st.shielded(id) && id != st.player && id != st.own_mate) || 
+                (d.kind == "legend" && !s.legends && d.team.empty() && id != st.own_mate) || of_today(st, d))
                 continue;
             UiDriverCard c;
             c.id = id;
@@ -5159,6 +5162,15 @@ const char *write_blocked(const ss::SeatChange &c)
     auto team = g_row_team_stat.find(c.team);
     if (team == g_row_team_stat.end())
         return "a team not in the rows";
+    if (!g_state.player.empty() && c.driver == g_state.player)
+        return "the player, whom only the game moves"; // a save from before 1.3.2 can still hold it
+    // a driver of F1's past the market couldn't have signed (Legends off): a leftover of a save, never the market's plan
+    if (const ss::Driver *d = g_state.driver(c.driver);
+        d && d->kind == "legend" && !legends &&
+        std::none_of(g_state.deals.begin(), g_state.deals.end(), [&](const ss::Deal &x) {
+            return x.driver == c.driver && x.team == c.team && x.stage == ss::Stage::official && !x.fake;
+        }))
+        return "a driver of the past, with Legends off";
     if (c.reason == "standin" && !g_state.seatable(c.driver))
         return "the driver does not have an eligible career row";
     for (const RealSeat &s : g_last_seats) {

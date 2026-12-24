@@ -1,3 +1,11 @@
+# 1.3.2
+
+Fixed
+- **Drivers of F1's past among the free agents.** With More Driver Models, drivers like Räikkönen, Gutiérrez, Kobayashi or Vettel were on the market even with Legends on the market off. They now count as legends and only come with that setting on. In a career that already has them they go at your next Team HQ visit, except those who race or have raced in it. Drivers who raced in F1 lately (Ricciardo, Magnussen, Tsunoda) are still free agents.
+- **Your old seat when you change teams.** At the start of the new season the market still had you at your old team too, and could put a driver who had nothing to do with it in the seat you left. Now the driver planned for your new seat takes your old one, and your own seat is never written. With Protect my team-mate on, a driver could also end up in two cars.
+- **Massa in the seat you left.** In a career from an older version where Silly Season had taken your created driver for Felipe Massa, he could still take your old seat when you changed teams.
+- **A driver card for every driver on the grid**, also for a legend who races with Legends on the market off.
+
 # 1.3.1
 
 Fixed

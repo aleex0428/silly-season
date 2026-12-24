@@ -720,6 +720,11 @@ struct GameDriver {
 // the career's driver lists hold drivers the market doesn't know: they join it as free agents (returns how
 // many). A driver the market added earlier without ratings (seen on the grid) takes the game's.
 int adopt_game_drivers(State &st, const std::vector<GameDriver> &list);
+// A driver of F1's past, by the game's label (or another addon's): an icon, or one who last raced in F1 in 2021 or before
+// or retired for good. Only the Legends option puts him on the market.
+bool past_driver(std::string_view id);
+// whether the market can sign him now (the option, retired or not, the player's own seats)
+bool on_the_market(const State &st, const Settings &s, const std::string &id);
 
 // --- 1.1.0 phase 4 -----------------------------------------------------------------------------------
 
@@ -802,6 +807,9 @@ void apply_track_events(State &st, const Settings &s, const std::vector<TrackEve
 // 1.2.7: the player was kept under another driver's id (a created driver, taken for the stock driver whose number he
 // has): this season's figures, his deal and what was told of him go to his own id, and `from` keeps none of them
 void hand_over(State &st, const std::string &from, const std::string &to);
+// What is still to come of a driver, under another name: next season's grid and the seat changes not written yet. The
+// player's own must never keep the name of the stock driver he was taken for: that driver would get his seat.
+void rename_ahead(State &st, const std::string &from, const std::string &to);
 bool observe_game_ratings(State &st, const std::string &driver, float overall, float experience, float racecraft, float focus,
                           float awareness, float pace);
 // 1.1.3: after the game's ratings were read, the drivers it doesn't rate (F2, some free agents, new talents) are moved

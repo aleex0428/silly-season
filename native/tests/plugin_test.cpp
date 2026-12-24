@@ -1407,6 +1407,74 @@ void created_driver_identity(::fake::Game &g, const json::Value &baseline)
     end();
 }
 
+// A player's report (24 Dec 2026): next season's grid was settled while the market still had the created driver as Felipe
+// Massa. He got his own name back, but that grid still said Massa: when he changed teams, Massa took the seat he left.
+void created_driver_next_grid(::fake::Game &g, const json::Value &baseline)
+{
+    for (const bool same_winter : {false, true}) {
+        begin(same_winter ? "the same when he gets his name back with the new season already on"
+                          : "a created driver saved as Massa changes teams: Massa doesn't take the seat he leaves");
+        Career c(g, baseline, "f1_career_2026", same_winter ? "f1_career_2026.driver_career:{created-grid-b}" : "f1_career_2026.driver_career:{created-grid-a}",
+                 "lance_stroll");
+        ::fake::put32(::fake::rows, human_row() + 0x50, 4u << 16); // as 1.2.6 read it: Massa's number, no kind
+        c.load();
+        c.enter_hub();
+        g.frames(2.5);
+        for (int i = 0; i < 40 && !g_state.finalised; ++i)
+            c.weekend(false);
+        const std::string left = g_state.player_team;
+        const auto &his = g_state.next_grid[left];
+        check(g_state.finalised && g_state.player == "felipe_massa" && (his[0] == "felipe_massa" || his[1] == "felipe_massa"),
+              "(set up: next season's grid is settled and has him as Massa)");
+        c.leave_hub();
+        const size_t me = human_row();
+        ::fake::put32(::fake::rows, me + 0x50, (4u << 16) | 1u); // the update: his key with its kind
+        if (!same_winter) {
+            c.enter_hub();
+            g.frames(2.5);
+            check(g_state.player == "player", "he is himself again: " + g_state.player);
+            for (const auto &[team, pair] : g_state.next_grid)
+                check(pair[0] != "felipe_massa" && pair[1] != "felipe_massa", "next season's grid has him, not Massa, at " + team);
+            c.leave_hub();
+        }
+        // over the winter the game moves him to another team; its driver goes to his old one
+        size_t other = SIZE_MAX;
+        uint32_t mine = 0;
+        std::memcpy(&mine, ::fake::rows.data() + me + 0x58, 4);
+        for (size_t off = 0; off + 0x88 <= ::fake::rows.size() && other == SIZE_MAX; off += 0x88) {
+            uint32_t team = 0, vehicle = 0;
+            std::memcpy(&team, ::fake::rows.data() + off + 0x58, 4);
+            std::memcpy(&vehicle, ::fake::rows.data() + off + 0x5c, 4);
+            if (team != mine && (team & 0xffffu) == 0 && (team >> 16) != 0x3fff && (vehicle >> 16) != 0x3fff)
+                other = off;
+        }
+        check(other != SIZE_MAX, "(set up: another team's car)");
+        if (other == SIZE_MAX)
+            return end();
+        std::array<uint8_t, 0x88> a{}, b{};
+        std::memcpy(a.data(), ::fake::rows.data() + me, a.size());
+        std::memcpy(b.data(), ::fake::rows.data() + other, b.size());
+        for (size_t f : {size_t(0x58), size_t(0x5c), size_t(0x80)}) {
+            std::memcpy(::fake::rows.data() + me + f, b.data() + f, 4);
+            std::memcpy(::fake::rows.data() + other + f, a.data() + f, 4);
+        }
+        c.next_season();
+        c.enter_hub();
+        g.frames(2.5);
+        c.weekend(false);
+        check(g_state.player == "player" && !g_state.player_team.empty() && g_state.player_team != left,
+              "he drives for his new team: " + g_state.player + " at " + g_state.player_team);
+        for (const Career::Seat &s : c.seats())
+            check(s.human || s.driver != 4u, "Massa has no seat in the game (team " + c.team_of_stat(s.team) + ")");
+        const ss::Driver *massa = g_state.driver("felipe_massa");
+        check(massa && massa->team.empty(), "nor in the market: " + (massa ? massa->team : std::string("?")));
+        check(grid_difference(c).empty(), "the market and the game tell the same grid: " + grid_difference(c));
+        check(::fake::Game::last_line("<- player: ").empty() && ::fake::Game::last_line("<- felipe_massa: ").empty(), "his old seat is never written with him in it: " + ::fake::Game::last_line("<- player: "));
+        c.unload();
+        end();
+    }
+}
+
 // 1.2.8 (Swofty's review of 1.2.7): the same career, but the first Team HQ can't read the rows: the career state alone
 // says he is a created driver. He took his own name there without his season, and the next visit had nothing to mend.
 void created_driver_identity_unread(::fake::Game &g, const json::Value &baseline)
@@ -6789,6 +6857,7 @@ int main(int argc, char **argv)
     created_driver_ratings(g, baseline); // 1.2.7
     created_driver_identity(g, baseline);
     created_driver_identity_unread(g, baseline); // 1.2.8
+    created_driver_next_grid(g, baseline);
     race_before_a_restart(g, baseline);
     player_contract(g, baseline);
     card_points(g, baseline);

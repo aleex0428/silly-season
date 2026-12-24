@@ -178,19 +178,6 @@ std::string words(std::string key)
     return out;
 }
 
-// the drivers of the game's past whom only the Legends option brings back
-bool icon(const std::string &label)
-{
-    static const char *const icons[] = {"alain_prost",      "nigel_mansell",      "james_hunt",       "ayrton_senna",    "micheal_schumacher",
-                                        "michael_schumacher", "jenson_button",    "david_coulthard",  "felipe_massa",    "mark_webber",
-                                        "mika_hakkinen",    "rubens_barrichello", "damon_hill",       "jacques_villeneuve", "ralf_schumacher",
-                                        "nico_rosberg",     "montoya",            "juan_pablo-montoya"};
-    for (const char *i : icons)
-        if (label == i)
-            return true;
-    return false;
-}
-
 // entrants.drivers in one pass: label -> its row (1.1.2: a lookup per driver walked the whole table each time,
 // and with a hundred drivers from other addons the first Team HQ after a load stalled for 12-14 s)
 const std::unordered_map<std::string, db::Cursor> &driver_rows()
@@ -234,7 +221,7 @@ bool driver(const std::string &label, const std::string &kind, ss::GameDriver &g
     } else {
         g.name = name_from_label(label);
     }
-    g.legend = icon(label);
+    g.legend = ss::past_driver(label); // whom only the Legends option brings back
     ratings(label, g);
     return true;
 }

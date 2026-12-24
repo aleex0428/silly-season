@@ -3378,10 +3378,57 @@ void finalise_season(State &st, const Settings &s)
     st.finalised = true;
 }
 
+// The new season's grid was planned with the player where he was, and the game has moved him since (he signed for another
+// team in its own menu): the seat he has now is his, his old one goes to the driver planned for it, and nobody is left out.
+// Before, the market planned him back into his old seat too, and the write put somebody else's number there.
+static void seat_player_where_he_is(State &st)
+{
+    if (st.player.empty() || st.observer || st.real)
+        return;
+    const Team *now = nullptr;
+    size_t seat = 0;
+    for (const Team &t : st.teams)
+        for (size_t k = 0; k < 2; ++k)
+            if (t.seats[k] == st.player) {
+                now = &t;
+                seat = k;
+            }
+    if (!now || !st.next_grid.count(now->id) || st.next_grid[now->id][seat] == st.player)
+        return;
+    std::string *hole = nullptr, *old_occupant = nullptr;
+    for (Team &t : st.teams)
+        for (size_t k = 0; k < 2; ++k)
+            if (auto it = st.next_grid.find(t.id); it != st.next_grid.end() && it->second[k] == st.player) {
+                it->second[k].clear();
+                hole = &it->second[k];
+                old_occupant = &t.seats[k];
+            }
+    std::string &his = st.next_grid[now->id][seat];
+    const std::string planned = his;
+    his = st.player;
+    if (!hole)
+        return;
+    auto placed = [&](const std::string &who) {
+        for (const auto &[team, pair] : st.next_grid)
+            if (pair[0] == who || pair[1] == who)
+                return true;
+        return false;
+    };
+    if (!planned.empty() && !placed(planned))
+        *hole = planned;
+    else if (!old_occupant->empty() && *old_occupant != st.player && !placed(*old_occupant))
+        *hole = *old_occupant; // whom the game put there
+}
+
 std::vector<SeatChange> start_new_season(State &st, const Settings &s, std::vector<RatingChange> *ratings)
 {
     if (!st.finalised)
         finalise_season(st, s);
+    // planned in another team's car: he has changed teams since
+    const bool was_elsewhere = std::any_of(st.next_grid.begin(), st.next_grid.end(), [&](const auto &x) {
+        return x.first != st.player_team && (x.second[0] == st.player || x.second[1] == st.player);
+    });
+    seat_player_where_he_is(st);
     std::vector<SeatChange> changes;
     StateRng sr(st);
     Rng &r = sr.r;
@@ -3409,14 +3456,19 @@ std::vector<SeatChange> start_new_season(State &st, const Settings &s, std::vect
             clause[deal.driver] = deal.clause;
         }
 
+    // a player who has just changed teams has a new team-mate, and the plan was made without protecting him
+    const bool moved = !st.player.empty() && !st.player_team.empty() && st.next_grid.count(st.player_team) && was_elsewhere;
+    auto fixed = [&](const Team &t, int k) {
+        return t.seats[static_cast<size_t>(k)] == st.player ? !st.player.empty() : !moved && st.locked(t, k, s);
+    };
     // seat changes against the grid as it is now
     for (Team &t : st.teams)
         for (int k = 0; k < 2; ++k) {
-            if (st.locked(t, k, s))
+            if (fixed(t, k))
                 continue;
             const std::string &target = st.next_grid[t.id][static_cast<size_t>(k)];
-            if (target.empty() || target == t.seats[static_cast<size_t>(k)])
-                continue;
+            if (target.empty() || target == t.seats[static_cast<size_t>(k)] || target == st.player)
+                continue; // the player's seat is the game's: never written
             changes.push_back({t.id, k, target, "season"});
         }
 
@@ -3428,7 +3480,7 @@ std::vector<SeatChange> start_new_season(State &st, const Settings &s, std::vect
     std::map<std::string, std::array<std::string, 2>> keep;
     for (Team &t : st.teams)
         for (int k = 0; k < 2; ++k)
-            if (st.locked(t, k, s))
+            if (fixed(t, k))
                 keep[t.id][static_cast<size_t>(k)] = t.seats[static_cast<size_t>(k)];
     for (auto &[id, d] : st.drivers) {
         bool was_on = !d.team.empty();
@@ -5244,6 +5296,32 @@ void number_result(State &st, const std::string &driver, int number, bool ok)
              [&](text::Lang l) { return text::number_line(l, name, team, number); }, false);
 }
 
+bool on_the_market(const State &st, const Settings &s, const std::string &id)
+{
+    const Driver *d = st.driver(id);
+    return d && eligible(*d, st, s);
+}
+
+static bool icon(std::string_view id)
+{
+    static const std::set<std::string_view> icons{
+        "alain_prost", "nigel_mansell", "james_hunt", "ayrton_senna", "micheal_schumacher", "michael_schumacher", "jenson_button",
+        "david_coulthard", "felipe_massa", "mark_webber", "mika_hakkinen", "rubens_barrichello", "damon_hill", "jacques_villeneuve",
+        "ralf_schumacher", "nico_rosberg", "montoya", "juan_pablo-montoya"};
+    return icons.count(id) > 0;
+}
+
+bool past_driver(std::string_view id)
+{
+    // More Driver Models' free agents who last raced in F1 in 2021 or before, or retired for good
+    static const std::set<std::string_view> past{
+        "kimi_raikkonen", "sebastian_vettel", "kamui_kobayashi", "pastor_maldonado", "esteban_gutierrez", "rio_haryanto",
+        "felipe_nasr", "jolyon_palmer", "pascal_wehrlein", "marcus_ericsson", "brendon_hartley", "sergey_sirotkin",
+        "stoffel_vandoorne", "robert_kubica", "daniil_kvyat", "romain_grosjean", "antonio_giovinazzi", "nikita_mazepin",
+        "roberto_merhi", "jack_aitken", "anthoine_hubert"};
+    return icon(id) || past.count(id) > 0;
+}
+
 int adopt_game_drivers(State &st, const std::vector<GameDriver> &list)
 {
     int added = 0;
@@ -5251,6 +5329,13 @@ int adopt_game_drivers(State &st, const std::vector<GameDriver> &list)
         if (g.id.empty() || g.id == st.player)
             continue;
         if (Driver *d = st.driver(g.id)) {
+            // a market saved before he counted as a driver of the past; not one who races or has raced in this career,
+            // who is a driver like any other (the player put him there)
+            const bool races = !d->team.empty() || st.shielded(g.id) || g.id == st.own_mate;
+            if (g.legend && (d->kind == "pool" || d->kind == "reserve") && !races && d->starts == 0 && d->c_starts == 0 && d->last_raced == 0)
+                d->kind = "legend";
+            else if (races && d->kind == "legend" && g.legend && !icon(g.id))
+                d->kind = g.kind;
             // a driver found on the grid before his statistics could be read: the game's ratings now
             if (g.rated && !d->ratings_seen && d->kind == "f1" && d->id.rfind("stat_", 0) != 0 && d->pace == 70 && d->racecraft == 70) {
                 d->pace = g.pace;
@@ -5271,7 +5356,7 @@ int adopt_game_drivers(State &st, const std::vector<GameDriver> &list)
         d.nat = g.nat;
         d.initials = g.initials;
         d.stat = g.stat;
-        d.kind = g.legend ? "legend" : g.kind;
+        d.kind = g.legend && (icon(g.id) || (!st.shielded(g.id) && g.id != st.own_mate)) ? "legend" : g.kind;
         // the game's placeholder birth year (1900): an age that fits a driver on the market
         Rng r(mix(st.seed, hash_str(g.id) ^ 0xb0a7ull));
         d.born = g.born > 1940 ? g.born : st.year - (g.kind == "f2" ? r.range(19, 23) : r.range(26, 33));

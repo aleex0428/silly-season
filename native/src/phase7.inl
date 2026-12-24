@@ -178,6 +178,23 @@ int observe_grid(State &st, const Settings &s, const std::map<std::string, std::
     return static_cast<int>(moves.size());
 }
 
+void rename_ahead(State &st, const std::string &from, const std::string &to)
+{
+    auto rename = [&](std::string &who) {
+        if (who == from)
+            who = to;
+    };
+    for (auto &[team, pair] : st.next_grid)
+        for (std::string &who : pair)
+            rename(who);
+    for (SeatChange &c : st.pending)
+        rename(c.driver);
+    for (SeatChange &c : st.winter_moves)
+        rename(c.driver);
+    for (State::SeatCheck &k : st.seat_checks)
+        rename(k.driver);
+}
+
 void hand_over(State &st, const std::string &from, const std::string &to)
 {
     if (from == to || !st.driver(from))
@@ -234,6 +251,7 @@ void hand_over(State &st, const std::string &from, const std::string &to)
     for (State::Award &w : st.awards)
         if (w.who == from)
             w.who = to;
+    rename_ahead(st, from, to);
 }
 
 bool observe_game_ratings(State &st, const std::string &driver, float overall, float experience, float racecraft, float focus,

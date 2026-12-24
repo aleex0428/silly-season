@@ -2,7 +2,7 @@
   "schema_version": 1,
   "id": "alexs.silly-season",
   "name": "Silly Season",
-  "version": "1.3.1",
+  "version": "1.3.2",
   "author": "Alex Sánchez",
   "description": "A living driver market for Career mode: rumours, talks, signings, retirements, sackings, press conferences, F2 and new talents, with inbox mails, breaking news and a market panel (F7).",
   "license": "MIT",
@@ -291,7 +291,7 @@
       "type": "toggle",
       "section": "Market",
       "label": "Legends on the market",
-      "description": "Senna, Schumacher, Häkkinen and other icons can return to the grid.",
+      "description": "Senna, Schumacher, Häkkinen and other drivers of F1's past can return to the grid. Off, the ones other addons add (Räikkönen, Vettel) stay out too.",
       "default": false,
       "binds": "native"
     },

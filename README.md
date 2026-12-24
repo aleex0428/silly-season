@@ -6,7 +6,7 @@ A living driver market for F1 25's **Career mode**. Through the season rumours a
 signings, others are denied. Veterans announce their retirement, impatient teams sack underperforming drivers and the
 academies promote their F2 youngsters. When a new season starts, the game's grid really changes.
 
-- **Addon:** `alexs.silly-season` 1.3.1
+- **Addon:** `alexs.silly-season` 1.3.2
 - **Requires:** Swofty Launcher 1.13.8 or later and F1 25 on Steam
 - **Careers:** Driver Career and My Team (where the game makes the moves: see Known limits) for 2026 (`f1_career_2026`) and 2025 (`f1_career_2025`), and Progressive
   Career on the Swofty Seasons (`swofty.swofty-seasons-progressive`) in history mode. Careers from other addons keep
@@ -31,11 +31,11 @@ The biggest update so far. In short (every change is in [CHANGELOG.md](CHANGELOG
   own driver ratings.
 - **A deeper market:** driver personalities, team plans, the domino effect, deadline day, outlets that keep score,
   season awards, academies and reserve drivers, sister-team swaps, sponsors and team principals.
-- **History mode** for Progressive Career on the Swofty Seasons (2010 to 2026).
+- **History mode** for Progressive Career on the Swofty Seasons (2008 to 2026).
 - **An F7 hub** with driver and team cards, search, and overlays (redesigned in 1.3.0).
 - **Other addons:** their drivers join the market, My Team's own team is the twelfth team, and F2 Revamp is supported.
-  Checked on 24 Nov with Progressive Career 0.8.4, F2 Revamp 0.9.2, the Swofty Seasons 2010 to 2024 and Swofty
-  Launcher 1.10.35.
+  Checked on 24 Dec with Progressive Career 0.12.18, F2 Revamp 0.9.5, Career Mode Editor 0.4.21, the Swofty Seasons
+  2008 to 2024 and Swofty Launcher 1.13.25.
 - **Fixes from your reports:** sackings and signings the game refuses are taken back, My Team no longer announces moves
   that never happen, and driver progression no longer overwrites the game's ratings.
 
@@ -129,7 +129,7 @@ The news comes to you without opening any menu:
 
 ### History mode: Progressive Career on the Swofty Seasons
 
-Progressive Career 0.12.1 moves through the real seasons from 2008 to 2026 and puts each year's real line-up on the grid.
+Progressive Career 0.12.18 moves through the real seasons from 2008 to 2026 and puts each year's real line-up on the grid.
 In its careers Silly Season tells that story instead of writing its own:
 
 - Next year's real moves come out through the season: rumours from the outlets, talks, then the official signing,

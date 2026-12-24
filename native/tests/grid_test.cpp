@@ -241,8 +241,8 @@ int main(int argc, char **argv)
         check(game_pool::words("lng_andrea_kimi") == "Andrea Kimi", "a name key gives the name");
         std::vector<ss::GameDriver> pool;
         ss::GameDriver hartley;
-        hartley.id = "brendon_hartley";
-        hartley.name = "Brendon Hartley";
+        hartley.id = "extra_hartley";
+        hartley.name = "Extra Hartley";
         hartley.stat = 253;
         hartley.born = 2000;
         hartley.rated = true;
@@ -260,13 +260,161 @@ int main(int argc, char **argv)
         pool.push_back(known);
         int added = ss::adopt_game_drivers(g_state, pool);
         check(added == 2, "two drivers new to the market");
-        const ss::Driver *h = g_state.driver("brendon_hartley");
-        check(h && h->pace == 80 && h->kind == "pool" && h->team.empty() && !g_state.shielded("brendon_hartley"),
-              "Hartley is a free agent with the game's ratings");
+        const ss::Driver *h = g_state.driver("extra_hartley");
+        check(h && h->pace == 80 && h->kind == "pool" && h->team.empty() && !g_state.shielded("extra_hartley"),
+              "a driver another addon adds is a free agent with the game's ratings");
         const ss::Driver *p = g_state.driver("alain_prost");
         check(p && p->kind == "legend" && p->age(g_state.year) >= 26 && p->age(g_state.year) <= 33,
               "Prost is a legend with an age that fits (the game says 1900)");
         check(ss::adopt_game_drivers(g_state, pool) == 0, "a second read adds nobody");
+        // a player's report (24 Dec): with Legends off, More Driver Models' drivers of F1's past were free agents
+        const char *const past[] = {"kimi_raikkonen", "esteban_gutierrez", "kamui_kobayashi", "sebastian_vettel", "pastor_maldonado"};
+        std::vector<ss::GameDriver> old;
+        for (const char *id : past) {
+            ss::GameDriver o;
+            o.id = o.name = id;
+            o.kind = "pool";
+            o.born = 1900;
+            o.rated = true;
+            o.pace = o.racecraft = o.awareness = o.experience = o.pace_peak = o.racecraft_peak = o.awareness_peak = o.experience_peak = 88;
+            o.legend = ss::past_driver(id);
+            old.push_back(o);
+        }
+        ss::GameDriver recent = hartley;
+        recent.id = recent.name = "daniel_ricciardo";
+        recent.legend = ss::past_driver(recent.id);
+        old.push_back(recent);
+        ss::State joined = g_state;
+        ss::adopt_game_drivers(joined, old);
+        // a market saved by 1.3.1: they are in it already, as ordinary free agents; one of them races now, and another
+        // raced earlier in this career
+        ss::State saved = g_state;
+        for (ss::GameDriver o : old) {
+            o.legend = false;
+            ss::adopt_game_drivers(saved, {o});
+        }
+        saved.driver("pastor_maldonado")->team = "haas_26";
+        saved.driver("sebastian_vettel")->c_starts = 20;
+        ss::adopt_game_drivers(saved, old);
+        ss::Settings off, on;
+        on.legends = true;
+        for (const char *id : past) {
+            check(joined.driver(id)->kind == "legend" && !ss::on_the_market(joined, off, id) && ss::on_the_market(joined, on, id),
+                  (std::string(id) + " is only on the market with Legends on").c_str());
+            const bool raced = std::string(id) == "pastor_maldonado" || std::string(id) == "sebastian_vettel";
+            check(saved.driver(id)->kind == (raced ? "pool" : "legend"), (std::string(id) + " in a saved market" + (raced ? " races or raced: he stays" : "")).c_str());
+        }
+        {   // one of them races because the player put him there (an editor), or is his team-mate in My Team
+            ss::State mine = joined;
+            mine.driver("kimi_raikkonen")->team = "haas_26";
+            mine.own_mate = "kamui_kobayashi";
+            ss::adopt_game_drivers(mine, old);
+            check(mine.driver("kimi_raikkonen")->kind == "pool" && ss::on_the_market(mine, off, "kimi_raikkonen"),
+                  "a driver of the past who races is a driver like any other");
+            check(mine.driver("kamui_kobayashi")->kind == "pool", "so is the player's team-mate in his own team");
+            ss::State first = g_state;
+            first.own_mate = "kamui_kobayashi";
+            ss::adopt_game_drivers(first, old);
+            check(first.driver("kamui_kobayashi")->kind == "pool", "from the first read too");
+        }
+        for (uint64_t seed = 1; seed <= 6; ++seed) { // a market saved mid-season with one of them already in talks
+            ss::State st = g_state;
+            st.rng = st.seed = seed * 977;
+            st.round = 0;
+            st.finalised = false;
+            for (ss::GameDriver o : old) {
+                o.legend = false;
+                ss::adopt_game_drivers(st, {o});
+            }
+            for (int r = 1; r <= 14; ++r)
+                ss::complete_round(st, off, r, 24);
+            for (ss::Deal &d : st.deals)
+                if (d.stage != ss::Stage::collapsed && (d.driver == "kimi_raikkonen" || d.driver == "esteban_gutierrez" || d.driver == "kamui_kobayashi"))
+                    d.stage = ss::Stage::collapsed;
+            ss::Deal talks;
+            talks.id = st.next_deal_id++;
+            talks.driver = "kimi_raikkonen";
+            talks.team = st.teams.front().id;
+            talks.kind = "transfer";
+            talks.year = st.year + 1;
+            talks.until = st.year + 2;
+            talks.stage = ss::Stage::talks;
+            talks.opened = 12;
+            st.deals.push_back(talks);
+            ss::adopt_game_drivers(st, old);
+            const int from = st.next_news_id;
+            for (int r = 15; r <= 24; ++r)
+                ss::complete_round(st, off, r, 24);
+            bool seated = false, open = false, signed_up = false;
+            for (const auto &[team, pair] : st.next_grid)
+                for (const std::string &who : pair)
+                    seated |= who == "kimi_raikkonen" || who == "esteban_gutierrez" || who == "kamui_kobayashi";
+            for (const ss::Deal &d : st.deals)
+                open |= d.id == talks.id && d.stage != ss::Stage::collapsed;
+            for (const ss::NewsItem &n : st.news)
+                signed_up |= n.id >= from && n.kind == "official" && n.driver == "kimi_raikkonen";
+            check(st.finalised && !seated && !open && !signed_up, "his talks fall through and he gets no seat");
+        }
+        check(joined.driver("daniel_ricciardo")->kind == "pool" && ss::on_the_market(joined, off, "daniel_ricciardo"),
+              "a driver who raced in F1 lately is an ordinary free agent");
+    }
+
+    std::printf("the player changes teams over the winter: his old seat isn't his any more\n");
+    {
+        int back = 0, twice = 0, holes = 0, lost = 0, careers = 0;
+        for (uint64_t seed = 1; seed <= 120; ++seed) {
+            ss::State st;
+            std::string err;
+            ss::init(st, g_baseline, "f1_career_2026", seed, &err);
+            const std::string old_team = seed % 2 ? "haas_26" : "williams_26", new_team = seed % 3 ? "renault_26" : "ferrari_26";
+            const bool custom = seed % 4 != 0; // a created driver, or a driver of the game
+            std::string me;
+            std::vector<ss::GridCar> cars;
+            for (const ss::Team &t : st.teams)
+                for (int k = 0; k < 2; ++k) {
+                    const std::string who = t.seats[static_cast<size_t>(k)];
+                    const bool human = t.id == old_team && k == static_cast<int>(seed / 2 % 2);
+                    if (human)
+                        me = custom ? "player" : who;
+                    if (!who.empty())
+                        cars.push_back({human ? me : who, t.id, human, k});
+                }
+            ss::sync_grid(st, cars);
+            ss::Settings s;
+            s.protect_teammate = seed % 5 < 2;
+            for (int r = 1; r <= 24; ++r)
+                ss::complete_round(st, s, r, 24);
+            // the game moves him; the driver who had that car takes his (the game's own swap)
+            cars.clear();
+            const size_t seat = seed / 5 % 2;
+            const std::string out = st.team(new_team)->seats[seat];
+            for (const ss::Team &t : st.teams)
+                for (int k = 0; k < 2; ++k) {
+                    std::string who = t.seats[static_cast<size_t>(k)];
+                    who = who == me ? out : who == out ? me : who;
+                    if (!who.empty())
+                        cars.push_back({who, t.id, who == me, k});
+                }
+            ss::sync_grid(st, cars);
+            const auto changes = ss::start_new_season(st, s, nullptr);
+            ++careers;
+            for (const ss::SeatChange &c : changes)
+                back += c.driver == me;
+            std::map<std::string, int> cars_of;
+            for (const ss::Team &t : st.teams)
+                if (t.active)
+                    for (const std::string &who : t.seats) {
+                        holes += who.empty();
+                        ++cars_of[who];
+                    }
+            for (const auto &[who, n] : cars_of)
+                twice += !who.empty() && n > 1;
+            lost += st.driver(me)->team != new_team;
+        }
+        std::printf("  (%d careers: %d writes of the player, %d drivers in two cars, %d empty cars)\n", careers, back, twice, holes);
+        check(back == 0, "the market never plans him back into it");
+        check(twice == 0 && holes == 0, "every car has one driver, and every driver one car");
+        check(lost == 0, "he stays where the game put him");
     }
 
     std::printf("1.1.0 phase 5: who the game takes for a seat (race drivers, free agents; not reserves)\n");
