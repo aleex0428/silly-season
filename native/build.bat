@@ -11,10 +11,9 @@ rem   build.bat benches          -> only the programs tools\bench_gate.py times 
 rem   build.bat sim [n]          -> only sim_test; "grid", "history" and "plugin" likewise (a quick loop)
 rem   build.bat plugin [what]    -> only plugin_test: plugin.cpp run through whole careers against a fake game
 rem                              (tests\fake_game.hpp). what: "bench" times the handlers, "quiet" hides the addon's log
-rem   build.bat preview <dir> [lang] [rounds] [full] -> draws the F7 hub, the cards and every overlay into SVG files (lang: en, es
-rem                              or any code with a data\lang\<code>.json; full: every page to its foot, every tag and
-rem                              state; 1.2.6)
-rem   build.bat preview bench [en|es] [rounds]  -> 1.1.4: times drawing every F7 page (ms and draw calls a frame)
+rem   build.bat preview <dir> [lang] [rounds] -> draws the F7 panel, the cards and everything that comes on screen into SVG files
+rem                              (lang: en, es or any code with a data\lang\<code>.json)
+rem   build.bat preview bench [en|es] [rounds]  -> 1.1.4: times drawing each of them (ms and draw calls a frame)
 rem   build.bat bench [careers] [seasons] -> times the engine (rounds, season turn, save, load) and the save's size,
 rem                              against the previous run (build\bench_last.json)
 rem   build.bat texts [careers] [seasons] -> every text the market writes over many careers, into build\texts.json

@@ -2,7 +2,7 @@
   "schema_version": 1,
   "id": "alexs.silly-season",
   "name": "Silly Season",
-  "version": "1.2.10",
+  "version": "1.3.0",
   "author": "Alex Sánchez",
   "description": "A living driver market for Career mode: rumours, talks, signings, retirements, sackings, press conferences, F2 and new talents, with inbox mails, breaking news and a market panel (F7).",
   "license": "MIT",
@@ -255,7 +255,7 @@
       "type": "toggle",
       "section": "Market",
       "label": "Deadline day",
-      "description": "The last two races before next season's grid is set: deals close fast, a surprise swoop can land, and the panel, ticker and banner count down.",
+      "description": "The last two races before next season's grid is set: deals close fast, a surprise swoop can land, and the panel counts down.",
       "default": true,
       "binds": "native"
     },
@@ -390,8 +390,8 @@
       "id": "headlines",
       "type": "toggle",
       "section": "News and press",
-      "label": "Breaking news banner and panel (F7)",
-      "description": "A breaking news banner appears with every signing, retirement or sacking. F7, or Back + Y on a controller, opens the market panel outside sessions.",
+      "label": "Market panel (F7) and news on screen",
+      "description": "F7, or Back + Y on a controller, opens the market panel outside sessions or with one paused. Off: no panel, and nothing comes on screen at Team HQ.",
       "default": true,
       "binds": "native"
     },
@@ -450,7 +450,7 @@
       "type": "toggle",
       "section": "Team HQ screens",
       "label": "Team HQ market card",
-      "description": "A small card in a corner of Team HQ for a few seconds: unread news, the latest headline and the deadline countdown.",
+      "description": "A small card in a corner of Team HQ for a few seconds: the round, the latest headlines and your unread news.",
       "default": true,
       "binds": "native"
     },
@@ -458,17 +458,8 @@
       "id": "race_report",
       "type": "toggle",
       "section": "Team HQ screens",
-      "label": "Report after each race",
-      "description": "Back at Team HQ after a race, a card sums up what changed: your value, new rumours, done deals and the teams following you.",
-      "default": true,
-      "binds": "native"
-    },
-    {
-      "id": "signing_cards",
-      "type": "toggle",
-      "section": "Team HQ screens",
-      "label": "Bombshell signing cards",
-      "description": "When a star signs for a team at least as good as his, a full card shows the move instead of the usual banner.",
+      "label": "Reports around each race",
+      "description": "After a race, a card at Team HQ sums up what changed for you and in the market. Another one, on a later visit, tells what is at stake before the next race.",
       "default": true,
       "binds": "native"
     },
@@ -477,7 +468,7 @@
       "type": "toggle",
       "section": "Team HQ screens",
       "label": "Grid reveal",
-      "description": "Once next season's grid is final, the next Team HQ visit reveals it team by team on a full screen. Press R on the Grid page (F7) to see it again.",
+      "description": "Once next season's grid is final, the next Team HQ visit reveals it team by team on a full screen. Press G on the Grid page (F7) to see it again.",
       "default": true,
       "binds": "native"
     },
@@ -495,7 +486,7 @@
       "type": "toggle",
       "section": "Team HQ screens",
       "label": "Season cover",
-      "description": "The first Team HQ visit of each season opens with its cover: every team's plan and the winter's moves.",
+      "description": "The first Team HQ visit of each season opens with its cover: the year and who moved in the winter.",
       "default": true,
       "binds": "native"
     },
@@ -535,35 +526,55 @@
       "binds": "native"
     },
     {
-      "id": "panel_size",
-      "type": "choice",
-      "section": "Panel and language",
-      "label": "Panel size",
-      "description": "How big the market panel draws on screen. Small fits more on a laptop; large reads better from the sofa.",
-      "values": [
-        {
-          "value": "small",
-          "label": "Small"
-        },
-        {
-          "value": "normal",
-          "label": "Normal"
-        },
-        {
-          "value": "large",
-          "label": "Large"
-        }
-      ],
-      "default": "normal",
-      "binds": "native"
-    },
-    {
       "id": "effects",
       "type": "toggle",
       "section": "Panel and language",
-      "label": "Panel effects (F7)",
-      "description": "Shadows, glows and animations in the market panel and the banner. Turn off for a lighter panel on slower PCs.",
+      "label": "Effects",
+      "description": "Shadows and animations in the market panel and in what comes on screen. Turn off for slower PCs.",
       "default": true,
+      "binds": "native"
+    },
+    {
+      "id": "on_screen",
+      "type": "choice",
+      "section": "Team HQ screens",
+      "label": "News on screen",
+      "description": "Which stories come on screen at Team HQ. All of them are always on the panel's bell. Important: your news, signings, retirements and stand-ins. Everything adds rumours and talks. Nothing: only the bell.",
+      "values": [
+        { "value": "important", "label": "Important" },
+        { "value": "all", "label": "Everything" },
+        { "value": "minimum", "label": "Only mine" },
+        { "value": "none", "label": "Nothing" }
+      ],
+      "default": "important",
+      "binds": "native"
+    },
+    {
+      "id": "overlay_place",
+      "type": "choice",
+      "section": "Team HQ screens",
+      "label": "Where it shows",
+      "description": "The corner of the bands, panels and reports that come on screen at Team HQ. None of them covers the game's own buttons.",
+      "values": [
+        { "value": "bottom_left", "label": "Bottom left" },
+        { "value": "bottom_right", "label": "Bottom right" },
+        { "value": "top_right", "label": "Top right" }
+      ],
+      "default": "bottom_left",
+      "binds": "native"
+    },
+    {
+      "id": "overlay_scale",
+      "type": "choice",
+      "section": "Team HQ screens",
+      "label": "Size on screen",
+      "description": "How big the bands, panels and reports at Team HQ are. The full-screen moments and the panel don't change.",
+      "values": [
+        { "value": "compact", "label": "Compact" },
+        { "value": "normal", "label": "Normal" },
+        { "value": "large", "label": "Large" }
+      ],
+      "default": "normal",
       "binds": "native"
     },
     {

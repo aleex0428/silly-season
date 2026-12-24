@@ -269,8 +269,8 @@ class LangTools(unittest.TestCase):
             file = self.write(name, d)
             code, text = run(lang_check.main, [file, "--lang-dir", self.lang_dir, "--src", self.src])
             self.assertEqual(code, 0, text)
-            self.assertIn("overlay version 5", text)
-            self.assertIn("Exo 2", text)
+            self.assertIn("shows English instead", text)
+            self.assertIn("Sofia Sans", text)
         self.assertEqual(self.check(d, "--strict")[0], 0)      # a note, not a warning
         d["Plain"] = "caf\u00e9 \u2014 \u201cq\u201d \u20ac"      # all in the built-in font
         self.assertNotIn("overlay version 5", self.check(d)[1])

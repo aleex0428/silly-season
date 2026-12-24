@@ -52,6 +52,11 @@
 #include "f2_revamp_api/career.hpp"
 #include "market.hpp"
 #include "text.hpp"
+#include "v13/home_data.hpp"
+#include "v13/notices_data.hpp"
+#include "v13/pages_data.hpp"
+#include "v13/queue.hpp"
+#include "v13/status.hpp"
 
 using namespace swofty;
 namespace json = swofty::json;
@@ -71,8 +76,8 @@ SWOFTY_SETTING(bool, midseason, true);
 SWOFTY_SETTING(bool, protect_teammate, false);
 SWOFTY_SETTING(bool, legends, false);
 SWOFTY_SETTING(std::string_view, news, "ninguna");
-SWOFTY_SETTING(bool, headlines, true); // the breaking-news banner and the F7 panel (overlay)
-SWOFTY_SETTING(bool, effects, true);   // shadows, glows and animations in the panel and the banner
+SWOFTY_SETTING(bool, headlines, true); // the F7 panel and what comes on screen (overlay)
+SWOFTY_SETTING(bool, effects, true);   // shadows and animations in them
 SWOFTY_SETTING(bool, progression, false);
 SWOFTY_SETTING(bool, standins, true);
 SWOFTY_SETTING(bool, talents, true);
@@ -88,7 +93,6 @@ SWOFTY_SETTING(std::string_view, game_market, "silly_season");
 SWOFTY_SETTING(bool, personality, true);   // drivers' characters shape their choices
 SWOFTY_SETTING(bool, team_plans, true);    // each team follows a plan (title push, rebuild...)
 SWOFTY_SETTING(bool, deadline_day, true);  // the last two races: deals close fast, a countdown in the overlay
-SWOFTY_SETTING(bool, signing_cards, true); // a full card for a bombshell signing instead of the banner
 SWOFTY_SETTING(bool, grid_reveal, true);   // next season's grid revealed team by team, once it's final
 SWOFTY_SETTING(bool, hq_widget, true);     // a small market card in a corner of Team HQ
 SWOFTY_SETTING(bool, car_numbers, true);   // new talents pick their own racing number
@@ -99,8 +103,10 @@ SWOFTY_SETTING(bool, living_market, true); // 1.1.0 phase 5: sister-team swaps, 
 SWOFTY_SETTING(bool, on_track, false);
 SWOFTY_SETTING(bool, in_game_texts, true);
 SWOFTY_SETTING(bool, academies, true);     // 1.1.0 phase 6: reserve drivers, academies, partner teams
-SWOFTY_SETTING(std::string_view, panel_size, "normal"); // the F7 panel's size: small, normal, large
 SWOFTY_SETTING(std::string_view, panel_key, "f7");       // 1.1.3: the key that opens the panel (another addon may use F7)
+SWOFTY_SETTING(std::string_view, on_screen, "important"); // 1.3.0: what comes on screen: important, all, minimum, none
+SWOFTY_SETTING(std::string_view, overlay_place, "bottom_left"); // 1.3.0: the corner of what comes on screen
+SWOFTY_SETTING(std::string_view, overlay_scale, "normal");      // and its size: compact, normal, large
 SWOFTY_SETTING(std::string_view, language, "auto");      // 1.2.6: auto, en, es, pl, ru, it, cy, de, cs or custom
 
 // 1.1.3: the keys the panel can open with; the overlay reads the pick from the render thread
@@ -132,15 +138,9 @@ static constexpr const char *kF2Group = "f1_career_f2_26";            // F2 Reva
 // 1.2.6: what the player reads is in the language picked when the career loaded (apply_language). The code is an interned
 // string that is never freed, so the render thread can read the pointer while a career load swaps it.
 static std::atomic<const char *> g_lang_code{"en"};
-// The bundled Exo 2 (data/fonts) draws pl, cs, cy and ru (and an own file whose letters need it); every other language
-// draws in the overlay's built-in font. g_ui_font is the font id the overlay's text styles carry (null: built-in).
-static constexpr const char *kFontId = "ss_exo2";
-static constexpr const char *kFontFile = "data/fonts/Exo2-SemiBold.ttf";
-static std::atomic<const char *> g_ui_font{nullptr};
-// the core's overlay, behind two seams so a host test can say what the core has
-static std::function<bool()> g_font_v5 = [] { return swofty::overlay::v5(); };
-static std::function<swofty::overlay::Result(std::string_view, std::string_view)> g_font_load =
-    [](std::string_view id, std::string_view file) { return swofty::overlay::load_font(id, file); };
+// 1.3.0: the bundled letters (data/fonts, Sofia Sans) are loaded: the panel and the overlays draw every language with them.
+// Without them they draw with the launcher's own, which only has Latin-1
+static std::atomic<bool> g_fonts_ready{false};
 
 static ss::Settings settings()
 {
@@ -246,9 +246,9 @@ bool g_f2_waiting = false;     // an F2 Revamp career in its F2 season: the mark
 int g_report_seq = 0;          // rounds completed in this session (each a report after the race)
 std::set<std::string> g_keen_prev; // the teams keen on the player at the last overlay update
 bool g_keen_known = false;     // g_keen_prev was read for this career
+int g_keen_year = 0;           // 1.3.0: and for this season
 bool g_pool_read = false;      // the game's driver lists were read for this career (game_pool.inl)
 std::optional<std::string> g_identity_language;
-std::unordered_map<std::string, std::string> g_badge_refs;
 ss::State g_state;
 
 // what the game told us between Team HQ visits
@@ -899,6 +899,7 @@ std::string market_id_now()
 
 bool load_real_data();                // history.inl
 void real_people_in(ss::State &st);   // history.inl
+void keep_grown_ups(ss::State &st);   // history.inl
 bool g_real_checked = false;           // 1.2.9: this load's market was checked against the grid's real year (on_hub)
 
 // F2 Revamp (miguelvf3.f2-revamp): its career races an F2 season first, then F1 from 2027 on the 2026 data. The
@@ -996,20 +997,7 @@ LangFile load_lang_file(const std::string &path, bool shipped, const std::vector
     return f;
 }
 
-// the bundled font, once; false when the core's overlay can't load fonts or the load fails
-bool ensure_font()
-{
-    if (!g_font_v5())
-        return false;
-    if (g_font_state == 0) {
-        swofty::overlay::Result r = g_font_load(kFontId, kFontFile);
-        g_font_state = r == swofty::overlay::Result::ok || r == swofty::overlay::Result::late ? 1 : 2;
-        log("[silly-season] font %s: %s", kFontFile, g_font_state == 1 ? "loaded" : "could not be loaded");
-    }
-    return g_font_state == 1;
-}
-
-// Resolve the language option, load its files, register the table and tell the overlay which font to use. Never throws,
+// Resolve the language option, load its files, register the table. Never throws,
 // never leaves a half state: whatever fails reads English.
 void apply_language()
 {
@@ -1061,32 +1049,21 @@ void apply_language()
         }
     }
 
-    bool font = false;
-    if (code != "en") {
-        font = code == "pl" || code == "cs" || code == "cy" || code == "ru" || merged.needs_font; // any code whose table has letters the built-in font lacks
-        if (font && !ensure_font()) {
-            log("[silly-season] language: %s needs the bundled font and the core can't load it (overlay before version 5, or "
-                "the load failed); falls back to English",
-                code.c_str());
-            code = "en";
-            font = false;
-        }
+    // the launcher's own letters can't draw it
+    if (code != "en" && !g_fonts_ready && (code == "pl" || code == "cs" || code == "cy" || code == "ru" || merged.needs_font)) {
+        log("[silly-season] language: %s needs the bundled letters and they aren't loaded; falls back to English", code.c_str());
+        code = "en";
     }
     if (code != "en") {
         const ss::text::Table *old = ss::text::table_for(code);
         if (!old || old->map != merged.map || old->needs_font != merged.needs_font || old->game_draws != merged.game_draws)
             ss::text::set_table(code, merged); // a new table; the old one stays alive
     }
-    // the font first when it is needed, last when it is not: a frame never draws letters its font lacks
-    if (font)
-        g_ui_font.store(kFontId, std::memory_order_relaxed);
     g_lang_code.store(intern_code(code), std::memory_order_relaxed);
-    if (!font)
-        g_ui_font.store(nullptr, std::memory_order_relaxed);
     if (code == "en")
         merged.map.clear(); // the table in use is none (a fallback discards what was loaded)
-    log("[silly-season] language: %s -> %s (%zu texts), font %s", choice.c_str(), code.c_str(), merged.map.size(),
-        font ? "Exo 2" : "built-in");
+    log("[silly-season] language: %s -> %s (%zu texts), letters %s", choice.c_str(), code.c_str(), merged.map.size(),
+        g_fonts_ready ? "bundled" : "the launcher's");
     if (ss::text::game_code(code) != code)
         log("[silly-season] language: the game's own font can't draw %s: the mails, pop-ups and Team HQ rows are in English", code.c_str());
 }
@@ -1098,6 +1075,17 @@ popup::Result show_popup(const std::string &title, const std::string &body)
 }
 
 void begin_market(const std::string &group, const std::string &id, bool fresh);
+void publish_blank(bool no_market = false);
+// the career loaded is saved and left for another (g_lock held), also when the game never said it unloaded: nothing of
+// it stays on screen or waits to be shown
+void leave_career(bool no_market = false)
+{
+    if (g_loaded)
+        save_state("another career");
+    g_loaded = false;
+    publish_blank(no_market);
+    g_ov_generation.fetch_add(1);
+}
 namespace game_pool {
 void start(const std::string &group); // game_pool.inl: read the career's driver lists in the background
 }
@@ -1113,17 +1101,14 @@ void begin_career(const events::Context &ctx, bool fresh)
     std::string group = view ? view->data_group : std::string();
     g_f2_waiting = false;
     if (group.empty() || !g_baseline["careers"][group].is_object()) {
-        if (g_loaded)
-            save_state("another career");
-        g_loaded = false;
+        apply_language();
+        leave_career(!group.empty());
         log("[silly-season] career data group '%s' is not one Silly Season knows; the market stays the game's",
             group.c_str());
         return;
     }
     if (group == kF2Group && f2_phase()) {
-        if (g_loaded)
-            save_state("another career");
-        g_loaded = false;
+        leave_career();
         g_f2_waiting = true;
         int team = human_team_stat();
         log("[silly-season] F2 Revamp career: the player is in F2 (%s%s); the market starts with the player's first F1 "
@@ -1145,17 +1130,16 @@ void begin_market(const std::string &group, const std::string &id, bool fresh)
     g_keen_prev.clear();
     g_real_career = group == kRealGroup;
     if (g_real_career && !load_real_data()) {
-        if (g_loaded)
-            save_state("another career");
-        g_loaded = false;
+        leave_career();
         return;
     }
     if (g_loaded && g_state.career == id && !id.empty())
         return; // created, then loaded: same career
+    // another career, also when the game never said the last one unloaded: nothing of that one waits to be shown
+    publish_blank();
     g_state = ss::State{};
     g_pool_read = false;
     g_identity_language.reset();
-    g_badge_refs.clear();
     g_adopted_from.clear();
     g_real_checked = false;
     bool have = !fresh && !id.empty() &&
@@ -1179,6 +1163,8 @@ void begin_market(const std::string &group, const std::string &id, bool fresh)
     g_winter_recheck = have && !g_state.winter_moves.empty();
     if (g_real_career)
         real_people_in(g_state);
+    if (g_state.single)
+        keep_grown_ups(g_state);
     g_real_now = g_state.real;
     g_loaded = true;
     g_ov_generation.fetch_add(1); // 1.1.3: the overlays start this career afresh
@@ -1364,6 +1350,10 @@ void clear_bosses()
     g_boss_group.clear();
 }
 
+// how many stories the player hasn't read: the bell's own number (v13/notices_data.inl)
+int unread_shown(const ss::State &st);
+void take_notice_requests();
+
 // refresh: false while a menu of ours is open (the refresh is a visible hitch); it then waits for the
 // next call that may refresh (Team HQ)
 void apply_texts(const ss::Settings &s, bool refresh = true)
@@ -1395,7 +1385,7 @@ void apply_texts(const ss::Settings &s, bool refresh = true)
         if (std::find(g_name_keys.begin(), g_name_keys.end(), key) == g_name_keys.end())
             g_name_keys.push_back(key);
     }
-    int n = ss::unread(g_state);
+    int n = unread_shown(g_state);
     set("lng_swofty_hub_silly_season", n > 0 ? "SILLY SEASON (" + std::to_string(n) + ")" : std::string("SILLY SEASON"));
     if (apply_bosses(in_game_texts))
         g_lang_refresh_due = true;
@@ -2445,6 +2435,30 @@ void note_my_team_cars()
         "rows don't", list.c_str());
 }
 
+// 1.3.0: the telemetry carries one byte of a driver's number (the 2024 and 2025 formats): an added driver's (405) reads as
+// a stock one's (149, Isack Hadjar). The career's rows say who is on the grid: the one whose number it is, else the only
+// one whose number ends in it
+uint32_t telemetry_driver(uint32_t id)
+{
+    if (id >= 255 || g_last_seats_owner != rows_owner())
+        return id;
+    // the one with that very number stands in for somebody and the rows don't show him yet
+    for (const ss::State::Standin &x : g_state.standins)
+        if (const ss::Driver *d = g_state.driver(x.in); d && d->stat == static_cast<int>(id))
+            return id;
+    uint32_t found = id;
+    int ends = 0;
+    for (const RealSeat &s : g_last_seats) {
+        if (s.driver == id)
+            return id;
+        if ((s.driver & 0xffu) == id) {
+            found = s.driver;
+            ++ends;
+        }
+    }
+    return ends == 1 ? found : id;
+}
+
 // the market's driver for a telemetry participant; "" when it can't be told
 std::string track_driver(const SwoftyTelemetryFeed &f, uint32_t index)
 {
@@ -2463,7 +2477,7 @@ std::string track_driver(const SwoftyTelemetryFeed &f, uint32_t index)
     if (!p.ai_controlled) // the human's car; an empty slot (no id, not the player's index) is nobody's
         return p.driver_id || index == f.session.player_index ? g_state.player : std::string();
     if (p.driver_id)
-        return known_driver(p.driver_id);
+        return known_driver(telemetry_driver(p.driver_id));
     // id 0 is Carlos Sainz: his car, when it is the session's only AI car without an id
     return ai_without == 1 ? known_driver(0) : std::string();
 }
@@ -3125,36 +3139,7 @@ struct UiTeam {
     float td_rating = 0;
     UiSeat seat[2];
     std::string strategy; // the team's plan ("title", "rebuild"...)
-    std::string badge;
 };
-
-struct BadgeRequest {
-    std::string ref;
-    int attempts = 0;
-};
-std::deque<BadgeRequest> g_badge_requests;
-std::set<std::pair<int, std::string>> g_badge_requested;
-double g_badge_wait = 0;
-
-void advance_badges(double dt)
-{
-    if (g_badge_requests.empty() || (g_badge_wait -= dt) > 0)
-        return;
-    g_badge_wait = 0.06;
-    BadgeRequest request = std::move(g_badge_requests.front());
-    g_badge_requests.pop_front();
-    const SwoftyLiveImages *images = swofty::live::images();
-    if (!images || !images->image)
-        return;
-    std::array<uint8_t, 64 * 64 * 4> pixels{};
-    uint32_t width = 0, height = 0;
-    uint64_t revision = 0;
-    int result = images->image(request.ref.c_str(), pixels.data(), static_cast<uint32_t>(pixels.size()), &width, &height, &revision);
-    if (result == SWOFTY_ASSET_OK && width && height && width <= 64 && height <= 64)
-        swofty::overlay::load_image_rgba(request.ref, width, height, pixels.data());
-    else if (result == SWOFTY_ASSET_LATE && ++request.attempts < 16)
-        g_badge_requests.push_back(std::move(request));
-}
 
 struct UiDriver {
     std::string id;
@@ -3208,6 +3193,7 @@ struct UiDriverCard {
     int role_until = 0;
     // the hub's radar: pace, racecraft, awareness, experience and focus (0: the game's wasn't read), now and at
     // their peak
+    std::string letters; // 1.3.0: the three big ones
     float rating[5] = {0, 0, 0, 0, 0}, peak[5] = {0, 0, 0, 0, 0};
     int game_rating = 0; // the game's own overall for him (its ratings screen); 0: not read
     int t_overtakes = 0, t_incidents = 0, t_failures = 0; // 1.1.3: this season on track (game telemetry)
@@ -3257,6 +3243,8 @@ struct UiSuitor {
     uint32_t col = 0;
     int interest = 0;
     bool open = false;
+    int delta = 0; // 1.3.0: since the last race
+    bool has_delta = false;
 };
 
 // 1.2.2: a team the player follows: its interest and how it moved since the last GP, and its two seats
@@ -3301,22 +3289,6 @@ struct UiRecord {
     int value = 0;
 };
 
-// a bombshell signing's full card
-struct UiSigning {
-    std::string driver, from, from_code, to, to_code, salary;
-    uint32_t from_col = 0, to_col = 0;
-    int until = 0, age = 0;
-    float value = 0;
-    std::string quote; // the new team's boss on it
-};
-
-// 1.1.0 overlays: a retiring driver's farewell card
-struct UiFarewell {
-    std::string driver, team, code;
-    uint32_t col = 0;
-    int seasons = 0, starts = 0, wins = 0, podiums = 0, titles = 0, age = 0;
-};
-
 // deadline day's opening strip
 struct UiStrip {
     std::string title, body;
@@ -3339,6 +3311,15 @@ struct UiAlert {
     std::string team, code;
     uint32_t col = 0;
     int interest = 0;
+    bool lost = false; // 1.3.0: it stopped wanting him
+};
+
+// 1.3.0: one thing waiting for its turn on screen (v13/queue.hpp), with what its kind draws
+struct UiShow : v13::Waiting {
+    v13::UiBand band;
+    UiStrip strip;
+    UiAlert alert;
+    ss::NewsItem story;
 };
 
 struct OverlayData {
@@ -3350,7 +3331,8 @@ struct OverlayData {
     int year = 0, round = 0, rounds = 24;
     bool finalised = false;
     int open_seats = 0; // 1.1.3 (15 Nov): the new season's seats the game hasn't shown yet (State::seat_checks)
-    int unread = 0, seats_in_play = 0, open_talks = 0, done_deals = 0;
+    int seen_news = 0; // 1.3.0: the last story read
+    int unread = 0;
     std::vector<UiNews> news;
     // the press
     bool press_pending = false;
@@ -3371,7 +3353,6 @@ struct OverlayData {
     std::string player_team, player_code, teammate;
     uint32_t player_col = 0;
     int player_contract = 0, loyalty = 0;
-    std::deque<ss::NewsItem> banners;
     // 1.1.0 phase 3
     int deadline = 0;               // deadline day: races left (1, 2), 0 when it isn't
     std::vector<UiAward> awards;    // newest first
@@ -3382,25 +3363,28 @@ struct OverlayData {
     std::vector<UiTeamCard> team_cards;
     std::vector<std::vector<UiLink>> chains; // the dominoes, each chain in order
     std::vector<UiLink> waiting;             // signings waiting for their seat
-    std::deque<UiSigning> signings;          // bombshell signings for the full card
     bool reveal_pending = false;             // next season's grid is final and the player hasn't seen it revealed
     bool hq_widget = true, grid_reveal = true;
     // 1.1.0 phase 5
     std::vector<UiStanding> standings;       // the drivers' championship, leader first
     UiFuture future;
     std::vector<UiRecord> records;
-    // the hub's season bar: which blocks run this season
-    bool midseason_on = true, deadline_on = true;
-    float scale = 1.0f;                      // "Panel size": 0.9 small, 1 normal, 1.12 large
-    // 1.1.0 overlays
-    std::deque<UiFarewell> farewells;        // farewell cards waiting (paint takes them)
-    std::deque<UiStrip> strips;              // deadline day's strip, waiting
-    std::deque<UiAlert> alerts;              // teams newly keen on the player, waiting
     UiReport report;
     int awards_pending = 0;                  // the season whose awards ceremony waits (0: none)
     int cover_pending = 0;                   // the season whose cover waits (0: none)
     std::vector<UiMove> cover_moves;         // the winter's moves, for the cover
     bool press_popup = true, race_report = true;
+    // 1.3.0
+    v13::UiHome home;
+    v13::UiPages pages;
+    bool no_market = false; // a career Silly Season doesn't work with: the panel says so
+    v13::UiNotices notices;   // the bell
+    std::deque<UiShow> shows; // what waits to be shown
+    int screen_level = 1;     // home13::screen_level()
+    int corner = 0;           // 0 bottom left, 1 bottom right, 2 top right
+    int overlay_size = 1;     // 0 compact, 1 normal, 2 large
+    v13::UiBefore before;     // what is at stake before the next race
+    v13::Stamp stamp;         // the career, season and round of this data
     bool fresh = false; // 1.1.4: another career (or none): nothing that waited to be shown is kept
     const UiDriverCard *card(const std::string &id) const
     {
@@ -3437,11 +3421,8 @@ template <class T> void carry(std::deque<T> &into, std::deque<T> &older, size_t 
 
 void carry_queues(OverlayData &into, OverlayData &older)
 {
-    carry(into.banners, older.banners, 6);
-    carry(into.signings, older.signings, 3);
-    carry(into.farewells, older.farewells, 4);
-    carry(into.strips, older.strips, 1);
-    carry(into.alerts, older.alerts, 3);
+    carry(into.shows, older.shows, 1000);
+    v13::trim(into.shows);
 }
 
 // render thread: the newest data built, if there is one
@@ -3460,6 +3441,10 @@ bool adopt_overlay()
     return true;
 }
 
+std::atomic<bool> g_at_hq{false};       // an idle Team HQ (the widget, the grid reveal)
+#ifdef SILLY_SEASON_PREVIEW
+bool g_hq_when_published = false; // the tests: Team HQ was already on when its data came (it would show the old one)
+#endif
 // flow thread: hands the data over (what the last hand-over still holds waits on in this one)
 void publish_overlay(OverlayData &&o)
 {
@@ -3467,22 +3452,49 @@ void publish_overlay(OverlayData &&o)
     {
         std::lock_guard lock(g_ov_lock);
         if (g_ov_next) {
-            if (g_ov_next->fresh)
-                made->fresh = true;
-            else if (!made->fresh)
+            // a career's first data can still be waiting behind its empty hand-over: what it tells is kept, and so is
+            // that nothing older is
+            if (!made->fresh) {
                 carry_queues(*made, *g_ov_next);
+                made->fresh = g_ov_next->fresh;
+            }
         }
         g_ov_next = std::move(made);
     }
 #ifdef SILLY_SEASON_PREVIEW
+    g_hq_when_published = g_at_hq.load();
     adopt_overlay(); // the tests and the previews have no render thread: the data is taken at once
 #endif
+}
+// flow thread: an empty hand-over: nothing of the career that was loaded waits to be shown
+void publish_blank(bool no_market)
+{
+    OverlayData blank;
+    blank.no_market = no_market;
+    blank.enabled = headlines;
+    blank.effects = effects;
+    if (no_market)
+        blank.lang = ss::text::lang_of(g_lang_code.load());
+    blank.fresh = true;
+    blank.version = ++g_ov_built;
+    publish_overlay(std::move(blank));
 }
 std::atomic<bool> g_in_session{false};
 std::atomic<bool> g_board_open{false};
 std::atomic<bool> g_seen_request{false};
+std::atomic<int> g_sessions{0}; // 1.3.0: sessions started: the next Team HQ is another visit
+// 1.3.0: what the player read (or put back as unread), and what came on screen: the render thread asks, the flow thread
+// writes it down. Each for its career: one that waited while another loaded is dropped
+struct NoticeRequest {
+    enum class What { read, unread, shown, before };
+    int career = 0;
+    What what = What::read;
+    std::vector<int> ids;
+};
+std::mutex g_notice_lock;
+std::vector<NoticeRequest> g_notice_requests;
+bool g_notices_dirty = false; // flow thread: read marks not saved yet
 std::atomic<bool> g_open_request{false};
-std::atomic<bool> g_at_hq{false};       // an idle Team HQ (the widget, the grid reveal)
 std::atomic<int> g_reveal_done{0};      // the season whose grid reveal the player just watched
 std::atomic<int> g_awards_done{0};      // the season whose awards ceremony he just watched
 std::atomic<int> g_cover_done{0};       // the season whose cover he just watched
@@ -3553,9 +3565,17 @@ GameTables game_tables(const ss::State &st, bool own_team)
     return out;
 }
 
+#include "v13/tidy.inl"
+#include "v13/home_data.inl"
+#include "v13/pages_data.inl"
+#include "v13/notices_data.inl"
+
+int unread_shown(const ss::State &st) { return home13::unread_notices(st); }
+
 void update_overlay(const ss::Settings &s) // flow thread, g_lock held
 {
     const ss::State &st = g_state;
+    const home13::TidyOnce once; // the short names, made once for all of it
     const ss::text::Lang lang = ss::text::lang_of(s.lang);
     auto dname = [&](const std::string &id) {
         if (!st.player.empty() && id == st.player)
@@ -3573,14 +3593,16 @@ void update_overlay(const ss::Settings &s) // flow thread, g_lock held
     o.open_seats = static_cast<int>(std::count_if(st.seat_checks.begin(), st.seat_checks.end(),
                                                   [&](const ss::State::SeatCheck &k) { return k.year == st.year && k.state < 2; }));
     o.real = st.real;
-    o.unread = ss::unread(st);
+    o.stamp = {g_ov_generation.load(), st.year, st.round};
+    o.unread = unread_shown(st);
+    o.seen_news = st.seen_news;
 
     // the news, newest first; the updates of one story (a driver and a team) stack under its latest item
     {
         std::unordered_map<std::string, size_t> story;
         int scanned = 0;
         for (auto it = st.news.rbegin(); it != st.news.rend() && scanned < 90 && o.news.size() < 60; ++it, ++scanned) {
-            bool unread = it->id > st.seen_news;
+            bool unread = ss::notice_unread(st, it->id);
             std::string key = it->driver.empty() ? std::string() : it->driver + "|" + it->to + "|" + std::to_string(it->year);
             if (!key.empty())
                 if (auto f = story.find(key); f != story.end()) {
@@ -3684,13 +3706,11 @@ void update_overlay(const ss::Settings &s) // flow thread, g_lock held
         if (!t)
             continue;
         if (it->stage == ss::Stage::official && !it->fake) {
-            ++o.done_deals;
             o.deals.push_back({dname(it->driver), t->name, t->code, it->kind, t->colour, it->until, it->driver, it->year});
             continue;
         }
         if (it->stage == ss::Stage::collapsed || it->kind == "renewal")
             continue;
-        ++o.open_talks;
         if (o.rumours.size() >= 24)
             continue;
         UiRumour r;
@@ -3741,11 +3761,6 @@ void update_overlay(const ss::Settings &s) // flow thread, g_lock held
             continue; // a team this career doesn't have (Konnersport, when the game doesn't show it)
         UiTeam now{t.id, t.name, t.code, t.td_name, t.colour, ss::team_rank(st, t.id), t.points, t.td_rating, {},
                    st.real || !s.strategies ? "" : t.strategy};
-        if (auto badge = g_badge_refs.find(t.id); badge != g_badge_refs.end()) {
-            now.badge = badge->second;
-            if (g_badge_requested.emplace(g_real_career ? st.year : 0, now.badge).second)
-                g_badge_requests.push_back({now.badge});
-        }
         UiTeam next = now;
         for (int k = 0; k < 2; ++k) {
             const std::string &cur = t.seats[static_cast<size_t>(k)];
@@ -3877,8 +3892,6 @@ void update_overlay(const ss::Settings &s) // flow thread, g_lock held
                 UiDriver u = ui_driver(*d);
                 if (d->id == st.player)
                     as_player(u, *d);
-                else if (d->contract <= st.year && !d->retiring)
-                    ++o.seats_in_play;
                 o.drivers.push_back(std::move(u));
             }
     if (own_team)
@@ -3945,11 +3958,7 @@ void update_overlay(const ss::Settings &s) // flow thread, g_lock held
 
     // 1.1.0 phase 3: deadline day, the awards, the scout
     o.deadline = s.deadline ? ss::deadline_races_left(st) : 0;
-    o.midseason_on = s.midseason && !st.real;
-    o.deadline_on = s.deadline && !st.real;
     {
-        std::string_view size = panel_size;
-        o.scale = size == "small" ? 0.9f : size == "large" ? 1.12f : 1.0f;
         std::string_view key = panel_key;
         for (int i = 0; i < static_cast<int>(std::size(kPanelKeys)); ++i)
             if (key == kPanelKeys[i].id)
@@ -4381,6 +4390,10 @@ void update_overlay(const ss::Settings &s) // flow thread, g_lock held
                 if (!t)
                     continue;
                 f.suitors.push_back({t->id, t->name, t->code, x.status, t->colour, x.interest, x.seat_open});
+                if (auto prev = st.interest_prev.find(t->id); prev != st.interest_prev.end()) {
+                    f.suitors.back().has_delta = true;
+                    f.suitors.back().delta = x.interest - prev->second;
+                }
             }
             // 1.2.2: the followed teams
             for (const std::string &id : st.followed) {
@@ -4519,11 +4532,14 @@ void update_overlay(const ss::Settings &s) // flow thread, g_lock held
     for (const UiSuitor &x : o.future.suitors)
         if (x.status == "keen")
             keen_now.insert(x.id);
-    std::vector<UiAlert> new_alerts;
-    if (g_keen_known)
-        for (const UiSuitor &x : o.future.suitors)
-            if (x.status == "keen" && !g_keen_prev.count(x.id))
-                new_alerts.push_back({x.name, x.code, x.col, x.interest});
+    // only once the career's season is known (a Progressive one starts as the baseline's 2026) and there is a player.
+    // The first look, and each new season's, takes the teams as they are: nothing changed
+    const bool ready = st.season_index >= 0 && o.future.on;
+    const bool goes_on = ready && g_keen_known && g_keen_year == st.year;
+    keen_now = home13::keen_teams(o, goes_on ? g_keen_prev : home13::told_keen(st));
+    if (goes_on)
+        home13::interest_changes(g_state, o, g_keen_prev, keen_now, o.stamp, o.shows);
+    g_keen_year = ready ? st.year : 0;
     g_keen_prev = std::move(keen_now);
     g_keen_known = true;
     bool has_awards = std::any_of(st.awards.begin(), st.awards.end(), [&](const ss::State::Award &a) { return a.year == st.year; });
@@ -4534,12 +4550,6 @@ void update_overlay(const ss::Settings &s) // flow thread, g_lock held
             if (m.year == st.year - 1 && (m.kind == "transfer" || m.kind == "promotion" || m.kind == "comeback") && o.cover_moves.size() < 10)
                 o.cover_moves.push_back(ui_move(m));
 
-    auto breaking = ss::take_breaking(g_state, 4);
-    // 1.1.4: only the new ones; what still waits on screen is carried over when the render thread takes this data
-    for (UiAlert &a : new_alerts)
-        o.alerts.push_back(std::move(a));
-    while (o.alerts.size() > 3)
-        o.alerts.pop_front();
     o.career = g_loaded;
     // 1.1.3: until the first Team HQ tells the real year, a Progressive career's market is still the baseline's 2026
     // (a player saw the 2026 teams and a team keen on him in a 2015 career): the panel waits, no other overlay shows
@@ -4547,68 +4557,34 @@ void update_overlay(const ss::Settings &s) // flow thread, g_lock held
     o.enabled = headlines;
     o.effects = effects;
     o.version = ++g_ov_built;
-    if (o.enabled)
-        for (ss::NewsItem &n : breaking) {
-            const ss::Driver *d = st.driver(n.driver);
-            // a retiring driver's farewell gets its own card, deadline day its own strip
-            if (n.kind == "farewell" && d) {
-                ss::CareerTotals ct = ss::career_totals(st, *d);
-                UiFarewell f;
-                f.driver = dname(n.driver);
-                f.seasons = ct.seasons;
-                f.starts = ct.starts;
-                f.wins = ct.wins;
-                f.podiums = ct.podiums;
-                f.titles = ct.titles;
-                f.age = d->age(st.year);
-                if (const ss::Team *t = team_of(d->team)) {
-                    f.team = t->name;
-                    f.code = t->code;
-                    f.col = t->colour;
-                }
-                o.farewells.push_back(std::move(f));
-                continue;
-            }
-            if (n.kind == "deadline") {
-                o.strips.push_back({n.title, n.body, ss::deadline_races_left(st)});
-                continue;
-            }
-            if (n.big && signing_cards && d) {
-                UiSigning sg;
-                sg.driver = dname(n.driver);
-                sg.until = n.until;
-                sg.age = d->age(st.year + 1);
-                sg.value = ss::driver_value(*d);
-                sg.salary = ss::text::salary_short(lang, d->salary);
-                if (const ss::Team *t = team_of(n.from)) {
-                    sg.from = t->name;
-                    sg.from_code = t->code;
-                    sg.from_col = t->colour;
-                }
-                if (const ss::Team *t = team_of(n.to)) {
-                    sg.to = t->name;
-                    sg.to_code = t->code;
-                    sg.to_col = t->colour;
-                }
-                sg.quote = ss::text::boss_quote(lang, n.id, sg.driver, sg.to, "transfer");
-                o.signings.push_back(std::move(sg));
-                continue;
-            }
-            o.banners.push_back(std::move(n));
+    o.screen_level = home13::screen_level();
+    o.corner = overlay_place == "bottom_right" ? 1 : overlay_place == "top_right" ? 2 : 0;
+    o.overlay_size = overlay_scale == "compact" ? 0 : overlay_scale == "large" ? 2 : 1;
+    if (o.career) {
+        o.home = home13::build_home(st, s, o);
+        o.pages = home13::build_pages(st, s, o);
+        o.before = home13::build_before(st, s, o);
+        if (o.before.id == st.notices.before)
+            o.before = {}; // already shown
+        for (UiDriverCard &c : o.cards) {
+            c.letters = home13::letters_of(st, c.id);
+            if (const ss::Driver *d = st.driver(c.id); d && d->salary <= 0.05f)
+                c.salary = "-"; // not known (the player's)
         }
-    while (o.signings.size() > 3)
-        o.signings.pop_front();
-    while (o.farewells.size() > 4)
-        o.farewells.pop_front();
-    while (o.strips.size() > 1)
-        o.strips.pop_front();
-    while (o.banners.size() > 6)
-        o.banners.pop_front();
+        for (UiShow &w : home13::new_shows(g_state, s, o, o.stamp))
+            o.shows.push_back(std::move(w));
+        if (!o.enabled)
+            o.shows.clear();
+        v13::trim(o.shows);
+        o.notices = home13::build_notices(st, s, o);
+        o.unread = o.notices.unread;
+        (*home13::tidy_of(st))(o); // last: the rest matches teams and drivers by the game's names
+    }
     publish_overlay(std::move(o));
 }
 
-// The drawing kit, the F7 hub and the banner
-#include "hub.inl"
+// What draws: the look, the F7 panel and what comes on screen
+#include "kit.inl"
 
 #include "hq_tab.inl"
 
@@ -5434,7 +5410,8 @@ void on_hub()
     if (rows_read)
         confirm_open_seats(); // 1.1.3: last winter's seats the rows hadn't shown yet
     tm.mark("game grid");
-    if (!rows_read && g_grid_dirty) {
+    // 1.3.0: not in a real year: an added driver's number can read there as one of today's (telemetry_driver)
+    if (!rows_read && g_grid_dirty && !g_real_career) {
         size_t known = 0;
         for (ss::GridCar &c : g_grid) {
             if (!c.human)
@@ -5470,7 +5447,7 @@ void on_hub()
     // the grid tell a real year the market isn't in. A market past the real years (2026 on) never sees one again.
     if (g_real_career && !g_real_checked && g_grid_read_now && g_last_seats_owner == rows_owner()) {
         g_real_checked = true;
-        if (g_state.season_index >= 0 && !g_state.real)
+        if (g_state.season_index >= 0 && !g_state.real && !g_state.single)
             if (int year = detect_real_year(true); year && year < g_real_last && year != g_state.year) {
                 char why[160];
                 std::snprintf(why, sizeof why, "its market is in %d but the grid is %d's: it was another career's", g_state.year, year);
@@ -5570,7 +5547,11 @@ void on_hub()
             auto changes = ss::start_new_season(g_state, s, &ratings);
             g_state.season_index = pos->season_index;
             log("[silly-season] season %d: %zu seat(s) change", g_state.year, changes.size());
-            if (g_real_career && g_real_ok && g_state.year <= g_real_last)
+            if (g_state.single)
+                keep_grown_ups(g_state);
+            else if (const int first = g_state.year - pos->season_index; real_season && single_season_told(first) == 1)
+                follow_single_season(first, "Progressive's list says so");
+            else if (g_real_career && g_real_ok && g_state.year <= g_real_last)
                 start_real_season(g_state.year, pos->rounds);
             if (real_season) {
                 log("[silly-season] history: Progressive puts %d's real line-up on the grid", g_state.year);
@@ -5622,9 +5603,11 @@ void on_hub()
                     log("[silly-season] history: this career's rows weren't read in this visit; the real year waits for them");
                 else
                     year = detect_real_year();
-                if (year)
+                if (year) {
                     start_real_season(year, pos->rounds);
-                else {
+                    if (single_season_told(year) == 1)
+                        follow_single_season(year, "Progressive's list says so");
+                } else {
                     log("[silly-season] history: the real year can't be told from the grid yet; the market waits for the next Team HQ");
                     update_overlay(s);
                     return;
@@ -5639,6 +5622,16 @@ void on_hub()
             log("[silly-season] career at season index %d, round %d of %d (%d)", pos->season_index, completed,
                 pos->rounds, g_state.year);
             ss::season_preview(g_state, s);
+        }
+        // 1.3.0: real seasons that turn out to be the first one again and again: Progressive's list says it late (or the
+        // market was 1.2.10's, seasons ahead), or a race of a later season was run and the grid still wears the first year's
+        // looks
+        if (g_state.real && g_grid_read_now && g_last_seats_owner == rows_owner()) {
+            const int first = g_state.year - pos->season_index;
+            if (single_season_told(first) == 1)
+                follow_single_season(first, "Progressive's list says so");
+            else if (pos->season_index > 0 && completed > 0 && detect_real_year(true) == first)
+                follow_single_season(first, "a later season is the first one's again");
         }
         take_player_contract(pos->season_index); // 1.2.7: before this visit's rounds decide on it
         // 1.2.2: stand-ins the rows hadn't shown, settled by who has the seat before their round closes
@@ -5753,7 +5746,8 @@ void on_hub()
 void on_hub_event(const SwoftyEvent *ev, void *)
 {
     g_hub_idle = ev->a == 1;
-    g_at_hq = g_hub_idle;
+    if (!g_hub_idle || g_in_session) // back from a session: also when the game didn't tell he had left
+        g_at_hq = false;
     if (g_hub_idle)
         g_in_session = false;
     if (g_hub_idle) {
@@ -5770,6 +5764,7 @@ void on_hub_event(const SwoftyEvent *ev, void *)
         if (start)
             career_ready();
         on_hub();
+        g_at_hq = true; // 1.3.0: only now: until on_hub ends, the screen still has the data from before the session
     }
     else
         g_popup_wait = -1;
@@ -5777,6 +5772,45 @@ void on_hub_event(const SwoftyEvent *ev, void *)
 
 bool g_reset_press_row = false;
 std::atomic<bool> g_reset_open_row{false};
+
+// 1.3.0: what the render thread says was read or shown
+void take_notice_requests()
+{
+    std::vector<NoticeRequest> asked;
+    {
+        std::lock_guard nl(g_notice_lock);
+        asked.swap(g_notice_requests);
+    }
+    if (asked.empty())
+        return;
+    std::lock_guard lock(g_lock);
+    bool marked = false;
+    for (const NoticeRequest &r : asked) {
+        if (!g_loaded || r.career != g_ov_generation.load())
+            continue;
+        for (int id : r.ids) {
+            if (r.what == NoticeRequest::What::before) { // the report before this race: once
+                ss::notices_start(g_state);
+                g_state.notices.before = id;
+                continue;
+            }
+            if (r.what != NoticeRequest::What::shown) {
+                ss::notice_mark(g_state, id, r.what == NoticeRequest::What::read);
+                marked = true;
+                continue;
+            }
+            for (ss::NewsItem &n : g_state.news)
+                if (n.id == id)
+                    n.shown = true;
+        }
+    }
+    if (!marked)
+        return;
+    ss::Settings s = settings();
+    ss::localize(g_state, s.lang);
+    update_overlay(s);
+    g_notices_dirty = true; // the tab title, 10 ms of the game's texts, and the save wait for the panel to close
+}
 
 void frame_tick(double dt, void *)
 {
@@ -5826,7 +5860,21 @@ void frame_tick(double dt, void *)
             ss::Settings s = settings();
             ss::localize(g_state, s.lang);
             bool from_hub = g_press_from_hub.exchange(false);
+            const int next = g_state.next_news_id;
             if (ss::answer_press(g_state, s, choice)) {
+                { // 1.3.0: he has just read the question and said the answer
+                    int asked = 0;
+                    std::vector<int> own;
+                    for (const ss::NewsItem &n : g_state.news) {
+                        if (n.kind == "press" && n.id < next)
+                            asked = n.id;
+                        if (n.kind == "press_reply" && n.id >= next)
+                            own.push_back(n.id);
+                    }
+                    own.push_back(asked);
+                    for (int id : own)
+                        ss::notice_mark(g_state, id, true);
+                }
                 log("[silly-season] press: answered %d", choice + 1);
                 if (from_hub && !g_state.news.empty()) {
                     const ss::GameWords game(g_state, s);
@@ -5884,12 +5932,14 @@ void frame_tick(double dt, void *)
         }
         tm.mark("grid reveal seen");
     }
+    take_notice_requests();
     if (g_seen_request.exchange(false)) {
-        // the F7 panel was opened: everything in it counts as read
+        // the F7 panel was opened: the market can't take back what was there any more
         std::lock_guard lock(g_lock);
         if (g_loaded) {
             ss::Settings s = settings();
             ss::localize(g_state, s.lang);
+            ss::notices_start(g_state); // opening it reads nothing of the bell
             ss::mark_seen(g_state);
             apply_texts(s, false); // the tab title follows when the panel closes
             update_overlay(s);
@@ -5901,6 +5951,14 @@ void frame_tick(double dt, void *)
         // short hitch, so it waited while the panel was open
         static bool was_open = false;
         bool open_now = g_board_open.load();
+        if (g_notices_dirty && !open_now) { // 1.3.0: what was read, once the panel is closed
+            std::lock_guard lock(g_lock);
+            g_notices_dirty = false;
+            if (g_loaded)
+                apply_texts(settings(), false);
+            save_state("notifications");
+            tm.mark("notifications");
+        }
         if (was_open && !open_now) {
             std::lock_guard lock(g_lock.quiet()); // the game's texts only
             if (g_loaded && g_lang_refresh_due && lang::available()) {
@@ -5915,7 +5973,6 @@ void frame_tick(double dt, void *)
         return;
     // quiet: taken every frame at Team HQ; on_hub() takes g_lock itself, and the news popup counts as a change below
     std::lock_guard lock(g_lock.quiet());
-    advance_badges(dt);
     if ((g_round_poll -= dt) <= 0) {
         g_round_poll = 2.0;
         if (g_loaded)
@@ -6089,6 +6146,7 @@ SWOFTY_ON_CHANGE(menu, std::string_view v)
     }
     game.reset();
     if (!g_report.empty()) {
+        ss::notices_start(g_state); // it reads nothing of the bell
         ss::mark_seen(g_state);
         apply_texts(shown);
         update_overlay(shown);
@@ -6293,13 +6351,10 @@ SWOFTY_ON_LOAD
         g_grid.clear();
         g_grid_dirty = false;
         // 1.1.3: nothing of this career waits to be shown in the next one. 1.1.4: an empty hand-over (no career)
-        OverlayData blank;
-        blank.fresh = true;
-        blank.version = ++g_ov_built;
-        publish_overlay(std::move(blank));
+        publish_blank();
         g_ov_generation.fetch_add(1);
     });
-    // no banner or panel while a session runs
+    // nothing on screen while a session runs
     events::on("session.unload").after([](std::span<const std::byte>, const events::Context &) {
         g_in_session = false;
         track_race_over("session unloaded");
@@ -6379,6 +6434,7 @@ SWOFTY_ON_LOAD
     // the real grid at every session start
     events::on("session.start").after([](std::span<const std::byte>, const events::Context &ctx) {
         g_in_session = true;
+        ++g_sessions;
         track_race_over("another session started");
         ++g_track_session;
         {
@@ -6475,7 +6531,9 @@ SWOFTY_ON_LOAD
         g_overlay_ready = r == ov::Result::ok;
         if (g_overlay_ready)
             ui::load_textures();
-        log("[silly-season] overlay: banner and F7 panel %s (input %s)", ov::name(r), ov::v3() ? "v3" : "missing");
+        if (g_overlay_ready)
+            g_fonts_ready = look::load_fonts();
+        log("[silly-season] overlay: panel and bands %s (input %s)", ov::name(r), ov::v3() ? "v3" : "missing");
     } else {
         log("[silly-season] overlay: not available (the experimental overlay is off); mails and the Team HQ tab only");
     }

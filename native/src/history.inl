@@ -253,6 +253,10 @@ void real_people_in(ss::State &st)
         }
 }
 
+#ifdef SILLY_SEASON_PREVIEW
+int g_single_season_test = -1; // the tests' answer: -1 unknown, 0 no, 1 yes
+#endif
+
 // the real year the career is in, from the looks of the drivers on its grid (0: can't tell). 1.1.3: the look is the
 // row's own field (RealSeat::look). A row without a look counts by its driver field, in case it holds the look there
 // (a layout not seen yet); a row with one never does, since drivers' stat ids and looks' overlap in number
@@ -282,6 +286,88 @@ int detect_real_year(bool quiet = false)
         log("[silly-season] history: the grid's looks match %d best (%zu of %zu cars; %zu look(s) read; the next year %zu)%s",
             best, best_n, cars, looks_read, second_n, clear || !best_n ? "" : ": not clear enough, the year waits");
     return clear ? best : 0;
+}
+
+// Progressive's own list of its careers says which are "Single season". It knows them by a number of the game's we can't
+// read, so the one that counts is the last one used, when it is this driver's and starts in this year. -1: it doesn't say
+int single_season_told(int year)
+{
+#ifdef SILLY_SEASON_PREVIEW
+    return g_single_season_test;
+#endif
+    // while the game runs the file is in the game's folder, next to Progressive's; the launcher keeps it in its own after
+    const std::string addon = "swofty.swofty-seasons-progressive\\", file = "sw_careers.json";
+    std::vector<std::string> paths = {dll_dir() + "\\..\\..\\" + addon + file, dll_dir() + "\\..\\..\\" + addon + "native\\" + file,
+                                      dll_dir() + "\\..\\..\\..\\addon-storage\\" + addon + file};
+    if (const char *la = std::getenv("LOCALAPPDATA"))
+        paths.push_back(std::string(la) + "\\Swofty\\addon-storage\\" + addon + file);
+    for (const std::string &path : paths) {
+        std::ifstream f(path, std::ios::binary);
+        if (!f)
+            continue;
+        std::stringstream text;
+        text << f.rdbuf();
+        const json::Value v = json::parse(text.str());
+        const json::Array *list = v["careers"].if_array();
+        if (!list)
+            continue;
+        const json::Value *last = nullptr;
+        for (const json::Value &c : *list)
+            if (!last || c["used"].as_int() > (*last)["used"].as_int())
+                last = &c;
+        if (!last || !(*last)["single"].is_bool() || (*last)["start"].as_int() != year || (*last)["driver"].as_int(-1) != static_cast<int64_t>(g_player_stat))
+            return -1;
+        return (*last)["single"].as_bool() ? 1 : 0;
+    }
+    return -1;
+}
+
+// drivers who weren't 18 yet leave a career of another time (the real years bring each one when he was really there)
+void keep_grown_ups(ss::State &st)
+{
+    std::set<std::string> gone;
+    for (auto it = st.drivers.begin(); it != st.drivers.end();) {
+        const ss::Driver &d = it->second;
+        if (d.team.empty() && d.born > 0 && d.age(st.year) < 18 && d.kind != "player" && it->first != st.player && !st.shielded(it->first)) {
+            gone.insert(it->first);
+            it = st.drivers.erase(it);
+        } else {
+            ++it;
+        }
+    }
+    if (gone.empty())
+        return;
+    for (ss::Team &t : st.teams)
+        if (gone.count(t.reserve))
+            t.reserve.clear();
+    auto left = [&](const std::string &id) { return gone.count(id) > 0; };
+    st.f2_table.erase(std::remove_if(st.f2_table.begin(), st.f2_table.end(), left), st.f2_table.end());
+    st.deals.erase(std::remove_if(st.deals.begin(), st.deals.end(), [&](const ss::Deal &d) { return left(d.driver); }), st.deals.end());
+}
+
+// g_lock held: this career plays `year` again and again: the market follows the game from here on
+void follow_single_season(int year, const char *how)
+{
+    ss::State &st = g_state;
+    log("[silly-season] history: a Single season career of %d (%s): the game moves the drivers here, and the market only tells it", year, how);
+    st.single = st.observer = true;
+    st.real = g_real_now = false;
+    st.real_moves.clear();
+    st.real_changes.clear();
+    st.real_next.clear();
+    st.pending.clear();
+    st.standins.clear();
+    // deals of a real year that never comes
+    st.deals.erase(std::remove_if(st.deals.begin(), st.deals.end(), [&](const ss::Deal &d) { return d.year > st.year; }), st.deals.end());
+    for (auto &[id, d] : st.drivers)
+        d.retiring = false;
+    if (st.year != year) // the second season had already taken the next year's teams
+        for (const auto &[id, name] : real_season_of(year).names)
+            if (ss::Team *t = st.team(id)) {
+                t->name = name.first.empty() ? t->name : name.first;
+                t->code = name.second.empty() ? t->code : name.second;
+            }
+    keep_grown_ups(st);
 }
 
 // g_lock held: the market takes the real season `year` (its rounds from the game's calendar)

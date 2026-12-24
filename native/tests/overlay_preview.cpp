@@ -1,12 +1,13 @@
-// Draws the F7 market hub and the breaking-news banner on the host, into SVG files, with a market the
-// engine plays for a few rounds. The core's overlay is replaced by a small SVG writer, so the layout can be
-// checked without the game. Text widths are an estimate of the game's font (Titillium Web SemiBold); for the languages
-// drawn in the bundled Exo 2 (pl, cs, cy, ru) they are that font's own advances. Each <text> carries its width (data-w).
+// Draws the F7 panel and what comes on screen by itself, on the host, into SVG files, with a market the engine plays for a
+// few rounds. The core's overlay is replaced by a small SVG writer, so the layout can be checked without the game. Text
+// widths are the bundled letters' own advances. Each <text> carries its width (data-w).
 //
-//   overlay_preview.exe <data/baseline.json> <out dir> [en|es|any code with a data/lang/<code>.json] [rounds] [full]
-//
-// full (1.2.6, to look for texts that don't fit): also every page scrolled down to its foot, and the pages again with every
-// tag, state, sort label and banner kind turned on (the x_*.svg).
+//   overlay_preview.exe <data/baseline.json> <out dir> [en|es|any code with a data/lang/<code>.json] [rounds]
+//                                               every page, card and overlay, and every text of the market (texts.txt)
+//   overlay_preview.exe <data/baseline.json> home <lang> <rounds> <out dir>   the same without the texts
+//   overlay_preview.exe <data/baseline.json> v13 <out dir>                    the pieces of the look, at several sizes
+//   overlay_preview.exe <data/baseline.json> bench [lang] [rounds]            what drawing each one costs
+
 #define SILLY_SEASON_PREVIEW 1
 #include "../src/plugin.cpp"
 
@@ -50,6 +51,7 @@ float char_w(uint32_t c)
 struct Ttf {
     std::string b;
     std::unordered_map<uint32_t, float> adv;
+    float cap = 0, base = 0; // in ems: the capitals' height, and where the core puts the foot of the letters in their line
     uint32_t u16(size_t o) const { return o + 2 <= b.size() ? static_cast<unsigned char>(b[o]) << 8 | static_cast<unsigned char>(b[o + 1]) : 0; }
     uint32_t u32(size_t o) const { return u16(o) << 16 | u16(o + 2); }
     bool load(const std::string &path)
@@ -66,6 +68,7 @@ struct Ttf {
         const float em = static_cast<float>(u16(at["head"] + 18));
         const uint32_t metrics = u16(at["hhea"] + 34);
         const size_t cmap = at["cmap"];
+        std::unordered_map<uint32_t, uint32_t> glyph;
         for (uint32_t t = 0; t < u16(cmap + 2); ++t) {
             size_t s = cmap + u32(cmap + 4 + 8 * t + 4);
             if (u16(s) != 4)
@@ -79,13 +82,43 @@ struct Ttf {
                         continue;
                     g = (g + u16(delta_at)) & 0xFFFF;
                     adv[c] = static_cast<float>(u16(at["hmtx"] + 4 * std::min(g, metrics - 1))) / em;
+                    glyph[c] = g;
                 }
             }
         }
-        return !adv.empty() && em > 0;
+        if (adv.empty() || em <= 0 || !at.count("glyf") || !at.count("loca"))
+            return !adv.empty() && em > 0;
+        // as the core's hud_ttf.hpp measures a font: a letter it lacks counts as the empty box every font has
+        auto box = [&](uint32_t c, size_t field) {
+            const uint32_t g = glyph.count(c) ? glyph[c] : 0;
+            const size_t from = u16(at["head"] + 50) ? u32(at["loca"] + 4 * g) : 2 * u16(at["loca"] + 2 * g);
+            return static_cast<float>(static_cast<int16_t>(u16(at["glyf"] + from + field))) / em;
+        };
+        cap = box('H', 8);
+        float below = -1;
+        for (uint32_t c : {'g', 'j', 'p', 'q', 'y'})
+            below = std::max(below, -box(c, 4));
+        base = (1 - cap - below) / 2 + cap;
+        return true;
     }
 };
-Ttf exo;
+// a font the addon loads, as the preview knows it: its advances, what the SVG calls it, and where its letters stand in
+// their line (the core centres the capitals and the descenders in the box; the launcher's own font keeps its 0.80)
+struct Face {
+    std::string id, family, file;
+    int weight = 600;
+    float base = 0.80f;
+    Ttf ttf;
+};
+std::vector<Face> faces;
+const Face *face_of(const char *id)
+{
+    if (id && *id)
+        for (const Face &f : faces)
+            if (f.id == id)
+                return &f;
+    return nullptr;
+}
 bool other_language = false; // not en or es: accented capitals measure as capitals (those two keep the first estimate)
 std::string fonts_dir;       // for the SVG's @font-face
 std::set<uint32_t> no_glyph; // letters the font in use lacks
@@ -108,16 +141,17 @@ std::vector<uint32_t> codepoints(std::string_view s)
     return cps;
 }
 
-float line_w(std::string_view s, float px, float tracking, bool own_font)
+float line_w(std::string_view s, float px, float tracking, bool own_font, const Face *face = nullptr)
 {
     float w = 0;
     auto cps = codepoints(s);
     for (uint32_t c : cps) {
         if (own_font) {
-            auto it = exo.adv.find(c);
-            if (it == exo.adv.end())
+            const Ttf &ttf = face->ttf;
+            auto it = ttf.adv.find(c);
+            if (it == ttf.adv.end())
                 no_glyph.insert(c); // the built-in font draws it
-            w += (it == exo.adv.end() ? char_w(c) : it->second) * px + tracking;
+            w += (it == ttf.adv.end() ? char_w(c) : it->second) * px + tracking;
             continue;
         }
         w += char_w(other_language && c >= 0xC0 && c <= 0xDE ? 'A' : c >= 0xC0 && c < 0x180 ? 'a' : c) * px + tracking;
@@ -125,7 +159,7 @@ float line_w(std::string_view s, float px, float tracking, bool own_font)
     return w;
 }
 
-std::vector<std::string> wrap(std::string_view s, float px, float tracking, float max_w, bool own_font)
+std::vector<std::string> wrap(std::string_view s, float px, float tracking, float max_w, bool own_font, const Face *face = nullptr)
 {
     std::vector<std::string> lines;
     size_t at = 0;
@@ -141,7 +175,7 @@ std::vector<std::string> wrap(std::string_view s, float px, float tracking, floa
                 size_t sp = para.find(' ', p);
                 std::string_view word = para.substr(p, sp == std::string_view::npos ? std::string_view::npos : sp - p);
                 std::string trial = line.empty() ? std::string(word) : line + " " + std::string(word);
-                if (!line.empty() && line_w(trial, px, tracking, own_font) > max_w) {
+                if (!line.empty() && line_w(trial, px, tracking, own_font, face) > max_w) {
                     lines.push_back(line);
                     line = std::string(word);
                 } else {
@@ -198,29 +232,41 @@ void line(SwoftyPaint *, float x0, float y0, float x1, float y1, float t, uint32
                   x1, y1, t);
     out += b + col(c, "stroke") + "/>\n";
 }
+// the scale of the transforms pushed now (the core gives an outline's width in screen pixels)
+std::vector<float> scales;
+float scale_now()
+{
+    float k = 1;
+    for (float s : scales)
+        k *= s;
+    return k > 0 ? k : 1;
+}
 void measure_styled(const SwoftyPaint *, const SwoftyTextStyle *s, const char *t, float *w, float *h)
 {
     bool own = s->font_id && *s->font_id;
-    auto lines = wrap(t, s->px, s->tracking, s->max_width, own);
+    const Face *face = face_of(s->font_id);
+    auto lines = wrap(t, s->px, s->tracking, s->max_width, own, face);
     float mw = 0;
     for (auto &l : lines)
-        mw = std::max(mw, line_w(l, s->px, s->tracking, own));
+        mw = std::max(mw, line_w(l, s->px, s->tracking, own, face));
     *w = mw;
     *h = s->px + (lines.size() - 1) * s->px * s->line_height;
 }
 void text_styled(SwoftyPaint *, float x, float y, const SwoftyTextStyle *s, const char *t)
 {
     bool own = s->font_id && *s->font_id;
-    auto lines = wrap(t, s->px, s->tracking, s->max_width, own);
+    const Face *face = face_of(s->font_id);
+    auto lines = wrap(t, s->px, s->tracking, s->max_width, own, face);
     float h = s->px + (lines.size() - 1) * s->px * s->line_height;
     uint32_t ha = s->align & 0x0f, va = s->align & 0xf0;
     float top = va == ov::align::middle ? y - h / 2 : va == ov::align::bottom ? y - h : va == ov::align::baseline ? y - s->px * 0.78f : y;
+    const float base = face ? face->base : 0.80f;
     const char *anchor = ha == ov::align::center ? "middle" : ha == ov::align::right ? "end" : "start";
     for (size_t i = 0; i < lines.size(); ++i) {
         char b[260];
         std::snprintf(b, sizeof b,
                       "<text x=\"%.1f\" y=\"%.1f\" font-size=\"%.1f\" letter-spacing=\"%.2f\" text-anchor=\"%s\" ", x,
-                      top + i * s->px * s->line_height + s->px * 0.80f, s->px, s->tracking, anchor);
+                      top + i * s->px * s->line_height + s->px * base, s->px, s->tracking, anchor);
         std::string shadow;
         if (s->shadow_rgba & 0xFF) {
             char f[200];
@@ -229,9 +275,17 @@ void text_styled(SwoftyPaint *, float x, float y, const SwoftyTextStyle *s, cons
                           (s->shadow_rgba & 0xFF) / 255.0);
             shadow = f;
         }
-        char w[96];
-        std::snprintf(w, sizeof w, " data-w=\"%.1f\" data-max=\"%.1f\"%s", line_w(lines[i], s->px, s->tracking, own), s->max_width,
-                      own ? " font-family=\"'Exo 2'\"" : "");
+        if ((s->outline_rgba & 0xFF) && s->outline_px > 0) { // grows outwards from the letter, behind it; its width comes in screen pixels
+            char o[160];
+            std::snprintf(o, sizeof o, " paint-order=\"stroke\" stroke-width=\"%.2f\" ", 2 * s->outline_px / scale_now());
+            shadow += o + col(s->outline_rgba, "stroke");
+        }
+        char w[200];
+        if (face)
+            std::snprintf(w, sizeof w, " data-w=\"%.1f\" data-max=\"%.1f\" font-family=\"%s\" font-weight=\"%d\"", line_w(lines[i], s->px, s->tracking, own, face),
+                          s->max_width, face->family.c_str(), face->weight);
+        else
+            std::snprintf(w, sizeof w, " data-w=\"%.1f\" data-max=\"%.1f\"", line_w(lines[i], s->px, s->tracking, own), s->max_width);
         out += b + col(s->rgba, "fill") + shadow + w + ">" + esc(lines[i]) + "</text>\n";
     }
 }
@@ -388,8 +442,13 @@ void push_transform(SwoftyPaint *, const float *m)
     char b[160];
     std::snprintf(b, sizeof b, "<g transform=\"matrix(%f %f %f %f %f %f)\">\n", m[0], m[1], m[2], m[3], m[4], m[5]);
     out += b;
+    scales.push_back(std::sqrt(std::fabs(m[0] * m[3] - m[1] * m[2])));
 }
-void pop_transform(SwoftyPaint *) { out += "</g>\n"; }
+void pop_transform(SwoftyPaint *)
+{
+    out += "</g>\n";
+    scales.pop_back();
+}
 void push_opacity(SwoftyPaint *, float o)
 {
     char b[64];
@@ -474,8 +533,8 @@ void begin()
                   "<style>@import url('https://fonts.googleapis.com/css2?family=Titillium+Web:wght@600&amp;display=block');</style>\n",
                   W, H, W, H);
     out += b;
-    if (!exo.adv.empty())
-        out += "<style>@font-face{font-family:'Exo 2';font-weight:600;src:url('file:///" + fonts_dir + "/Exo2-SemiBold.ttf')}</style>\n";
+    for (const Face &f : faces)
+        out += "<style>@font-face{font-family:'" + f.family + "';font-weight:" + std::to_string(f.weight) + ";src:url('file:///" + fonts_dir + "/" + f.file + "')}</style>\n";
     // a stand-in for the game behind the overlay: Team HQ's dark red menus
     out += "<defs><linearGradient id=\"bg\" x1=\"0\" y1=\"0\" x2=\"1\" y2=\"1\"><stop offset=\"0\" stop-color=\"#3a0d18\"/>"
            "<stop offset=\"0.5\" stop-color=\"#140a12\"/><stop offset=\"1\" stop-color=\"#5a1020\"/></linearGradient></defs>"
@@ -507,63 +566,104 @@ static void race(ss::State &st, uint64_t &seed)
         ss::record_result(st, order[i].second, static_cast<int>(i + 1));
 }
 
-// 1.1.4: every F7 page and the driver's card, drawn again and again at 1080p, 720p and 4K: the addon's time per frame
-// and the draw calls it makes (the game's own cost per call isn't in it)
+#include "samples.inl"
+#include "look_sheet.inl"
+
+// 1.1.4: everything the addon draws, again and again: its time per frame and the draw calls it makes (the game's own cost
+// per call isn't in it)
 static int run_bench(SwoftyApi &api)
 {
-    using namespace paint_state;
+    using Clock = std::chrono::steady_clock;
     api.overlay = &preview::bench_table;
-    auto past = Clock::now() - std::chrono::seconds(2);
+    const auto past = Clock::now() - std::chrono::seconds(2);
     ov::Input in;
-    auto frame_ms = [&] {
-        auto t0 = std::chrono::steady_clock::now();
-        draw_board(reinterpret_cast<ov::Paint *>(1), in, 0.016f);
-        return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
-    };
-    struct Size {
-        float w, h;
-        const char *name;
-    };
     double all_sum = 0, all_worst = 0;
     int all_n = 0;
-    for (Size sz : {Size{1920, 1080, "1080p"}, Size{1280, 720, "720p"}, Size{3840, 2160, "4K"}}) {
-        preview::W = sz.w;
-        preview::H = sz.h;
-        std::printf("\n%s: page                 mean ms   worst ms   calls  texts\n", sz.name);
-        auto measure_page = [&](const char *label) {
-            for (int w = 0; w < 30; ++w) // warm: the measure cache and the layout settle
-                frame_ms();
-            double sum = 0, worst = 0;
-            const int n = 300;
-            preview::bench::calls = preview::bench::texts = 0;
-            for (int f = 0; f < n; ++f) {
-                double t = frame_ms();
+    std::printf("\n1080p: page                 mean ms   worst ms   calls  texts\n");
+    // a page or a card of the panel, as it stands
+    auto measure = [&](const std::string &label) {
+        double sum = 0, worst = 0;
+        for (int f = 0; f < 230; ++f) {
+            const auto t0 = std::chrono::steady_clock::now();
+            board::draw(reinterpret_cast<ov::Paint *>(1), in, 0.016f);
+            const double t = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+            if (f == 29)
+                preview::bench::calls = preview::bench::texts = 0;
+            if (f >= 30) {
                 sum += t;
                 worst = std::max(worst, t);
             }
-            std::printf("  %-26s %7.3f  %9.3f  %6ld %6ld\n", label, sum / n, worst, preview::bench::calls / n, preview::bench::texts / n);
-            all_sum += sum;
-            all_n += n;
-            all_worst = std::max(all_worst, worst);
-        };
-        for (int i = 0; i < kPageCount; ++i) {
-            tab = i;
-            menu_y = -1;
-            scroll = scroll_target = 0;
-            opened_at = tab_at = past;
-            ui4::modal = 0;
-            measure_page(kPages[i].en);
         }
-        if (!g_ov.drivers.empty()) {
-            tab = P_DRIVERS;
-            ui4::open_from_list(ui4::K_DRIVER, g_ov.drivers.front().id);
-            ui4::modal_at = past;
-            measure_page("driver card");
-            ui4::modal = 0;
-            ui4::modal_back.clear();
+        std::printf("  %-26s %7.3f  %9.3f  %6ld %6ld\n", label.c_str(), sum / 200, worst, preview::bench::calls / 200, preview::bench::texts / 200);
+        all_sum += sum;
+        all_n += 200;
+        all_worst = std::max(all_worst, worst);
+    };
+    // everything that comes on screen by itself
+    for (int k = 0; k < 14; ++k) {
+        const UiShow w = board::sample_show();
+        ovl::alert = w.alert, ovl::strip = w.strip, ovl::story = w.story, shows::review = w.story, shows::stakes = g_ov.before;
+        band::now = w.band;
+        ovl::press_answered = -1;
+        double sum = 0, worst = 0;
+        preview::bench::calls = preview::bench::texts = 0;
+        band::at = ovl::at = Clock::now() - std::chrono::seconds(2);
+        for (int f = 0; f < 330; ++f) {
+            const auto t0 = std::chrono::steady_clock::now();
+            sheet::draw_sample(reinterpret_cast<ov::Paint *>(1), w.kind, in);
+            const double t = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+            sum += f >= 30 ? t : 0;
+            worst = f >= 30 ? std::max(worst, t) : 0;
         }
+        std::printf("  %-26s %7.3f  %9.3f  %6ld %6ld\n", ("on screen: " + std::to_string(k)).c_str(), sum / 300, worst, preview::bench::calls / 330, preview::bench::texts / 330);
     }
-    std::printf("\nall pages: mean %.3f ms, worst %.3f ms over %d frames\n", all_n ? all_sum / all_n : 0, all_worst, all_n);
+    // Home, with each kind of front page
+    const v13::UiFront own_front = g_ov.home.front;
+    for (int i = 0; i <= board::kSamples; ++i) {
+        board::reset();
+        board::opened();
+        g_ov.home.front = i ? board::sample_front(g_ov.lang, i) : own_front;
+        board::front_at = past;
+        measure("Home " + std::to_string(i));
+    }
+    g_ov.home.front = own_front;
+    for (int s = 1; s < 6; ++s)
+        for (int i = 0; i < board::kTabs[s].count; ++i) {
+            board::reset();
+            board::opened();
+            board::go(s, i);
+            measure(std::string("") + board::kTabs[s].tabs[i].en);
+        }
+    // the bell with 500 notifications, and the most that can wait for the screen
+    {
+        const v13::UiNotices was = g_ov.notices;
+        for (int i = 0; g_ov.notices.list.size() < 500 && !was.list.empty(); ++i) {
+            v13::UiNotice n = was.list[static_cast<size_t>(i) % was.list.size()];
+            n.id = 100000 + i;
+            n.ids = {n.id};
+            n.round = 1 + i / 20;
+            n.unread = i % 3 == 0;
+            g_ov.notices.list.push_back(std::move(n));
+        }
+        g_ov.notices.count();
+        board::reset();
+        board::opened();
+        board::open_bell(0);
+        board::looking.all = true;
+        measure("the bell, 500");
+        g_ov.notices = was;
+    }
+    board::reset();
+    board::open_driver(g_ov.drivers.front().id);
+    measure("driver card");
+    ui4::modal = 0;
+    board::open_team(g_ov.teams.front().id);
+    measure("team card");
+    ui4::modal = 0;
+    ui4::open_search();
+    measure("search");
+    ui4::modal = 0;
+    std::printf("\nthe panel: mean %.3f ms, worst %.3f ms over %d frames\n", all_n ? all_sum / all_n : 0, all_worst, all_n);
     return 0;
 }
 
@@ -590,6 +690,33 @@ int main(int argc, char **argv)
     api.overlay = &preview::table;
     swofty::api = &api;
     load_panel_textures();
+    {
+        // 1.3.0: the new look's letters
+        const std::string data = std::string(argv[1]).substr(0, std::string(argv[1]).find_last_of("/\\") + 1);
+        preview::fonts_dir = std::filesystem::weakly_canonical(data + "fonts").generic_string();
+        for (const look::FontFile &f : look::kFonts) {
+            const std::string file = std::string(f.file).substr(std::string(f.file).find_last_of('/') + 1);
+            const bool is_head = std::string_view(f.id) == look::kHeadFont, bold = std::string_view(f.id) == look::kBoldFont;
+            const bool is_big = std::string_view(f.id) == look::kBigFont;
+            preview::Face face{f.id, f.id, file, is_head || is_big ? 900 : bold ? 700 : 500, 0, {}};
+            if (!face.ttf.load(data + "fonts/" + file)) {
+                std::printf("cannot read %s\n", file.c_str());
+                return 2;
+            }
+            face.base = face.ttf.base;
+            // what the look asks for is the middle of the capitals
+            if (const float off = (face.base - 0.5f - face.ttf.cap / 2) / (is_big ? look::kBigEm : 1) + (is_big ? look::kBigDrop : look::kDrop); off > 0.01f || off < -0.01f) {
+                std::printf("%s: its capitals stand %.3f of their size away from where they are asked for\n", file.c_str(), off);
+                return 3;
+            }
+            preview::faces.push_back(std::move(face));
+        }
+        g_fonts_ready = true;
+    }
+    if (std::string(argv[2]) == "v13") {
+        sheet::all(argc > 3 ? argv[3] : "v13");
+        return 0;
+    }
 
     std::string lang = argc > 3 ? argv[3] : "en";
     int rounds = argc > 4 ? std::atoi(argv[4]) : 6;
@@ -622,14 +749,6 @@ int main(int argc, char **argv)
             if (!o.ok)
                 return 2;
             preview::other_language = true;
-            if (lang == "pl" || lang == "cs" || lang == "cy" || lang == "ru" || ss::text::table_for(lang)->needs_font) {
-                if (!preview::exo.load(data + "fonts/Exo2-SemiBold.ttf")) {
-                    std::printf("cannot read the bundled font in %sfonts\n", data.c_str());
-                    return 2;
-                }
-                preview::fonts_dir = std::filesystem::weakly_canonical(data + "fonts").generic_string();
-                g_ui_font = kFontId;
-            }
         }
     }
     ss::Settings s;
@@ -742,10 +861,18 @@ int main(int argc, char **argv)
         g_state.local_lang = lang;
     g_state.player_name = ss::text::tr(ss::text::lang_of(lang), "You");
     ss::localize(g_state, lang);
+    // the bell: some read, some not, and what teams think of him
+    ss::notices_start(g_state);
+    ss::add_own_notice(g_state, "keen", "mercedes", 82);
+    ss::add_own_notice(g_state, "cooled", "williams", 41);
     update_overlay(s);
     std::printf("news %zu, rumours %zu, deals %zu, press %s\n", g_ov.news.size(), g_ov.rumours.size(), g_ov.deals.size(),
                 g_ov.press_pending ? "yes" : "no");
 
+    if (std::string(argv[2]) == "home") {
+        sheet::pages(argc > 5 ? argv[5] : "v13", lang);
+        return 0;
+    }
     if (std::string(argv[2]) == "bench")
         return run_bench(api);
     std::filesystem::path dir = argv[2];
@@ -768,473 +895,6 @@ int main(int argc, char **argv)
           << ss::report_news(g_state, s) << ss::report_stock(g_state, s) << ss::report_f2(g_state, s)
           << ss::report_staff(g_state, s);
     }
-    using namespace paint_state;
-    auto past = Clock::now() - std::chrono::seconds(2);
-    ov::Input in;
-    for (int i = 0; i < kPageCount; ++i) {
-        preview::begin();
-        tab = i;
-        menu_y = -1;
-        scroll = scroll_target = 0;
-        opened_at = tab_at = past;
-        preview::mouse_x = i == P_RUMOURS ? 900.0f : -1;
-        preview::mouse_y = i == P_RUMOURS ? 380.0f : -1;
-        draw_board(reinterpret_cast<ov::Paint *>(1), in, 0.016f);
-        char name[32];
-        std::snprintf(name, sizeof name, "hub_%02d.svg", i);
-        preview::save(dir / name);
-    }
-    // 1.1.0 phase 4: a driver's card and a team's card over the hub
-    {
-        auto card = [&](int kind, const std::string &id, int on_tab, const char *file) {
-            preview::begin();
-            tab = on_tab;
-            menu_y = -1;
-            scroll = scroll_target = 0;
-            opened_at = tab_at = past;
-            ui4::modal = 0;
-            ui4::modal_back.clear();
-            // the page first, so the card opens from its list (it shows "N / M" and steps through it)
-            draw_board(reinterpret_cast<ov::Paint *>(1), in, 0.016f);
-            preview::out.clear();
-            preview::begin();
-            ui4::open_from_list(kind, id);
-            ui4::modal_at = past;
-            draw_board(reinterpret_cast<ov::Paint *>(1), in, 0.016f);
-            preview::save(dir / file);
-            ui4::modal = 0;
-        };
-        // the champion's card when the season has one (it shows the honours), else the most valuable driver's
-        std::string champion;
-        for (const ss::State::Award &a : g_state.awards)
-            if (a.key == "champion" && g_ov.card(a.who))
-                champion = a.who;
-        if (!champion.empty())
-            card(ui4::K_DRIVER, champion, P_DRIVERS, "card_driver.svg");
-        else if (!g_ov.drivers.empty())
-            card(ui4::K_DRIVER, g_ov.drivers.front().id, P_DRIVERS, "card_driver.svg");
-        if (!g_ov.grid.empty())
-            card(ui4::K_TEAM, g_ov.grid.front().id, P_GRID, "card_team.svg");
-        if (!away_id.empty() && g_ov.card(away_id))
-            card(ui4::K_DRIVER, away_id, P_FREE, "card_away.svg"); // 1.1.5: OUT OF F1 · WEC
-        // the global search, a few letters typed
-        preview::begin();
-        tab = P_PADDOCK;
-        menu_y = -1;
-        scroll = scroll_target = 0;
-        opened_at = tab_at = past;
-        ui4::open_search();
-        ui4::gquery = "le";
-        ui4::modal_at = past;
-        draw_board(reinterpret_cast<ov::Paint *>(1), in, 0.016f);
-        preview::save(dir / "search.svg");
-        ui4::modal = 0;
-        // the press, just answered
-        preview::begin();
-        tab = P_PRESS;
-        opened_at = tab_at = past;
-        answered_at = Clock::now() - std::chrono::seconds(1);
-        const ss::text::Lang L = ss::text::lang_of(preview::other_language ? lang : std::string("en"));
-        answered_q = g_ov.press_question.empty() ? ss::text::q_future(L, 0, "Williams") : g_ov.press_question;
-        answered_a = ss::text::a_future(L, 0, 0, "Williams");
-        bool was_pending = g_ov.press_pending;
-        g_ov.press_pending = false;
-        draw_board(reinterpret_cast<ov::Paint *>(1), in, 0.016f);
-        preview::save(dir / "press_sent.svg");
-        g_ov.press_pending = was_pending;
-        answered_a.clear();
-        // the grid reveal, all teams in
-        preview::begin();
-        ui4::reveal_at = Clock::now() - std::chrono::seconds(9);
-        draw_reveal(reinterpret_cast<ov::Paint *>(1), in);
-        preview::save(dir / "reveal.svg");
-        // a bombshell signing's card
-        preview::begin();
-        ui4::signing = {"Max Verstappen", "Red Bull Racing", "RBR", "Mercedes", "MER", "60 M€", 0x3671C6, 0x27F4D2, 2029, 28, 95};
-        ui4::signing_at = Clock::now() - std::chrono::milliseconds(2500);
-        draw_signing(reinterpret_cast<ov::Paint *>(1));
-        preview::save(dir / "signing.svg");
-        // the Team HQ widget
-        preview::begin();
-        ui4::widget_at = Clock::now() - std::chrono::seconds(2);
-        draw_widget(reinterpret_cast<ov::Paint *>(1));
-        preview::save(dir / "widget.svg");
-        // 1.1.0 overlays, each a few seconds in
-        auto shot = [&](const char *file, auto &&draw) {
-            preview::begin();
-            draw();
-            preview::save(dir / file);
-        };
-        ovl::farewell = {"Fernando Alonso", "Aston Martin", "AST", 0x229971, 22, 410, 32, 106, 2, 44};
-        ovl::at = Clock::now() - std::chrono::milliseconds(3200);
-        shot("farewell.svg", [&] { draw_farewell(reinterpret_cast<ov::Paint *>(1)); });
-        ovl::strip = {ss::text::h_deadline(L, 2), "Two races left before the 2026 grid is set, with 2 seats still to fill: Aston Martin, Alpine.", 2};
-        if (preview::other_language)
-            ovl::strip.body = ss::text::deadline(L, 0, 2026, 2, 2, "Aston Martin, Alpine");
-        ovl::at = Clock::now() - std::chrono::milliseconds(1800);
-        shot("strip.svg", [&] { draw_strip(reinterpret_cast<ov::Paint *>(1)); });
-        g_ov.report = {1, g_ov.round, g_ov.rounds, 14, 3, 2, 1, 71.4f, 0.8f, {}};
-        // 1.1.3: the round's main story on top (the newest signing, else the newest story), two more below
-        {
-            const UiNews *lead = nullptr;
-            for (const UiNews &x : g_ov.news)
-                if (x.kind == "official") {
-                    lead = &x;
-                    break;
-                }
-            if (!lead && !g_ov.news.empty())
-                lead = &g_ov.news.front();
-            if (lead) {
-                g_ov.report.lead_id = lead->id;
-                g_ov.report.lead_kind = lead->kind;
-                g_ov.report.lead_title = lead->title;
-                std::string line = lead->body.substr(0, lead->body.find('\n'));
-                g_ov.report.lead_text = ss::text::first_sentence(line);
-            }
-            for (const UiNews &x : g_ov.news)
-                if ((!lead || x.id != lead->id) && g_ov.report.headlines.size() < 2)
-                    g_ov.report.headlines.push_back(x.title);
-        }
-        ovl::at = Clock::now() - std::chrono::milliseconds(2500);
-        shot("report.svg", [&] { draw_report(reinterpret_cast<ov::Paint *>(1)); });
-        {
-            bool pending = g_ov.press_pending;
-            if (!pending) {
-                g_ov.press_pending = true;
-                g_ov.press_question = ss::text::q_future(L, 0, "Williams");
-                g_ov.press_answers = {ss::text::a_future(L, 0, 0, "Williams"), ss::text::a_future(L, 1, 0, "Williams"), ss::text::a_future(L, 2, 0, "Williams")};
-            }
-            ovl::press_answered = -1;
-            ovl::at = Clock::now() - std::chrono::milliseconds(2000);
-            shot("press_popup.svg", [&] { draw_press_popup(reinterpret_cast<ov::Paint *>(1), in); });
-            g_ov.press_pending = pending;
-        }
-        ovl::alert = {"Ferrari", "FER", 0xE8002D, 72};
-        ovl::alert_at = Clock::now() - std::chrono::milliseconds(1500);
-        shot("alert.svg", [&] { draw_alert(reinterpret_cast<ov::Paint *>(1)); });
-        {
-            // the ceremony with three awards, the second being handed out
-            std::vector<UiAward> saved = g_ov.awards;
-            g_ov.awards = {{g_ov.year, "improved", "Isack Hadjar", "value +6.2"}, {g_ov.year, "rookie", "Andrea Kimi Antonelli", "116 pts, 1 podiums"},
-                           {g_ov.year, "champion", "Lando Norris", "372 pts, 7 wins"}};
-            for (UiAward &a : g_ov.awards)
-                a.detail = ss::text::award_line(g_ov.lang, a.key, a.detail);
-            g_ov.awards_pending = g_ov.year;
-            ovl::at = Clock::now() - std::chrono::milliseconds(3900);
-            shot("awards.svg", [&] { draw_awards(reinterpret_cast<ov::Paint *>(1), in); });
-            g_ov.awards = saved;
-        }
-        {
-            g_ov.cover_pending = g_ov.year + 1;
-            g_ov.cover_moves.clear();
-            for (const UiMove &m : g_ov.history)
-                if (g_ov.cover_moves.size() < 6)
-                    g_ov.cover_moves.push_back(m);
-            ovl::at = Clock::now() - std::chrono::seconds(5);
-            shot("cover.svg", [&] { draw_cover(reinterpret_cast<ov::Paint *>(1), in); });
-        }
-    }
-    // the banner, two seconds in
-    preview::begin();
-    ss::NewsItem n;
-    n.kind = "official";
-    n.driver = "carlos_sainz-jr";
-    for (const UiTeam &t : g_ov.teams) // the team the story names (Ferrari), so the chip and the livery match the text
-        if (t.code == "FER")
-            n.to = t.id;
-    n.title = lang == "en" ? "OFFICIAL: NEW SIGNING" : "OFICIAL: NUEVO FICHAJE";
-    n.body = lang == "en" ? "Carlos Sainz joins Ferrari from Williams on a deal until 2027. The team calls it \"the missing piece\"."
-                          : "Carlos Sainz ficha por Ferrari desde Williams con contrato hasta 2027. El equipo lo llama \"la pieza que faltaba\".";
-    if (preview::other_language) {
-        const ss::text::Lang l = ss::text::lang_of(lang);
-        n.title = ss::text::h_signing(l, 0, "Carlos Sainz", "Ferrari", false);
-        n.body = ss::text::signing(l, 0, "Carlos Sainz", "Ferrari", "Williams", 2027, "transfer") + " " +
-                 ss::text::boss_quote(l, 0, "Carlos Sainz", "Ferrari", "transfer");
-    }
-    g_ov.banners.clear(); // this story first: a driver and a team, the banner's full look
-    g_ov.banners.push_back(n);
-    banner_on = false;
-    draw_banner(reinterpret_cast<ov::Paint *>(1));
-    banner_at = Clock::now() - std::chrono::milliseconds(2500);
-    preview::out.clear();
-    preview::begin();
-    draw_banner(reinterpret_cast<ov::Paint *>(1));
-    preview::save(dir / "banner.svg");
-    // 1.1.3: the compact panel (720p, and the "Large" size at 1080p) on the pages with long lists, and the header while
-    // Progressive's real year is being read
-    auto hub_shot = [&](int page, float w, float h, float scale, bool waiting, const char *file) {
-        preview::W = w;
-        preview::H = h;
-        float was_scale = g_ov.scale;
-        bool was_waiting = g_ov.waiting_year;
-        g_ov.scale = scale;
-        g_ov.waiting_year = waiting;
-        preview::begin();
-        tab = page;
-        menu_y = -1;
-        scroll = scroll_target = 0;
-        opened_at = tab_at = past;
-        preview::mouse_x = preview::mouse_y = -1;
-        draw_board(reinterpret_cast<ov::Paint *>(1), in, 0.016f);
-        preview::save(dir / file);
-        g_ov.scale = was_scale;
-        g_ov.waiting_year = was_waiting;
-        preview::W = 1920;
-        preview::H = 1080;
-    };
-    hub_shot(P_DRIVERS, 1280, 720, 1.0f, false, "hub_720_drivers.svg");
-    hub_shot(P_RUMOURS, 1280, 720, 1.0f, false, "hub_720_rumours.svg");
-    hub_shot(P_STANDINGS, 1280, 720, 1.0f, false, "hub_720_standings.svg");
-    hub_shot(P_DRIVERS, 1920, 1080, 1.12f, false, "hub_large_drivers.svg");
-    hub_shot(P_STANDINGS, 1920, 1080, 1.12f, false, "hub_large_standings.svg");
-    hub_shot(P_PADDOCK, 1920, 1080, 1.0f, true, "hub_waiting_year.svg");
-    hub_shot(P_PADDOCK, 1280, 720, 1.0f, true, "hub_720_waiting_year.svg");
-    if (argc > 5 && std::string(argv[5]) == "full") {
-        auto hub = [&](int page, const std::string &file, float w = 1920, float h = 1080, float scale = 1.0f) {
-            float at = 0;
-            for (int part = 0; part < 12; ++part) {
-                preview::W = w;
-                preview::H = h;
-                float was = g_ov.scale;
-                g_ov.scale = scale;
-                preview::begin();
-                tab = page;
-                menu_y = -1;
-                scroll = scroll_target = at;
-                opened_at = tab_at = past;
-                preview::mouse_x = preview::mouse_y = -1;
-                draw_board(reinterpret_cast<ov::Paint *>(1), in, 0.016f);
-                g_ov.scale = was;
-                preview::save(dir / (file + (part ? "_" + std::to_string(part) : "") + ".svg"));
-                float room = h * 0.6f; // less than the visible content, so every line shows whole once
-                if (at + h * 0.75f >= content_h)
-                    break;
-                at += room;
-            }
-            preview::W = 1920;
-            preview::H = 1080;
-        };
-        auto cycle = [](auto &list, auto &&set) {
-            int i = 0;
-            for (auto &x : list)
-                set(x, i++);
-        };
-        const char *kinds[] = {"rumour", "talks", "official", "retirement", "sacking", "collapse", "pressure", "player", "press", "standin", "staff",
-                               "clause", "feud", "talents", "f2", "grid", "deadline", "domino", "refusal", "wants_out", "strategy", "awards", "media",
-                               "scout", "number", "swap", "sponsor", "principal", "farewell", "academy", "reserve", "market"};
-        const char *moves[] = {"transfer", "renewal", "promotion", "comeback", "retirement", "sacked", "replaced", "promoted", "demoted", "left"};
-        const char *plans[] = {"title", "rebuild", "youth", "survival", "contend"};
-        const char *traits[] = {"ambition", "loyalty", "money"};
-        for (int i = 0; i < kPageCount; ++i) // the pages as they are, to the foot
-            hub(i, "y_hub_" + std::to_string(i));
-        OverlayData plain = g_ov;
-        cycle(g_ov.news, [&](UiNews &x, int i) { x.kind = kinds[i % std::size(kinds)]; x.unread = true; });
-        cycle(g_ov.history, [&](UiMove &x, int i) { x.kind = moves[i % std::size(moves)]; });
-        while (g_ov.moves_year.size() < 10 && !g_ov.history.empty())
-            g_ov.moves_year.push_back(g_ov.history[g_ov.moves_year.size() % g_ov.history.size()]);
-        cycle(g_ov.moves_year, [&](UiMove &x, int i) { x.kind = moves[i % std::size(moves)]; });
-        cycle(g_ov.deals, [&](UiDeal &x, int i) { x.kind = moves[i % 4]; });
-        for (std::vector<UiTeam> *list : {&g_ov.teams, &g_ov.grid})
-            cycle(*list, [&](UiTeam &x, int i) { x.strategy = plans[i % std::size(plans)]; x.td_rating = 55.0f + 9.0f * static_cast<float>(i % 5); });
-        cycle(g_ov.grid, [&](UiTeam &x, int i) {
-            for (int s = 0; s < 2; ++s) {
-                x.seat[s].game = (i + s) % 3 == 0 ? -1 : (i + s) % 3 == 1 ? 0 : 2;
-                x.seat[s].fresh = (i + s) % 2 == 0;
-                if (x.seat[s].player)
-                    x.seat[s].renew = true;
-            }
-        });
-        if (g_ov.grid.size() > 2)
-            g_ov.grid[1].seat[1] = {};
-        cycle(g_ov.drivers, [&](UiDriver &x, int i) {
-            x.pressure = i % 4 == 0;
-            x.clause = i % 4 <= 1;
-            x.feud = i % 4 == 2;
-            x.trait = traits[i % 3];
-        });
-        cycle(g_ov.free_agents, [&](UiDriver &x, int i) {
-            x.role = i % 4 == 0 ? "reserve" : i % 4 == 1 ? "academy" : i % 4 == 2 ? "away" : "";
-            x.role_code = i % 4 == 2 ? ss::text::series_code(g_ov.lang, "formula_e") : i % 4 < 2 ? "FER" : "";
-            x.role_col = 0xE8002D;
-            x.trait = i % 4 == 3 ? traits[i % 3] : "";
-            if (i % 5 == 4)
-                x.last_team.clear();
-            x.kind = i % 5 == 4 ? (i % 2 ? "f2" : "legend") : x.kind;
-        });
-        cycle(g_ov.scout, [&](UiScout &x, int i) {
-            x.status = i % 3 == 0 ? "free" : i % 3 == 1 ? "expiring" : "f2";
-            x.interest = i % 3;
-            x.trait = traits[i % 3];
-        });
-        cycle(g_ov.audit.teams, [&](UiAuditTeam &x, int i) {
-            for (int s = 0; s < 2; ++s) {
-                x.seat[s].state = (i * 2 + s) % 6;
-                x.seat[s].game = "Andrea Kimi Antonelli";
-            }
-        });
-        g_ov.audit.read = false;
-        cycle(g_ov.standings, [&](UiStanding &x, int i) { x.wins = 10 + i; x.podiums = 10 + i; });
-        cycle(g_ov.future.suitors, [&](UiSuitor &x, int i) { x.status = i == 0 ? "own" : i % 3 == 0 ? "keen" : i % 3 == 1 ? "watching" : "cold"; x.open = i % 2; });
-        cycle(g_ov.future.followed, [&](UiFollowed &x, int i) {
-            x.has_delta = true;
-            x.coming = "Andrea Kimi Antonelli";
-            x.seat[0].state = i % 2 ? 1 : 2;
-            x.seat[0].to = i % 2 ? "" : "Red Bull Racing";
-            x.seat[1].state = i % 2 ? 2 : 3;
-            x.seat[1].to.clear();
-        });
-        g_at_hq = true;
-        for (int i = 0; i < kPageCount; ++i) {
-            g_rebuild_armed = i % 2 == 1;
-            hub(i, "x_hub_" + std::to_string(i));
-        }
-        hub(P_AUDIT, "x_small_audit", 1280, 720);
-        for (int page : {P_PADDOCK, P_FUTURE, P_GRID, P_DEALS, P_SCOUT, P_FREE, P_CONTRACTS, P_DRIVERS})
-            hub(page, "x_large_" + std::to_string(page), 1920, 1080, 1.12f);
-        // your word, your team's mood, My Team against the rest, a season that's final
-        for (int v = 0; v < 4; ++v) {
-            g_ov.future.loyalty = v % 2 ? 1 : -1;
-            g_ov.loyalty = v - 1;
-            g_ov.future.comfort = v == 0 ? 2 : v == 1 ? 1 : v == 2 ? -1 : -2;
-            g_ov.future.push = true;
-            g_ov.future.own_team = v >= 2;
-            g_ov.future.own_rank = 11;
-            g_ov.future.own_points = 112;
-            g_ov.future.ahead = v == 2 ? "" : "Red Bull Racing";
-            g_ov.future.behind = "Aston Martin";
-            hub(P_FUTURE, "x_future_" + std::to_string(v));
-            hub(P_PADDOCK, "x_paddock_" + std::to_string(v));
-        }
-        for (int s = 0; s < 6; ++s) { // the header's status, one by one
-            g_ov.waiting_year = s == 0;
-            g_ov.open_seats = s == 1 ? 3 : 0;
-            g_ov.finalised = s == 2 || s == 3;
-            g_ov.real = s == 3 || s == 4;
-            g_ov.deadline = s == 5 ? 1 : 0;
-            hub(P_PADDOCK, "x_status_" + std::to_string(s));
-            hub(P_PADDOCK, "x_status_720_" + std::to_string(s), 1280, 720);
-        }
-        g_ov.waiting_year = g_ov.finalised = g_ov.real = false;
-        g_ov.deadline = plain.deadline;
-        // every order and filter of the tables
-        for (int page : {P_RUMOURS, P_DRIVERS, P_FREE, P_SCOUT})
-            for (int s = 0; s < 5; ++s) {
-                preview::begin();
-                tab = page;
-                scroll = scroll_target = 0;
-                opened_at = tab_at = past;
-                ui4::sort_key = s % (page == P_RUMOURS ? 3 : page == P_FREE ? 4 : 5);
-                ui4::filter = page == P_RUMOURS ? "" : s < 3 ? "trait:" + std::string(traits[s]) : "";
-                draw_board(reinterpret_cast<ov::Paint *>(1), in, 0.016f);
-                ui4::filter.clear();
-                preview::save(dir / ("x_sort_" + std::to_string(page) + "_" + std::to_string(s) + ".svg"));
-                ui4::sort_key = 0;
-            }
-        // the cards with every flag
-        for (int v = 0; v < 6 && !g_ov.cards.empty(); ++v) {
-            UiDriverCard &c = *std::max_element(g_ov.cards.begin(), g_ov.cards.end(), [](const UiDriverCard &a, const UiDriverCard &b) { return a.value < b.value; });
-            c.nat = v % 2 ? "uae" : "switzerland";
-            c.clause = v < 3 ? 5 : 0;
-            c.wants_out = c.pressure = c.feud = v < 3;
-            c.backing = 25;
-            c.seasons = v ? 12 : 1;
-            c.role = v < 3 ? "" : v == 3 ? "reserve" : v == 4 ? "academy" : "away";
-            c.role_team = v == 5 ? ss::text::series_code(g_ov.lang, "formula_e") : "Red Bull Racing";
-            if (v >= 3) {
-                c.team.clear();
-                c.code.clear();
-                c.kind = v == 3 ? "legend" : v == 4 ? "f2" : "f1";
-            }
-            c.c_starts = 410, c.c_wins = 106, c.c_podiums = 203, c.c_titles = 7, c.c_teams = 5;
-            c.t_on = true;
-            c.t_rounds = v == 1 ? 0 : 20;
-            c.t_overtakes = 104, c.t_incidents = 12, c.t_failures = 11;
-            c.awards.clear();
-            if (v % 2)
-                for (const char *key : {"champion", "constructors", "rookie", "overachiever", "improved"})
-                    c.awards.push_back(ss::text::award_title(g_ov.lang, key) + " 2026");
-            c.contract = v == 4 ? 0 : c.contract;
-            if (v == 2)
-                c.path.clear();
-            c.rating[4] = v % 2 ? 90.0f : 0.0f;
-            preview::begin();
-            tab = P_DRIVERS;
-            scroll = scroll_target = 0;
-            opened_at = tab_at = past;
-            ui4::open_card(ui4::K_DRIVER, c.id);
-            ui4::modal_at = past;
-            draw_board(reinterpret_cast<ov::Paint *>(1), in, 0.016f);
-            preview::save(dir / ("x_card_" + std::to_string(v) + ".svg"));
-            ui4::modal = 0;
-            ui4::modal_back.clear();
-        }
-        // every kind of banner, and the smaller overlays with every plan
-        for (size_t i = 0; i < std::size(kinds); ++i) {
-            ss::NewsItem b = n;
-            b.kind = kinds[i];
-            g_ov.banners.clear();
-            for (int more = 0; more < 3; ++more)
-                g_ov.banners.push_back(b);
-            banner_on = false;
-            draw_banner(reinterpret_cast<ov::Paint *>(1));
-            banner_at = Clock::now() - std::chrono::milliseconds(2500);
-            preview::begin();
-            draw_banner(reinterpret_cast<ov::Paint *>(1));
-            preview::save(dir / ("x_banner_" + std::string(kinds[i]) + ".svg"));
-        }
-        auto overlay = [&](const std::string &file, auto &&draw) {
-            preview::begin();
-            draw();
-            preview::save(dir / file);
-        };
-        for (size_t i = 0; i < std::size(plans); ++i) {
-            for (UiTeam &t : g_ov.teams)
-                t.strategy = plans[i];
-            ovl::alert = {"Ferrari", "FER", 0xE8002D, 72};
-            ovl::alert_at = Clock::now() - std::chrono::milliseconds(1500);
-            overlay("x_alert_" + std::to_string(i) + ".svg", [&] { draw_alert(reinterpret_cast<ov::Paint *>(1)); });
-            g_ov.cover_pending = 2027;
-            ovl::at = Clock::now() - std::chrono::seconds(6);
-            overlay("x_cover_" + std::to_string(i) + ".svg", [&] { draw_cover(reinterpret_cast<ov::Paint *>(1), in); });
-        }
-        for (int v = 0; v < 5; ++v) { // each award handed out: five in a row
-            g_ov.awards.clear();
-            for (const char *key : {"improved", "overachiever", "rookie", "constructors", "champion"})
-                g_ov.awards.push_back({g_ov.year, key, "Andrea Kimi Antonelli", ss::text::award_detail(g_ov.lang, key, 372, 11, 6.2f)});
-            g_ov.awards_pending = g_ov.year;
-            ovl::at = Clock::now() - std::chrono::milliseconds(2500 + 2200 * v);
-            overlay("x_awards_" + std::to_string(v) + ".svg", [&] { draw_awards(reinterpret_cast<ov::Paint *>(1), in); });
-        }
-        for (int left = 0; left < 3; ++left) {
-            g_ov.deadline = left;
-            g_ov.finalised = false;
-            g_ov.unread = 99;
-            ui4::widget_at = Clock::now() - std::chrono::seconds(2);
-            overlay("x_widget_" + std::to_string(left) + ".svg", [&] { draw_widget(reinterpret_cast<ov::Paint *>(1)); });
-            g_ov.report.delta = left ? 0.0f : 1.2f;
-            g_ov.report.lead_id = left;
-            ovl::at = Clock::now() - std::chrono::milliseconds(2500);
-            overlay("x_report_" + std::to_string(left) + ".svg", [&] { draw_report(reinterpret_cast<ov::Paint *>(1)); });
-        }
-        // the pages with nothing to show yet
-        {
-            OverlayData none;
-            none.lang = plain.lang;
-            none.year = plain.year;
-            none.rounds = plain.rounds;
-            none.version = plain.version + 1000;
-            g_ov = none;
-            for (int i = 0; i < kPageCount; ++i)
-                hub(i, "x_empty_" + std::to_string(i));
-        }
-        g_ov = plain;
-    }
-    if (!preview::no_glyph.empty()) {
-        std::printf("letters the bundled font lacks (the built-in one draws them, or '?'):");
-        for (uint32_t c : preview::no_glyph)
-            std::printf(" U+%04X", c);
-        std::printf("\n");
-    }
-    std::printf("wrote %d hub pages and the banner to %s\n", kPageCount, dir.string().c_str());
+    sheet::pages(dir, lang);
     return 0;
 }

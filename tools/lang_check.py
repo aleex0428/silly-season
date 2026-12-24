@@ -15,7 +15,7 @@ Warnings (the addon accepts them):
   - an empty translation (it shows nothing)
   - a headline longer than the news panel's headline limit
 Notes:
-  - letters outside the built-in font (outside Latin-1 and common punctuation) are drawn with the bundled Exo 2 font,
+  - letters outside the built-in font (outside Latin-1 and common punctuation) are drawn with the bundled Sofia Sans font,
     which needs the core's overlay version 5; on an older core the game shows English instead.
 
 Exit code 0 when there are no errors, 1 when there are, 2 when the file can't be read.
@@ -235,7 +235,7 @@ def check(data, english, headline=None, title_max=TITLE_MAX):
     if chars:
         shown = " ".join(sorted(chars)[:12]) + (" ..." if len(chars) > 12 else "")
         rep.notes.append(f"{len(chars)} letter(s) outside the built-in font ({shown}): the game draws them with the bundled "
-                         "Exo 2 font, which needs the core's overlay version 5; on an older core it shows English instead")
+                         "Sofia Sans font; if it can't be loaded, that language shows English instead")
     return rep
 
 

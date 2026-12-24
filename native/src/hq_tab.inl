@@ -112,7 +112,7 @@ std::array<Text, R_COUNT> build(const ss::State &st, const ss::Settings &s)
     }
 
     {
-        int unread = ss::unread(st);
+        int unread = unread_shown(st);
         t[R_NEWS].value = unread > 0 ? std::to_string(unread) + tr(lang, " unread")
                                      : std::string(tr(lang, "Up to date"));
         std::string d;

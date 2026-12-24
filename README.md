@@ -6,31 +6,33 @@ A living driver market for F1 25's **Career mode**. Through the season rumours a
 signings, others are denied. Veterans announce their retirement, impatient teams sack underperforming drivers and the
 academies promote their F2 youngsters. When a new season starts, the game's grid really changes.
 
-- **Addon:** `alexs.silly-season` 1.2.10
+- **Addon:** `alexs.silly-season` 1.3.0
 - **Requires:** Swofty Launcher 1.13.8 or later and F1 25 on Steam
 - **Careers:** Driver Career and My Team (where the game makes the moves: see Known limits) for 2026 (`f1_career_2026`) and 2025 (`f1_career_2025`), and Progressive
   Career on the Swofty Seasons (`swofty.swofty-seasons-progressive`) in history mode. Careers from other addons keep
   their own market.
 
-## New in 1.2.0
+## New in 1.3.0
 
-- Team HQ now has a Silly Season tab with market news, press answers and a shortcut to F7.
-- Confirmed transfers can recover if the first weekend of a new season reloads with the pre-transfer grid.
-- Edited driver and team names and available team badges appear in the market.
-- History mode supports Progressive Career 0.12.1 in Driver Career, starting in 2008.
+- **A new F7 panel**, designed from scratch: a front page with the story of the moment, six sections, big letters and
+  each team's colour.
+- **Everything that comes on screen has a new look and waits its turn**: one thing at a time, the most important first.
+- **Notifications:** a bell in the panel keeps every story, read or unread, so nothing is missed.
+- **Reports around each race**, and settings for what comes on screen, where and how big.
+- **Progressive's Single season careers** are followed as the game plays them.
 
-See [CHANGELOG.md](CHANGELOG.md) for all changes and verification details.
+See [CHANGELOG.md](CHANGELOG.md) for all changes.
 
 ## New in 1.1.0
 
 The biggest update so far. In short (every change is in [CHANGELOG.md](CHANGELOG.md)):
 
-- **The real season:** race results, standings and secret meetings come from your career, and the hub shows the game's
+- **The real season:** race results, standings and secret meetings come from your career, and the panel shows the game's
   own driver ratings.
 - **A deeper market:** driver personalities, team plans, the domino effect, deadline day, outlets that keep score,
   season awards, academies and reserve drivers, sister-team swaps, sponsors and team principals.
 - **History mode** for Progressive Career on the Swofty Seasons (2010 to 2026).
-- **A new F7 hub** with 17 pages, driver and team cards, search, and new overlays.
+- **An F7 hub** with driver and team cards, search, and overlays (redesigned in 1.3.0).
 - **Other addons:** their drivers join the market, My Team's own team is the twelfth team, and F2 Revamp is supported.
   Checked on 24 Nov with Progressive Career 0.8.4, F2 Revamp 0.9.2, the Swofty Seasons 2010 to 2024 and Swofty
   Launcher 1.10.35.
@@ -56,35 +58,32 @@ The news comes to you without opening any menu:
     pressure and whose contract is running out.
   - **The new grid** when the season's moves are settled: next year's grid and every change.
   - They are the game's own mails: Silly Season adds its mail groups to the database and fills their text live.
-- **BREAKING NEWS banner** (overlay): a broadcast-style lower third with every official signing, retirement or sacking,
-  outside sessions.
-- **The market hub: F7** (or the key you pick in **Panel key**, or **Back + Y** on a controller), outside sessions and while a session is paused. A full-screen, broadcast-style panel with a
-  live headline ticker, a season bar, the transfer window's status, a grouped side menu, animated cards, gauges and
-  charts, and 17 pages:
-  - **Paddock:** the market at a glance (seats in play, open talks, done deals, unread news), the top stories, your team
-    and contract, the team keenest on you, the championship's top three and the drivers rising and falling.
-  - **News:** every story as a card, grouped by race, with the updates of one story stacked together.
-  - **Press:** the journalist's question and your three answers.
-  - **Your Future:** your game rating, market value and potential, your value race by race, how keen each team is on
-    you, how your team feels about you and what the paddock says about you.
-  - **Rumours:** who goes where, at which stage, which outlet says so with its reliability, and each story's odds.
-  - **Deals:** contracts signed for next season and this season's moves.
-  - **Transfer Centre:** every chain of moves, domino by domino, and the signings still waiting for their seat.
-  - **Grid:** next season's projected (or final) grid in team colours, with new arrivals marked. R replays the reveal.
-  - **Standings:** the drivers' and constructors' championships from your career's real results.
-  - **Drivers:** a ranking with team, age, value, trend, contract and salary.
-  - **Contracts:** who is out of contract this year, next year and later.
-  - **Stock:** a chart of every driver's value change over the last race.
-  - **Formula 2**, **Scouting** (who fits your team next season), **Engineers**, **Free agents** (with reserves and
-    academy drivers) and **History** (with the Hall of Fame and records).
-  - **Driver and team cards:** click a driver or a team, or pick one with Up/Down and press Enter/A. Left/Right (LB/RB)
-    steps through the list.
-  - **Search, sort and filter:** / (Y) searches every driver and team; S (X) sorts and F (Y) filters the tables.
-  - Q/E or LB/RB change page; Up/Down, the wheel, the right stick or the d-pad scroll; F7, Esc or B close it (in Team HQ, better with the keyboard: the game sees a controller's B too). The mouse
-    works everywhere.
-- **Overlays at Team HQ, one at a time:** the breaking-news banner, bombshell signing cards, the grid reveal, the awards
-  ceremony, the season cover, farewells, the deadline-day strip, the report after each race, interest alerts, press
-  questions you answer with 1, 2 or 3, and a small market card. None shows during a session or over the F7 panel.
+- **What comes on screen at Team HQ**, one thing at a time and the most important first. Never during a session or over
+  the panel:
+  - **Bands** for signings, renewals, retirements, farewells, sackings and stand-ins.
+  - **White cards** for what is about you: a team that starts or stops wanting you, your own news, and the press, whose
+    question you answer with 1, 2 or 3.
+  - **Reports** after each race (what changed for you, then the market) and, on a later visit, before the next one (what
+    is at stake).
+  - **Full-screen moments:** the awards, the new season's cover, next season's grid team by team, and the market's
+    summary when it closes. Enter, Esc or A skips them.
+  - A thin **strip** for the smaller news and deadline day, and a small **card** with the latest headlines when you
+    arrive.
+  - At most three stories a visit besides your own; the rest wait on the panel's bell. **News on screen** picks what
+    shows (important, everything, only mine or nothing), **Where it shows** the corner and **Size on screen** how big.
+- **The market panel: F7** (or the key you pick in **Panel key**, or **Back + Y** on a controller), outside sessions and
+  while a session is paused. It fills the screen and has six sections:
+  - **Home:** the story of the moment, your situation, what is new since your last visit and the contracts that end.
+  - **Market:** every move with its state (rumour, talks, agreed, confirmed), the season's timeline and the news.
+  - **Your future:** who wants you and how much, the press and your career. You can follow teams here.
+  - **Grid:** the drivers and their value, the teams, next season's line-ups, the contracts and the championship. **G**
+    plays next season's grid again and **V** checks every seat against the game's.
+  - **Scouting:** who fits your team, Formula 2 and the free drivers.
+  - **Archive:** past moves, records and awards.
+  - **The bell** (N, or Y on a controller): every notification, with filters, and what you haven't read.
+  - **Driver and team cards** open from almost anywhere, and two of them can be compared (C).
+  - Q/E or LB/RB change section, Tab or LT/RT its pages, the arrows or the d-pad pick, Enter or A opens and / or X
+    searches. F7, Esc or B closes it. The mouse works everywhere.
 - **The Team HQ tab shows unread news:** `SILLY SEASON (3)`.
 - **SILLY SEASON tab in Team HQ** (after STANDINGS). The manifest adds it to 2026 careers; for 2025 careers the plugin
   adds it with a `hub.tab` record that reuses the same template.
@@ -92,7 +91,7 @@ The news comes to you without opening any menu:
   - Intensity, rumours, mid-season changes and protect your team-mate.
 - **Pop-ups back at Team HQ:** off by default, because the mails already bring the news. Turn them on for all news or
   official news only.
-- **ADDON SETTINGS** (main menu, under Career) holds every option, in five sections (Market, Teams and drivers, News and press, Team HQ screens, Panel and language): mails, banner and hub, panel effects (turn them off on slower PCs), pop-ups, driver progression and who runs the market (keep **Silly Season**: with **The game** the game also retires and sacks drivers on its own, which can clash with the market). Mails turn on or off after restarting the game.
+- **ADDON SETTINGS** (main menu, under Career) holds every option, in five sections (Market, Teams and drivers, News and press, Team HQ screens, Panel and language): mails, the panel, what comes on screen, effects (turn them off on slower PCs), pop-ups, driver progression and who runs the market (keep **Silly Season**: with **The game** the game also retires and sacks drivers on its own, which can clash with the market). Mails turn on or off after restarting the game.
 
 ## A season of Silly Season
 
@@ -126,7 +125,7 @@ The news comes to you without opening any menu:
 - **Your seat is never touched.** Your team-mate can change unless you turn on **Protect my team-mate**.
 - **The grid comes from your save:** at every Team HQ Silly Season reads who sits in each seat, so transfers made with
   the Career Mode Editor, other addons' line-ups and a season already under way are part of the market. In My Team your
-  own team shows in the hub and your team-mate is never signed by another team.
+  own team shows in the panel and your team-mate is never signed by another team.
 
 ### History mode: Progressive Career on the Swofty Seasons
 
@@ -149,8 +148,8 @@ In its careers Silly Season tells that story instead of writing its own:
 
 ### Press conferences
 
-After a few races the press asks you about the market. The PRESS banner tells you, the hub's Press page gets a mark and
-the question stays open for two races. Four kinds:
+After a few races the press asks you about the market. A card at Team HQ asks you, the
+panel keeps it under Your future, and the question stays open for two races. Four kinds:
 
 - **Your future:** commit to the team and your renewal is talked about; listen to offers and more teams show interest.
 - **Rumours about your team-mate:** say "he should go now" and a feud starts; he will look for a way out even under
@@ -158,7 +157,7 @@ the question stays open for two races. Four kinds:
 - **Your ideal team-mate:** pick one of three available drivers and the team will consider him for the seat.
 - **Other drivers' moves:** criticise a driver and a feud starts; he will never want to be your team-mate.
 
-Answer in the F7 hub (1, 2, 3, click or controller) or on the **Press conference** row of the Team HQ tab, after reading
+Answer on that card, in the F7 panel (1, 2, 3, click or controller) or on the **Press conference** row of the Team HQ tab, after reading
 the question in the "Press conference" report. F1 25's own press conferences only exist in Braking Point and the My
 Team intro, so this one is Silly Season's own.
 
@@ -193,7 +192,7 @@ Team intro, so this one is Silly Season's own.
 
 ### On track (needs UDP telemetry)
 
-With **On-track reputation** on (the default) and the game's **UDP Telemetry** turned on (Settings > Telemetry
+With **On-track reputation** on (experimental, off by default) and the game's **UDP Telemetry** turned on (Settings > Telemetry
 Settings > UDP Telemetry: On), Silly Season counts what happens in your races:
 
 - **Overtakes** raise a driver's form and value a little, and past half distance the season's best overtaker makes the
@@ -223,16 +222,19 @@ silly-season/
 ├── swofty.json            manifest: options, the Team HQ tab and the DLL
 ├── data/baseline.json     grids, academies, contracts and ratings (editable)
 ├── data/ui/               the overlay's own soft-shadow and glow textures (made by tools/make_ui_textures.py)
+├── data/fonts/            Sofia Sans (SIL Open Font License), cut down by tools/make_look_fonts.py
 ├── db/emails.json         mail groups in the game's inbox (made by tools/make_emails.py)
 ├── assets/lang.json       the mails' default texts
 ├── native/
 │   ├── silly_season.dll   the compiled plugin
-│   ├── build.bat          builds with MSVC; "test" also runs the simulations, "preview" draws the hub to SVG
+│   ├── build.bat          builds with MSVC; "test" also runs the simulations, "preview" draws the panel to SVG
 │   ├── include/           Swofty SDK (MIT), with a one-line MSVC patch
 │   ├── src/market.*       the market engine (plain C++, no game calls)
 │   ├── src/text.*         every text the player reads
-│   ├── src/plugin.cpp     the link to F1 25: events, seats, the hub, pop-ups and saving
-│   ├── src/hub.inl        the look of the F7 hub and the breaking-news banner
+│   ├── src/plugin.cpp     the link to F1 25: events, seats, the Team HQ tab, pop-ups and saving
+│   ├── src/kit.inl        what the panel and the overlays share
+│   ├── src/v13/           the F7 panel and everything that comes on screen
+│   ├── src/overlays.inl   which of them shows, and when
 │   └── tests/             sim_test.cpp (76 careers of 10 seasons with checks), overlay_preview.cpp
 └── tools/
     ├── extract_gamedb.py  reads a COPY of gamedatabases.2025.bin
@@ -259,7 +261,7 @@ You need Visual Studio 2022 or later with **Desktop development with C++**.
 ```
 native\build.bat                       builds native\silly_season.dll
 native\build.bat test                  also builds and runs the simulations
-native\build.bat preview <dir> [en|es] draws every hub page and the banner into SVG files
+native\build.bat preview <dir> [en|es] draws the whole panel and everything that comes on screen into SVG files
 ```
 
 To package:
@@ -310,8 +312,8 @@ exits 0 when there are no errors; `--strict` makes its warnings errors too.
 - **Context keys** like `"news_tag|OUT"` are the text `OUT` in the context `news_tag` (the same English word may
   need two translations). Translate the value as the text only: it carries no context.
 - **Spaces** at the start or end of a text stay (`" (since "` is glued to the next piece). Keep headlines about as long
-  as the English: the news panel fits about 44 characters, and `lang_check.py` warns about longer ones.
-- **Letters** outside Latin-1 (Cyrillic, ő, ğ, ŵ…) are drawn with a bundled font (Exo 2) in the F7 panel and the
+  as the English: a headline fits about 44 characters, and `lang_check.py` warns about longer ones.
+- **Letters** outside Latin-1 (Cyrillic, ő, ğ, ŵ…) are drawn with the bundled fonts (Sofia Sans) in the F7 panel and the
   addon's notices. The mails, the pop-ups and the lines in Team HQ's menu use the game's own font: it has the letters of
   Polish, German, Italian, Spanish and Welsh and most of Czech's, but almost no Cyrillic or Greek, so a language that
   needs those shows English there.
@@ -346,8 +348,8 @@ and say which game version you tried it in.
   had already read about turns into a "DEAL OFF" story.
 - **Who runs the market = Silly Season** empties the game's own retirement and sacking lists (the `career.market`
   record, experimental in Swofty). If something looks wrong, switch it to **The game** and restart.
-- **Banner and hub:** they use Swofty's experimental overlay. It draws with Frame Generation on since launcher 1.8.25.
-  If the F7 panel or the banner never shows on an NVIDIA card with DLSS, update the launcher to 1.8.38 or later.
+- **The panel and what comes on screen** use Swofty's experimental overlay. It draws with Frame Generation on since launcher 1.8.25.
+  If they never show on an NVIDIA card with DLSS, update the launcher to 1.8.38 or later.
 - **Stand-ins:** the Swofty core takes the regular driver off the grid while the reserve races and signs him again when
   he returns, so in the game's data his contract becomes a new one. Silly Season keeps the original contract. Turn off
   **Stand-ins** if you prefer.

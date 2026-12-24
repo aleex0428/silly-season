@@ -1,0 +1,418 @@
+// 1.3.0: every piece of the new look on three sheets, at five screens and with names and labels that are too long: what
+// tools\\clip_check.py --estricto reads. Included by overlay_preview.cpp:
+//   overlay_preview.exe <baseline.json> v13 <out dir>
+namespace {
+namespace sheet {
+// one of the overlays, as it stands in the globals
+void draw_sample(ov::Paint *p, v13::ShowKind kind, const ov::Input &in)
+{
+    switch (kind) {
+    case v13::ShowKind::band: band::draw(p); break;
+    case v13::ShowKind::interest: onscreen::interest(p); break;
+    case v13::ShowKind::press: onscreen::press(p, in); break;
+    case v13::ShowKind::yours: onscreen::yours(p); break;
+    case v13::ShowKind::story: onscreen::story(p); break;
+    case v13::ShowKind::strip: onscreen::deadline(p); break;
+    case v13::ShowKind::report: onscreen::report(p); break;
+    case v13::ShowKind::before: onscreen::before(p); break;
+    case v13::ShowKind::awards: onscreen::awards(p, in); break;
+    case v13::ShowKind::cover: onscreen::cover(p, in); break;
+    case v13::ShowKind::reveal: onscreen::reveal(p, in); break;
+    case v13::ShowKind::summary: onscreen::summary(p, in); break;
+    }
+}
+
+using namespace look;
+constexpr const char *kLong = "Wilhelmina van der Garde-H\xC3\xBClkenberg";
+constexpr uint32_t kBlue = 0x1668E3, kGreen = 0x1F8F6D, kTeal = 0x27D8C0, kGrey = 0xB9BEC2;
+
+void ground(const Stage &s) { ov::rect(s.p, s.left(), s.top(), s.right() - s.left(), s.bottom() - s.top(), kBlack); }
+
+void pieces(const Stage &s)
+{
+    ground(s);
+    ov::rect(s.p, 960, s.top(), s.right() - 960, 420 - s.top(), kWhite);
+    put(s, kMargin, 70, head(62), "The nine states");
+    put(s, 1000, 70, head(62, kBlack), "On white");
+    for (int i = 0; i < kStatusCount; ++i) {
+        const Status st = static_cast<Status>(i);
+        const float y = 150 + 58 * static_cast<float>(i % 5), x = i < 5 ? 0.0f : 420.0f;
+        status_label(s, kMargin + x, y, st, status_name(st), 26, 380);
+        status_label(s, 1000 + x, y, st, status_name(st), 26, 380, true);
+    }
+    status_label(s, kMargin + 420, 382, Status::negotiating, "Verhandlungen \xC3\xBC" "ber einen neuen Vertrag", 26, 380);
+    status_label(s, 1420, 382, Status::negotiating, "\xD0\x9F\xD0\xB5\xD1\x80\xD0\xB5\xD0\xB3\xD0\xBE\xD0\xB2\xD0\xBE\xD1\x80\xD1\x8B \xD0\xBE \xD0\xBD\xD0\xBE\xD0\xB2\xD0\xBE\xD0\xBC \xD0\xBA\xD0\xBE\xD0\xBD\xD1\x82\xD1\x80\xD0\xB0\xD0\xBA\xD1\x82\xD0\xB5", 26, 380, true);
+    // teams, tabs, unread
+    float x = kMargin + 8;
+    for (auto [code, col] : {std::pair{"MCL", 0xFF8000u}, {"FER", 0xE8002Du}, {"RBR", 0x2F5FC4u}, {"MER", kTeal}, {"AMR", kGreen}, {"HAA", kGrey}, {"WIL", kBlue}, {"MMWM", 0x45D24Au}})
+        x += tag(s, x, 480, code, col) + 14;
+    x += tag_none(s, x, 480, "None") + 30;
+    x += badge(s, x, 480, 7) + 12;
+    x += badge(s, x, 480, 412) + 40;
+    for (const char *t : {"Moves", "Timeline", "News"})
+        x += tab(s, x, 480, t, t[0] == 'T') + 32;
+    // controls
+    x = kMargin + 8;
+    x += button(s, x, 540, "See the details") + 12;
+    x += button(s, x, 540, "Follow", Button::white) + 12;
+    x += button(s, x, 540, "Compare teams", Button::quiet) + 12;
+    x += button(s, x, 540, "Hover", Button::main, false, true) + 40;
+    for (auto [k, w] : {std::pair{"A", "Open"}, {"LT RT", "Tab"}, {"F7", "Close"}})
+        x += key(s, x, 572, k, w) + 32;
+    // figures
+    bar(s, kMargin + 8, 650, 560, 44, 0.72f, ui::rgb(kBlue));
+    bar(s, kMargin + 8, 710, 560, 16, 0.31f, kWhite);
+    bar(s, kMargin + 8, 742, 560, 16, 0, kWhite);
+    change(s, 760, 672, 0.8f, 50);
+    change(s, 900, 672, -11.4f, 50);
+    change(s, 1000, 672, 0.02f, 50);
+    spark(s, 1080, 650, 740, 110, {84.2f, 84.6f, 84.3f, 85.1f, 85.8f, 85.4f, 86.3f, 86.9f, 87.2f, 87.1f, 88.2f, 89.0f});
+    notice(s, kMargin, 810, 860, Status::rejected, "The game\xE2\x80\x99s grid can\xE2\x80\x99t be read", "Nothing has been changed in your career. Go to Team HQ and open the panel again.");
+    notice(s, 1012, 810, 860, Status::unavailable, "In dieser Karriere gibt es keinen Transfermarkt", "Silly Season doesn\xE2\x80\x99t work with Old_Progressive seasons. It works with Progressive Career.");
+}
+
+void front(const Stage &s)
+{
+    ground(s);
+    const float h = 650, at = h, seam_x = 1168;
+    ov::gradient(s.p, s.left(), s.top(), s.right() - s.left(), h - s.top(), ui::rgb(kBlue), ui::shade(ui::rgb(kBlue), 0.45f), false);
+    {
+        const float top = lean_x(seam_x, at, s.top()), foot = seam_x;
+        const float pts[8] = {top, s.top(), s.right(), s.top(), s.right(), h, foot, h};
+        ov::polygon(s.p, pts, 4, ui::shade(ui::rgb(kGreen), 0.7f));
+    }
+    stripes(s, 60, s.top(), h - s.top(), 5, 200, 70);
+    split_letters(s, 1230, 385, 560, "S\xC3\x89\xC3\x9C", 0x9CC4FF57, kWhite, seam_x, at);
+    seam(s, seam_x, at, s.top(), h);
+    seam(s, seam_x - 30, at, s.top(), h, 10, 0xFFFFFF80);
+    status_mark(s, kMargin + 14, 350, 14, Status::confirmed, kWhite, 0x0A3F98FF);
+    put(s, kMargin + 40, 350, body(27, kWhite, kLeft, true), "Confirmed after Round 12");
+    put(s, kMargin, 440, head(138), "Sainz signs for", 900);
+    put(s, kMargin, 562, head(138), "Aston Martin", 900);
+    put(s, kW - kMargin, 560, body(27, kWhite, kRight, true), "2026 to 2028");
+    put(s, kW - kMargin, 594, body(27, kWhite, kRight), "He takes the seat Alonso leaves");
+    letters(s, 330, 860, 380, "HAD", status_colour(Status::rumour), status_solid(Status::rumour));
+    letters(s, 960, 860, 380, "RUS", kWhite, status_solid(Status::pending));
+    letters(s, 1600, 860, 380, "\xC5\x81\xC3\x96\xD0\x96", status_colour(Status::negotiating), false);
+}
+
+void page(const Stage &s)
+{
+    ground(s);
+    slab(s, 1200, 92, s.bottom(), kBlue, "WIL");
+    put(s, kMargin, 160, head(96), "Market");
+    struct Row { const char *who, *from, *to; uint32_t a, b; Status st; const char *say; const char *pct; };
+    const Row rows[] = {{"You", "HAA", "WIL", kGrey, kBlue, Status::negotiating, "Negotiating", "72%"}, {"Carlos Sainz", "WIL", "AMR", kBlue, kGreen, Status::confirmed, "Confirmed", "100%"},
+                        {kLong, "MER", "MER", kTeal, kTeal, Status::pending, "\xC3\x9C" "bereinkunft erzielt", "94%"}, {"Andrea Kimi Antonelli", nullptr, "MER", 0, kTeal, Status::cancelled, "Cancelled", "Closed"}};
+    float y = 232;
+    for (int i = 0; i < 4; ++i) {
+        const Row &r = rows[i];
+        const bool on = i == 0;
+        const float h = on ? 112.0f : 72.0f, cy = y + h / 2;
+        const uint32_t ink = on ? kBlack : kWhite;
+        if (on)
+            ov::rect(s.p, s.left(), y, 1178 - s.left(), h, kWhite);
+        else
+            rule(s, s.left(), y, 1178 - s.left());
+        put(s, kMargin, cy, head(on ? 84.0f : 44.0f, ink), r.who, 320, 30);
+        if (r.from)
+            tag(s, 402, cy, r.from, r.a);
+        else
+            tag_none(s, 402, cy, "None");
+        tag(s, 502, cy, r.to, r.b);
+        status_label(s, 600, cy, r.st, r.say, 26, 215, on);
+        put(s, 840, cy, body(25, ink), "2026\xE2\x80\x93" "2027", 150);
+        put(s, 1168, cy, head(on ? 70.0f : 42.0f, ink, kRight), r.pct, 170);
+        y += h;
+    }
+    const float right = kW - kMargin;
+    put(s, right, 160, body(26, status_colour(Status::negotiating), kRight, true), "Negotiating");
+    put(s, right, 240, head(104, kWhite, kRight), "You to", 400, 50);
+    put(s, right, 332, head(104, kWhite, kRight), "Aston Martin Aramco", 440, 50);
+    button(s, 1340, 922, "See the details");
+}
+
+void all(const std::filesystem::path &dir)
+{
+    std::filesystem::create_directories(dir);
+    struct Size { float w, h; const char *name; };
+    for (Size z : {Size{1920, 1080, "1080"}, Size{1280, 720, "720"}, Size{2560, 1440, "1440"}, Size{3840, 2160, "2160"}, Size{3440, 1440, "219"}, Size{1280, 1024, "54"}}) {
+        preview::W = z.w;
+        preview::H = z.h;
+        const std::pair<const char *, void (*)(const Stage &)> sheets[] = {{"pieces", pieces}, {"front", front}, {"page", page}};
+        for (auto [name, draw] : sheets) {
+            preview::begin();
+            {
+                Stage s(reinterpret_cast<ov::Paint *>(1));
+                draw(s);
+            }
+            preview::save(dir / (std::string(name) + "_" + z.name + ".svg"));
+        }
+    }
+    std::printf("the new look: %d sheets\n", 18);
+}
+
+// the pages and the bands as the game draws them, over a market the engine played: overlay_preview.exe <baseline> home
+// <lang> <rounds> <dir>
+void pages(const std::filesystem::path &dir, const std::string &lang)
+{
+    std::filesystem::create_directories(dir);
+    const auto past = std::chrono::steady_clock::now() - std::chrono::seconds(2);
+    ov::Paint *const p = reinterpret_cast<ov::Paint *>(1);
+    const OverlayData plain = g_ov;
+    auto size = [](float w, float h) {
+        preview::W = w;
+        preview::H = h;
+    };
+    auto shot = [&](const std::string &name) { // twice: the first frame decides what is picked
+        ov::Input in;
+        for (int i = 0; i < 2; ++i) {
+            preview::begin();
+            board::draw(p, in, 1.0f);
+        }
+        preview::save(dir / (lang + "_" + name + ".svg"));
+    };
+    auto page = [&](const std::string &name, int front, int picked = board::kNothing) {
+        board::reset();
+        board::opened();
+        g_ov.home.front = front ? board::sample_front(g_ov.lang, front) : plain.home.front;
+        board::front_at = past;
+        if (picked != board::kNothing) {
+            preview::begin();
+            board::draw(p, ov::Input{}, 1.0f);
+            board::focus = picked;
+        }
+        shot(name);
+    };
+    auto tab = [&](const std::string &name, int section, int at, int cur = 0, int filter = 0) {
+        board::reset();
+        board::opened();
+        board::go(section, at);
+        board::lists[board::page_key()].filter = filter;
+        if (cur) {
+            preview::begin();
+            board::draw(p, ov::Input{}, 1.0f);
+            board::focus = board::kRows + cur;
+            board::by_keys = true;
+        }
+        shot(name);
+    };
+    const char *names[7][5] = {{}, {"moves", "timeline", "news"}, {"overview", "press", "career"}, {"drivers", "teams", "next", "contracts", "standings"}, {"shortlist", "f2", "free"}, {"season", "records", "awards"}};
+    auto every = [&](const std::string &before) {
+        for (int s = 1; s < 6; ++s)
+            for (int i = 0; i < board::kTabs[s].count; ++i)
+                tab(before + names[s][i], s, i, (s == 3 && i < 2) || (s == 1 && i != 1) || s == 4 ? 3 : 0);
+    };
+    // the bell: all of it, one picked further down, by a group, nothing left to read, a filter with nothing
+    auto bell = [&](const std::string &name, int row = 0, int group = 0, bool all = false, const std::string &driver = {}) {
+        board::reset();
+        board::opened();
+        board::open_bell(0);
+        board::looking.group = group;
+        board::looking.all = board::looking.all || all;
+        board::looking.driver = board::looking.driver_name = driver;
+        if (row) {
+            preview::begin();
+            board::draw(p, ov::Input{}, 1.0f);
+            board::focus = board::kRows + row;
+            board::by_keys = true;
+        }
+        shot(name);
+    };
+    bell("bell");
+    bell("bell_all", 9, 0, true);
+    bell("bell_rumours", 1, 4, true);
+    bell("bell_you", 0, 1, true);
+    bell("bell_nothing", 0, 0, true, "nobody");
+    {
+        const v13::UiNotices was = g_ov.notices;
+        for (v13::UiNotice &n : g_ov.notices.list)
+            n.unread = false;
+        g_ov.notices.count();
+        board::reset();
+        board::opened();
+        board::open_bell(0);
+        board::looking.all = false;
+        shot("bell_read");
+        g_ov.notices = was;
+    }
+    page("home", 0);
+    page("home_signing", 1, board::kNews + 1);
+    page("home_rumour", 2, board::kSide);
+    page("home_retirement", 3, board::kFront);
+    page("home_you", 4);
+    page("home_quiet", 5);
+    every("");
+    tab("audit", 3, 2);
+    board::against_game = true;
+    g_at_hq = true;
+    shot("audit");
+    g_at_hq = false;
+    // the cards, on a driver with everything to say
+    auto card = [&](const std::string &name, int kind, const std::string &id) {
+        board::reset();
+        board::opened();
+        ui4::modal = 0;
+        ui4::modal_back.clear();
+        ui4::open_card(kind, id);
+        ui4::modal_at = past;
+        shot(name);
+        ui4::modal = 0;
+        ui4::modal_back.clear();
+    };
+    if (g_ov.drivers.size() > 4 && !g_ov.team_cards.empty()) {
+        std::string busy = g_ov.drivers[2].id;
+        for (const v13::UiMoveRow &m : g_ov.pages.moves)
+            if (m.status == Status::confirmed && !m.you)
+                busy = m.driver_id;
+        card("card", ui4::K_DRIVER, busy);
+        card("card_you", ui4::K_DRIVER, board::player_id());
+        if (UiDriverCard *c = const_cast<UiDriverCard *>(g_ov.card(busy))) {
+            const UiDriverCard was = *c;
+            c->wants_out = c->pressure = c->feud = true;
+            c->clause = 5;
+            c->backing = 25;
+            c->t_on = true;
+            c->t_rounds = 12, c->t_overtakes = 104, c->t_incidents = 12, c->t_failures = 3;
+            for (int i = 0; i < 5; ++i)
+                c->path.push_back({g_ov.year - 5 + i, "Racing Bulls", "RB", 0x6C8CFF});
+            c->awards = {"Champion 2024", "Rookie of the year 2020", "Champion 2025"};
+            card("card_full", ui4::K_DRIVER, busy);
+            *c = was;
+        }
+        if (!g_ov.f2.empty())
+            card("card_f2", ui4::K_DRIVER, g_ov.f2.front().id);
+        card("team", ui4::K_TEAM, g_ov.team_cards[4].id);
+        card("team_first", ui4::K_TEAM, g_ov.team_cards[0].id);
+        card("compare", board::kCompareDrivers, board::player_id() + "|" + busy);
+        card("compare_teams", board::kCompareTeams, g_ov.team_cards[0].id + "|" + g_ov.team_cards[2].id);
+        ui4::open_search();
+        ui4::gquery = "le";
+        ui4::modal_at = past;
+        shot("search");
+        ui4::gquery = "zzz";
+        shot("search_none");
+        ui4::modal = 0;
+    }
+    // what the white panel can say
+    using Go = v13::UiYou::Go;
+    auto T = [&](const char *en) { return std::string(tr(g_ov.lang, en)); };
+    g_ov.home.you = {Go::press, Status::pending, T("Press conference"), T("The press is waiting"),
+                     plain.press_question.empty() ? ss::text::q_future(g_ov.lang, 0, "Red Bull Racing") : plain.press_question, T("Answer")};
+    g_ov.home.seats_moving = false;
+    page("home_press", 1);
+    g_ov.home.you = {Go::future, Status::negotiating, T("Interest in you"), home13::words(tr(g_ov.lang, "%1 want you"), "Red Bull Racing"),
+                     strf(tr(g_ov.lang, "Interest: %d%%."), 88) + " " + T("They have a seat open for next season."), T("See the details")};
+    g_ov.home.endings.clear();
+    page("home_keen", 4);
+    g_ov.home.you = {Go::future, Status::pending, T("Your future"), T("Your contract ends this year"), T("No team is asking about you now."), T("See the details")};
+    page("home_ends", 5);
+    // nothing at all, and Progressive before its year is read
+    g_ov = OverlayData{};
+    g_ov.lang = plain.lang;
+    g_ov.year = plain.year;
+    g_ov.home = home13::build_home(ss::State{}, ss::Settings{}, g_ov);
+    page("home_empty", 0);
+    bell("bell_empty");
+    every("empty_");
+    g_ov.no_market = true;
+    page("no_market", 0);
+    g_ov.no_market = false;
+    g_ov = plain;
+    g_ov.waiting_year = true;
+    page("home_waiting", 0);
+    g_ov.waiting_year = false;
+    g_ov.pages.hide_contracts = g_ov.real = true;
+    tab("real_contracts", 3, 3);
+    tab("real_drivers", 3, 0);
+    g_ov = plain;
+    g_ov.press_pending = false;
+    tab("press_none", 2, 1);
+    g_ov = plain;
+    g_ov.notices.unread = 134;
+    for (int i = 0; i < 6; ++i) { // the header's status
+        g_ov.open_seats = i == 0 ? 3 : 0;
+        g_ov.finalised = i == 1 || i == 2;
+        g_ov.real = i == 2 || i == 3;
+        g_ov.deadline = i == 4 ? 1 : i == 5 ? 2 : 0;
+        page("status_" + std::to_string(i), 1);
+    }
+    g_ov = plain;
+    // the bands
+    auto show = [&](const std::string &name, const v13::UiBand &b) {
+        band::now = b;
+        band::at = past;
+        preview::begin();
+        band::draw(p);
+        preview::save(dir / (lang + "_" + name + ".svg"));
+    };
+    v13::UiBand b = board::sample_band(g_ov.lang);
+    show("band", b);
+    b.title = home13::words(tr(g_ov.lang, "%1 stays at %2"), "van der Garde-H\xC3\xBClkenberg", "Red Bull Racing");
+    b.letters = "MMW";
+    b.from = b.to = 0xB9BEC2;
+    show("band_long", b);
+    b.compact = true;
+    show("band_small", b);
+    // every other one, half a second in; and the long moments, further on
+    auto still = [&](const std::string &name, auto &&draw) {
+        ov::Input in;
+        ovl::at = ui4::reveal_at = ui4::widget_at = past;
+        for (int i = 0; i < 2; ++i) { // the awards start over on the first
+            preview::begin();
+            draw(in);
+        }
+        preview::save(dir / (lang + "_" + name + ".svg"));
+    };
+    const OverlayData before_samples = g_ov;
+    using ovl::Show;
+    auto one = [&](const std::string &name) { // the sample B shows on Home
+        const UiShow w = board::sample_show();
+        ovl::alert = w.alert, ovl::strip = w.strip, ovl::story = w.story, shows::review = w.story;
+        shows::stakes = g_ov.before;
+        ovl::press_answered = -1;
+        band::now = w.band, band::at = past;
+        still(name, [&](const ov::Input &in) {
+            draw_sample(p, w.kind, in);
+        });
+    };
+    for (int corner = 0; corner < 3; ++corner) {
+        g_ov.corner = corner;
+        g_ov.overlay_size = corner;
+        for (const char *name : {"signing", "retirement", "standin", "keen", "cooled", "press", "yours", "story", "deadline", "report", "before", "awards", "cover", "summary"})
+            one(std::string("on") + std::to_string(corner) + "_" + name);
+        still("on" + std::to_string(corner) + "_widget", [&](const ov::Input &) { onscreen::widget(p); });
+    }
+    g_ov = before_samples;
+    still("on_widget_real", [&](const ov::Input &) { onscreen::widget(p); });
+    still("on_reveal", [&](const ov::Input &in) { onscreen::reveal(p, in); });
+    g_ov.before = home13::build_before(g_state, ss::Settings{}, g_ov);
+    shows::stakes = g_ov.before;
+    if (g_ov.before.id)
+        still("on_before_real", [&](const ov::Input &) { onscreen::before(p); });
+    g_ov.report = {5, 12, 24, 6, 4, 2, 3, 86.2f, -1.4f, {"A SECOND HEADLINE OF THE ROUND, WHICH IS QUITE LONG", "AND A THIRD"}, 7, "talks", "THE STORY OF THE ROUND, WITH A LONG HEADLINE AND TWO NAMES", ""};
+    still("on_report_real", [&](const ov::Input &) { onscreen::report(p); });
+    still("on_report_market", [&](const ov::Input &) { ovl::at = past - std::chrono::seconds(8); onscreen::report(p); });
+    g_ov = before_samples;
+    // every screen
+    struct Size { float w, h; const char *name; };
+    for (Size z : {Size{1280, 720, "720"}, Size{2560, 1440, "1440"}, Size{3840, 2160, "2160"}, Size{3440, 1440, "219"}, Size{1280, 1024, "54"}}) {
+        size(z.w, z.h);
+        page(std::string("size_") + z.name, 1);
+        if (lang == "en" || lang == "de") {
+            tab(std::string("size_drivers_") + z.name, 3, 0, 14);
+            tab(std::string("size_teams_") + z.name, 3, 1, 3);
+            tab(std::string("size_next_") + z.name, 3, 2);
+        }
+        show(std::string("bandsize_") + z.name, board::sample_band(g_ov.lang));
+    }
+    size(1920, 1080);
+    if (!preview::no_glyph.empty()) {
+        std::printf("letters missing:");
+        for (uint32_t c : preview::no_glyph)
+            std::printf(" U+%04X", c);
+        std::printf("\n");
+    }
+}
+} // namespace sheet
+} // namespace

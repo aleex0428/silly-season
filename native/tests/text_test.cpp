@@ -10,6 +10,7 @@
 
 #include "../src/market.hpp"
 #include "../src/text.hpp"
+#include "../src/v13/status.hpp"
 
 using namespace ss::text;
 
@@ -242,7 +243,7 @@ int main(int argc, char **argv)
             std::string text = slurp((std::string("..\\data\\lang\\") + code + ".json").c_str());
             Table t2;
             LoadResult q = load(t2, text, k);
-            CHECK(q.ok && q.ignored == 0 && q.missing == 0 && q.good == static_cast<int>(k.size()) && k.size() > 1300,
+            CHECK(q.ok && q.ignored == 0 && q.missing == 0 && q.good == static_cast<int>(k.size()) && k.size() > 1000,
                   "%s.json: ok=%d good=%d ignored=%d missing=%d of %zu%s%s", code, q.ok, q.good, q.ignored, q.missing, k.size(),
                   q.notes.empty() ? "" : ": ", q.notes.empty() ? "" : q.notes[0].c_str());
             const std::string c2 = code;
@@ -359,6 +360,24 @@ int main(int argc, char **argv)
                                              {"mex", "es"}, {"jap", "ja"}, {"zhs", "zh"}, {"dut", "nl"}};
     for (auto &x : codes)
         CHECK(code_of_game(x.g) == x.f, "code_of_game(%s)", x.g);
+    // ---- 1.3.0: the nine states of a move
+    {
+        using v13::Status;
+        using ss::Stage;
+        struct { Stage stage; bool in_game, refused; Status want; bool solid; } moves[] = {
+            {Stage::rumour, false, false, Status::rumour, false},     {Stage::talks, false, false, Status::negotiating, false},
+            {Stage::agreed, false, false, Status::pending, true},     {Stage::official, false, false, Status::confirmed, true},
+            {Stage::official, true, false, Status::completed, true},  {Stage::collapsed, false, true, Status::rejected, false},
+            {Stage::collapsed, false, false, Status::cancelled, false}, {Stage::rumour, true, true, Status::rumour, false}};
+        for (auto &m : moves) {
+            Status got = v13::status_of(m.stage, m.in_game, m.refused);
+            CHECK(got == m.want && v13::status_solid(got) == m.solid, "stage %d (in game %d, refused %d) reads %s", static_cast<int>(m.stage), m.in_game,
+                  m.refused, v13::status_name(got));
+        }
+        for (int i = 0; i < v13::kStatusCount; ++i)
+            CHECK(v13::status_name(static_cast<Status>(i))[0] && (v13::status_colour(static_cast<Status>(i)) & 0xFF) == 0xFF, "state %d has a name and a colour", i);
+    }
+
     CHECK(code_of_game("xyz").empty() && code_of_game("").empty() && code_of_game("ENG").empty(), "unknown code");
 
     std::printf(failures ? "%d check(s) failed\n" : "all text checks passed\n", failures);

@@ -432,8 +432,6 @@ void refresh_game_identities()
     for (db::Result r = db::open("entrants.teams", &row); r == db::Result::ok; r = db::step(&row))
         if (const char *id = db::row_name(&row); id)
             if (ss::Team *team = g_state.team(id)) {
-                if (std::string key = game_pool::field(row, "timing_tower_texture_path"); !key.empty())
-                    g_badge_refs[team->id] = "#overrides.osd.timing_tower.team_badges_hud." + key;
                 if (g_real_career)
                     continue;
                 std::string name = game_pool::display_text(game_pool::field(row, "display_name"));

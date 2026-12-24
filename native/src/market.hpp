@@ -332,6 +332,9 @@ struct State {
     // History mode: a career whose line-ups follow the real seasons (Progressive Career on the Swofty Seasons).
     // The market doesn't plan next season's grid: the real one is told through the season, move by move.
     bool real = false;
+    // 1.3.0: Progressive's "Single season": the same real year every season, and the game moves the drivers. Never `real`:
+    // the market observes, as in My Team
+    bool single = false;
     struct RealMove {
         std::string driver, from, to, kind; // transfer, promotion, comeback, retirement, left
         int until = 0;                      // the new contract's last season, from the data
@@ -440,6 +443,25 @@ struct State {
     int seen_news = 0;                // the player has read up to this id (menu, panel)
     int banner_news = 0;              // the overlay banner has shown up to this id
     int preview_year = 0;             // the season preview was written for this year
+
+    // 1.3.0: the bell: what the player has read, one by one. The market never looks at it: whether a story could have
+    // been seen (and can't be taken back any more) is still seen_news and NewsItem::shown.
+    struct Notices {
+        int read_to = -1;       // the news up to this id are read, the later ones aren't; -1: a save from before (seen_news)
+        std::set<int> flipped;  // but these, the other way round
+        // what isn't a story of the market: a team that starts or stops wanting him
+        struct Own {
+            int id = 0; // below 0: never a news item's
+            int year = 0, round = 0;
+            std::string kind, team; // keen, cooled
+            int value = 0;          // its interest then
+            bool read = false;
+        };
+        std::vector<Own> own;
+        int next_own = 1;
+        int before = 0; // the race whose "before" report was shown: season * 100 + round
+    };
+    Notices notices;
 
     // the texts of the game's inbox mails (lng keys the plugin overrides)
     struct Mail {
@@ -590,7 +612,8 @@ std::string report_stock(const State &st, const Settings &s);
 // Unseen news items allowed by the filter, oldest first; marks them shown. Joined into one popup body.
 std::vector<NewsItem> take_news(State &st, const Settings &s, size_t max);
 
-// Breaking news for the overlay banner (official signings, retirements, sackings), oldest first.
+// The official news not told yet (signings, retirements, sackings), oldest first: the simulations take them as the screen
+// did until 1.2.10 (v13/notices_data.inl does it now).
 std::vector<NewsItem> take_breaking(State &st, size_t max);
 
 // Shows every news item and the press question in this language (each is stored in both).
@@ -617,6 +640,15 @@ struct GameWords {
 // News the player hasn't read in the menu or the panel.
 int unread(const State &st);
 void mark_seen(State &st);
+
+// 1.3.0 (notices.inl): what the player has read. `notices_start` begins to keep it (what the panel had shown before
+// counts as read); until then it is seen_news.
+void notices_start(State &st);
+bool notice_unread(const State &st, int id);
+void notice_mark(State &st, int id, bool read);
+void notices_read_all(State &st);
+// a team that starts (keen) or stops (cooled) wanting him: its id, or 0 when this round already told it
+int add_own_notice(State &st, const std::string &kind, const std::string &team, int value);
 
 // The season's opening item: seats in play, contract years. Once per season.
 void season_preview(State &st, const Settings &s);

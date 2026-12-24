@@ -18,14 +18,16 @@ using rd::u16;
 using rd::u32;
 using rd::u8;
 
-// statistic ids of the game's driver statistics (the info stat ids)
+// the five statistics, in our order, and the game's own number of each (its database, driver_statistics_info, and the
+// SDK's set_driver_ratings). Until 1.3.0 focus was read as 2, which is none of them: 25 for everybody
+constexpr uint16_t kGameStat[5] = {0, 1, 5, 3, 4};
 constexpr uint16_t kExperience = 0, kRacecraft = 1, kFocus = 2, kAwareness = 3, kPace = 4;
 
 struct Reading {
     uint32_t stat = 0;  // the driver's stat id
     uint8_t kind = 0;   // the entry's kind byte
     float overall = 0;
-    float v[5] = {0, 0, 0, 0, 0}; // by statistic id
+    float v[5] = {0, 0, 0, 0, 0}; // in our order (kExperience...)
 };
 
 using OverallFn = float (*)(void *self, void *data, const uint32_t *driver, bool round);
@@ -90,6 +92,22 @@ uint32_t call_length(LengthFn f, void *time)
     }
 }
 
+// a driver's five statistics; false when the game's getter gives something that can't be one of the four the market
+// needs. Focus only shows on the cards: without it, 0
+bool read_stats(GetStatFn get, void *self, void *data, uint32_t key, const uint8_t *ctx, float x, bool patched, Reading &r)
+{
+    for (uint16_t i = kExperience; i <= kPace; ++i) {
+        const uint16_t info = kGameStat[i];
+        r.v[i] = call_get(get, self, data, &key, &info, ctx, x, patched);
+        if (!std::isfinite(r.v[i]) || r.v[i] < 0 || r.v[i] > 100) {
+            if (i != kFocus)
+                return false;
+            r.v[i] = 0;
+        }
+    }
+    return true;
+}
+
 void *component_by(const char *desc_id)
 {
     uintptr_t desc = resolve(desc_id);
@@ -150,11 +168,7 @@ bool read_all(std::vector<Reading> &out, std::string &why)
         float x = f ? 0.0f : progress;
         r.overall = call_overall(overall, self, data, &key);
         bool ok = std::isfinite(r.overall) && r.overall > 0 && r.overall <= 100;
-        for (uint16_t info = kExperience; info <= kPace && ok; ++info) {
-            r.v[info] = call_get(get, self, data, &key, &info, ctx, x, patched);
-            ok = std::isfinite(r.v[info]) && r.v[info] >= 0 && r.v[info] <= 100;
-        }
-        if (ok)
+        if (ok && read_stats(get, self, data, key, ctx, x, patched, r))
             out.push_back(r);
         else
             ++bad;

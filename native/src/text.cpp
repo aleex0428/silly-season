@@ -117,7 +117,12 @@ unsigned capital(unsigned c)
 std::string who(const std::string &name)
 {
     size_t sp = name.find_last_of(' ');
-    return upper(sp == std::string::npos ? name : name.substr(sp + 1));
+    if (sp == std::string::npos)
+        return upper(name);
+    // 1.3.0: "di Resta" and "van der Garde", not "Resta" and "Garde": the small words before it are his surname too
+    for (size_t at; sp > 0 && (at = name.find_last_of(' ', sp - 1)) != std::string::npos && name[at + 1] >= 'a' && name[at + 1] <= 'z';)
+        sp = at;
+    return upper(name.substr(sp + 1));
 }
 
 std::string where(const std::string &team) { return upper(team); }

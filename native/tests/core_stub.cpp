@@ -5,7 +5,7 @@
 
 static uint32_t g_pause = 0;
 
-extern "C" __declspec(dllexport) uint32_t SwoftyCoreOverlayVersion(void) { return 3; }
+extern "C" __declspec(dllexport) uint32_t SwoftyCoreOverlayVersion(void) { return 7; }
 // the SDK only asks whether these exist (the tables themselves come through the SwoftyApi the test hands the addon)
 extern "C" __declspec(dllexport) const void *SwoftyCoreHooks(void) { return nullptr; }
 extern "C" __declspec(dllexport) const void *SwoftyCoreServices(void) { return nullptr; }

@@ -14,7 +14,7 @@
       "steps": [{ "wait": { "log": "\\[silly-season\\] ready: version .*, market " }, "timeout_s": 180 }],
       "assert": [
         { "log": "\\[silly-season\\] baseline: ok" },
-        { "log": "\\[silly-season\\] overlay: banner and F7 panel ok" },
+        { "log": "\\[silly-season\\] overlay: panel and bands ok" },
         { "no_crash": true }
       ]
     },

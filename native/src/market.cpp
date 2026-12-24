@@ -3130,6 +3130,8 @@ void scout_news(State &st, const Settings &s, int round, double progress)
 #include "phase6.inl"
 // 1.1.0, from player reports: refused seats at the new season, observer careers (My Team)
 #include "phase7.inl"
+// 1.3.0: what the player has read (the bell)
+#include "notices.inl"
 
 void complete_round(State &st, const Settings &s, int round, int rounds)
 {
@@ -4065,6 +4067,8 @@ Value to_json(const State &st)
     for (const auto &[team, pair] : st.next_grid)
         next[team] = Value::array({pair[0], pair[1]});
     v["real"] = st.real;
+    if (st.single)
+        v["single"] = true;
     Value &real_moves = v["real_moves"];
     real_moves = Value::array();
     for (const State::RealMove &m : st.real_moves)
@@ -4097,6 +4101,7 @@ Value to_json(const State &st)
     v["seen_news"] = st.seen_news;
     v["banner_news"] = st.banner_news;
     v["preview_year"] = st.preview_year;
+    save_notices(st, v);
     auto mail = [](const State::Mail &m) { return Value::object({{"subject", m.subject}, {"body", m.body}}); };
     v["mail_preview"] = mail(st.mail_preview);
     v["mail_radar"] = mail(st.mail_radar);
@@ -4460,6 +4465,7 @@ bool from_json(State &st, const Value &v)
         for (const auto &[team, pair] : *next)
             out.next_grid[std::string(team)] = {std::string(pair[0].as_string()), std::string(pair[1].as_string())};
     out.real = v["real"].as_bool();
+    out.single = v["single"].as_bool();
     if (const json::Array *moves = v["real_moves"].if_array())
         for (const Value &o : *moves)
             out.real_moves.push_back({std::string(o["driver"].as_string()), std::string(o["from"].as_string()),
@@ -4636,6 +4642,7 @@ bool from_json(State &st, const Value &v)
     for (NewsItem &n : out.news)
         if (n.id <= 0)
             n.id = out.next_news_id++;
+    load_notices(out, v["notices"]);
     st = std::move(out);
     return true;
 }

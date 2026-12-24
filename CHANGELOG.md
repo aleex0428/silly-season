@@ -1,3 +1,32 @@
+# 1.3.0
+
+A new look for everything you see. The market itself plays exactly as in 1.2.10, and your careers go on as they were.
+
+Added
+- **A new F7 panel, designed from scratch.** Home opens with the story of the moment, told big, next to your own situation. Six sections (Home, Market, Your future, Grid, Scouting and Archive) replace the 18 pages, with bigger letters and each team's colour. Signings, renewals, talks and rumours always show their state, and what isn't certain is drawn in outline.
+- **Notifications.** A bell in the panel (N, or Y on a controller) keeps every story, with filters, and you choose what counts as read. The Team HQ tab counts the same ones.
+- **One thing at a time on screen.** Signings, retirements, press questions, teams that want you, reports, awards and the rest have a new look and wait their turn, the most important first. At most three stories a visit besides your own; the rest stay on the bell.
+- **Reports around each race.** After a race, what changed for you and in the market; on a later visit, what is at stake before the next one.
+- **The market's summary** on a full screen when next season's grid is settled.
+- **Compare two drivers or two teams** (C on a card or on the Grid pages).
+- **Three new settings:** News on screen (important, everything, only mine or nothing), Where it shows and Size on screen.
+- **Progressive's "Single season" careers.** There the game's own driver market moves the drivers every year. Silly Season now tells those moves, and no longer announces the real signings of a season that never comes.
+
+Fixed
+- **Focus showed 25 for every driver** on the driver cards. It now shows the game's own figure.
+- **The panel stayed open** if you opened it with a session paused and then restarted or left the session.
+- **The wrong driver in what happens on track.** The game's telemetry cuts long driver numbers short, so a driver added by another addon could be taken for somebody else (Gutiérrez for Hadjar, for example).
+- **Surnames with small words** are whole in the headlines: DI RESTA, VAN DER GARDE.
+- **The controller's B button** closes the panel without reaching the game, with Swofty Launcher 1.13.18 or later. On older launchers, close it with the keyboard.
+
+Changed
+- **Panel size** and **Bombshell signing cards** are gone: the panel fills the screen, and big signings come as bands like the others.
+- The panel has its own letters (Sofia Sans, SIL Open Font License) in every language.
+
+Good to know
+- Old_Progressive seasons and Progressive's My Team have no market; the panel now says so instead of showing nothing.
+- If you go back to 1.2.10, your career loads as usual.
+
 # 1.2.10
 
 Fixed

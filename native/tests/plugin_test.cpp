@@ -1314,6 +1314,31 @@ game_ratings::Reading reading(uint8_t kind, uint32_t stat, float overall, float 
     return r;
 }
 
+// 1.3.0 (seen in the game: every driver's focus was 25): the game's own numbers for its statistics are 0, 1, 3, 4 and 5
+// (its database, driver_statistics_info); 2 is none of the five
+float fake_stat(void *, void *, const uint32_t *, const uint16_t *info, const uint8_t *, float, bool, bool, bool)
+{
+    static const float by_id[] = {72, 92, 25, 86, 87, 64};
+    return *info < 6 ? by_id[*info] : NAN;
+}
+float fake_stat_no_focus(void *, void *, const uint32_t *, const uint16_t *info, const uint8_t *, float, bool, bool, bool)
+{
+    return *info == 5 ? NAN : 80.0f;
+}
+void game_statistics()
+{
+    using namespace game_ratings;
+    begin("the game's five statistics, each by its own number");
+    const uint8_t ctx[16] = {};
+    Reading r;
+    check(read_stats(&fake_stat, nullptr, nullptr, 7u << 16, ctx, 0, false, r), "they read");
+    check(r.v[kExperience] == 72 && r.v[kRacecraft] == 92 && r.v[kAwareness] == 86 && r.v[kPace] == 87, "experience, racecraft, awareness and pace");
+    check(r.v[kFocus] == 64, "focus: " + std::to_string(r.v[kFocus]));
+    Reading q;
+    check(read_stats(&fake_stat_no_focus, nullptr, nullptr, 7u << 16, ctx, 0, false, q) && q.v[kFocus] == 0 && q.v[kPace] == 80, "without a focus the other four still count");
+    end();
+}
+
 // 1.2.7 (the same report: 85 in Silly Season, 99 in the game): a created driver's key is his own kind with a small
 // number, and a stock driver has that number too (his was 2, Daniel Ricciardo's). His ratings are his key's.
 void created_driver_ratings(::fake::Game &g, const json::Value &baseline)
@@ -1662,6 +1687,191 @@ RealRows real_rows(::fake::Game &g, int year, const std::string &human)
     return out;
 }
 
+// 1.3.0 (a player's report: a 2013 career's news signs a driver and another one turns up). Progressive's "Single season"
+// plays the same year every season and leaves the driver market to the game: no real season comes next
+void progressive_single_season(::fake::Game &g, const json::Value &baseline)
+{
+    begin("Progressive's Single season: the game moves the drivers, and no real signing of another year is told");
+    if (!load_real_data()) {
+        std::printf("  (Progressive Career on the Swofty Seasons isn't installed: skipped)\n");
+        end();
+        return;
+    }
+    // told: Progressive's own list of careers says it; else the second season does, when the grid is the same year's again
+    for (bool told : {true, false}) {
+        g_single_season_test = told ? 1 : -1;
+        Career c(g, baseline, "f1_career_2026", told ? "f1_career_sw_progressive.driver_career:{single-told}" : "f1_career_sw_progressive.driver_career:{single-seen}", "lewis_hamilton");
+        c.group = kRealGroup;
+        real_rows(g, 2013, "lewis_hamilton");
+        g.rounds = 19;
+        c.load();
+        c.enter_hub();
+        g.frames(2.5);
+        const std::string how = told ? "told: " : "seen: ";
+        auto count = [&](const char *kind, int year) {
+            return std::count_if(g_state.news.begin(), g_state.news.end(), [&](const ss::NewsItem &n) { return n.kind == kind && n.year == year; });
+        };
+        auto minors = [&] {
+            std::string out;
+            for (const auto &[id, d] : g_state.drivers)
+                if (d.team.empty() && d.born > 0 && d.age(g_state.year) < 18)
+                    out += " " + id;
+            return out;
+        };
+        check(g_state.year == 2013 && g_state.real == !told, how + "the first season is 2013's grid");
+        if (told)
+            check(minors().empty(), how + "nobody who wasn't 18 yet:" + minors());
+        for (int r = 0; r < 19; ++r)
+            c.weekend(false);
+        if (told)
+            check(count("official", 2013) == 0, how + "nobody's real move of 2014 is told: " + std::to_string(count("official", 2013)));
+        c.next_season(); // the same line-up again, and one move the game made: Kobayashi for Gutierrez
+        const std::string sauber = g_real_slots[9];
+        uint32_t in = 0, out = 0;
+        for (const auto &[stat, look] : g_row_look) {
+            auto it = g_real_look_ids.find(look);
+            if (it != g_real_look_ids.end() && it->second == "sw14_kobayashi")
+                in = stat;
+            if (it != g_real_look_ids.end() && it->second == "sw16_gutierrez")
+                out = stat;
+        }
+        check(in && out, how + "both are in the career's rows");
+        if (!told) {
+            c.leave_hub();
+            c.enter_hub();
+            g.frames(2.5);
+            c.weekend(false);
+            c.weekend(false);
+            check(!g_state.real && g_state.observer, how + "after a race with 2013's grid again it knows");
+        }
+        c.leave_hub();
+        for (size_t off = 0; off + 0x88 <= ::fake::rows.size(); off += 0x88) { // the two rows swap drivers and looks
+            uint32_t d = 0;
+            std::memcpy(&d, ::fake::rows.data() + off + 0x50, 4);
+            if (d >> 16 != in && d >> 16 != out)
+                continue;
+            const uint32_t to = d >> 16 == in ? out : in, look = g_row_look[to] << 16, key = to << 16;
+            std::memcpy(::fake::rows.data() + off + 0x50, &key, 4);
+            std::memcpy(::fake::rows.data() + off + 0x54, &look, 4);
+        }
+        ::fake::publish();
+        c.enter_hub();
+        g.frames(2.5);
+        c.weekend(false);
+        const ss::Team *t = g_state.team(sauber);
+        check(t && (t->seats[0] == "sw14_kobayashi" || t->seats[1] == "sw14_kobayashi"), how + "the market has the game's grid");
+        const bool reported = std::any_of(g_state.news.begin(), g_state.news.end(), [&](const ss::NewsItem &n) { return n.kind == "official" && n.driver == "sw14_kobayashi" && n.to == sauber; });
+        check(reported, how + "and tells the move the game made");
+        for (int r = 0; r < 10; ++r)
+            c.weekend(false);
+        std::string wrong;
+        for (const ss::NewsItem &n : g_state.news)
+            if (n.year > 2013 && n.kind == "official" && !n.driver.empty() && n.driver != "sw14_kobayashi" && !(n.year == 2014 && n.round < 4 && !told))
+                wrong += " " + n.title_en + ";";
+        check(wrong.empty(), how + "no other signing is announced:" + wrong);
+        check(minors().empty(), how + "still nobody under 18:" + minors());
+        const int year = g_state.year;
+        c.game_save();
+        c.unload();
+        c.load();
+        c.enter_hub();
+        g.frames(2.5);
+        check(g_state.year == year && g_state.observer && !g_state.real, how + "loaded again it goes on: " + std::to_string(g_state.year));
+        c.unload();
+    }
+    // one that 1.2.10 already took through real years: its third season wears the first one's grid again
+    for (bool told : {true, false}) {
+        g_single_season_test = 0;
+        const std::string how = told ? "third season, told: " : "third season, seen: ";
+        Career c(g, baseline, "f1_career_2026", told ? "f1_career_sw_progressive.driver_career:{third-told}" : "f1_career_sw_progressive.driver_career:{third-seen}", "lewis_hamilton");
+        c.group = kRealGroup;
+        real_rows(g, 2013, "lewis_hamilton");
+        g.rounds = 19;
+        c.load();
+        for (int i = 0; i < 3; ++i) {
+            c.enter_hub();
+            g.frames(2.5);
+            c.leave_hub();
+            if (i < 2)
+                c.next_season();
+        }
+        check(g_state.year == 2015 && g_state.real, how + "the market believes it is in 2015");
+        if (told)
+            g_single_season_test = 1;
+        else
+            c.weekend(false);
+        g_hq_when_published = true;
+        g_at_hq = g_in_session = true; // he raced, and nobody told he had left Team HQ
+        c.enter_hub();
+        check(!g_hq_when_published && g_at_hq, how + "Team HQ counts once its data is there, not before");
+        g.frames(2.5);
+        check(g_state.single && g_state.observer && !g_state.real && g_state.real_next.empty(), how + "now it knows");
+        c.leave_hub();
+        const int before = g_state.next_news_id;
+        for (int r = 0; r < 8; ++r)
+            c.weekend(false);
+        std::string wrong;
+        for (const ss::NewsItem &n : g_state.news)
+            if (n.id >= before && n.kind == "official")
+                wrong += " " + n.title_en + ";";
+        check(wrong.empty(), how + "no signing is announced after it:" + wrong);
+        c.unload();
+    }
+    g_single_season_test = -1;
+    end();
+}
+
+// 1.3.0: the telemetry gives one byte of a driver's number: an added driver's can read as a stock driver's
+void one_byte_drivers(::fake::Game &g, const json::Value &baseline)
+{
+    begin("a car's one-byte driver number is the driver on the grid, not a stock driver with that number");
+    if (!load_real_data()) {
+        end();
+        return;
+    }
+    Career c(g, baseline, "f1_career_2026", "f1_career_sw_progressive.driver_career:{byte}", "lewis_hamilton");
+    c.group = kRealGroup;
+    real_rows(g, 2013, "lewis_hamilton");
+    // Gutierrez with number 405: its low byte is 149, Isack Hadjar's
+    for (size_t off = 0; off + 0x88 <= ::fake::rows.size(); off += 0x88) {
+        uint32_t look = 0;
+        std::memcpy(&look, ::fake::rows.data() + off + 0x54, 4);
+        if (look >> 16 == 1945) {
+            const uint32_t key = 405u << 16;
+            std::memcpy(::fake::rows.data() + off + 0x50, &key, 4);
+        }
+    }
+    ::fake::publish();
+    g.rounds = 19;
+    c.load();
+    c.enter_hub();
+    g.frames(2.5);
+    check(known_driver(405) == "sw16_gutierrez" && known_driver(149) == "isack_hadjar", "the career's rows tell them apart");
+    SwoftyTelemetryFeed f{};
+    for (uint32_t i = 0; i < 20; ++i) {
+        f.participants[i].ai_controlled = 1;
+        f.participants[i].driver_id = 10 + i;
+    }
+    f.session.player_index = 23;
+    f.participants[3].driver_id = 149;
+    std::lock_guard lock(g_lock);
+    g_last_seats_owner = rows_owner();
+    check(track_driver(f, 3) == "sw16_gutierrez", "149 on track is Gutierrez: " + track_driver(f, 3));
+    f.participants[3].driver_id = 405;
+    check(track_driver(f, 3) == "sw16_gutierrez", "and so is his whole number");
+    f.participants[3].driver_id = 149;
+    ss::State::Standin in;
+    in.out = g_state.teams[0].seats[0];
+    in.in = "isack_hadjar";
+    in.team = g_state.teams[0].id;
+    in.race = g_state.round + 1;
+    g_state.standins.push_back(in);
+    check(track_driver(f, 3) == "isack_hadjar", "unless the one with that number stands in for somebody");
+    g_state.standins.clear();
+    end();
+    c.unload();
+}
+
 // 1.2.9 (a player's report: Haas, Cadillac and Hadjar in the news of a Progressive career started in 2011)
 void progressive_not_todays_market(::fake::Game &g, const json::Value &baseline)
 {
@@ -1758,6 +1968,7 @@ void progressive_not_todays_market(::fake::Game &g, const json::Value &baseline)
         c.enter_hub();
         g.frames(2.5);
         is_2011("with the round");
+        check(g_state.notices.own.empty(), "no team of 2026 wants him: " + std::to_string(g_state.notices.own.size()));
         c.unload();
     }
     ::fake::career_state.key[0] = 0;
@@ -1806,6 +2017,11 @@ void results_before_the_first_race(::fake::Game &g, const json::Value &baseline)
 // addons' own drivers (sw16_rosberg) carry a stat id the launcher gives them, which years.json can't know. 1.1.0-1.1.2
 // matched the drivers against the looks, never recognised the year and the market waited for good (players' reports,
 // 12 Nov: no rumours from round 3 on, the panel in 2026).
+namespace new_look_test {
+void nothing_early(const std::string &when); // below
+void walk_here(::fake::Game &g, const std::string &where);
+}
+
 void progressive_career(::fake::Game &g, const json::Value &baseline)
 {
     begin("a Progressive career in 2015: the year is told from the looks, and each driver by his");
@@ -1902,6 +2118,19 @@ void progressive_career(::fake::Game &g, const json::Value &baseline)
         points += d.points;
     check(points == 101 && strays().empty(), "the race's 101 points all go to the market's drivers: " + std::to_string(points));
     check(g_state.round == 1 && g_state.year == year, "the market moves on to round 1 of " + std::to_string(year));
+    for (int left = 0; left < 4; ++left) { // 1.3.0: Home tells nothing the season hasn't told yet
+        {
+            std::lock_guard lock(g_lock);
+            update_overlay(settings());
+            new_look_test::nothing_early("round " + std::to_string(g_state.round));
+        }
+        if (left == 2)
+            new_look_test::walk_here(g, "Progressive");
+        c.weekend(false);
+        c.weekend(false);
+        c.weekend(false);
+        c.weekend(false);
+    }
     c.unload();
     end();
 }
@@ -2832,7 +3061,7 @@ void overlays_across_careers(::fake::Game &g, const json::Value &baseline)
     a.unload();
     {
         std::lock_guard lock(g_ov_lock);
-        check(g_ov.signings.empty() && g_ov.farewells.empty() && g_ov.strips.empty() && g_ov.alerts.empty() && g_ov.report.id == 0,
+        check(g_ov.shows.empty() && g_ov.report.id == 0,
               "nothing of the first career waits to be shown");
     }
     Career b(g, baseline, "f1_career_2026", "f1_career_2026.driver_career:{ov-b}", "lando_norris");
@@ -3307,8 +3536,6 @@ void edited_identities(::fake::Game &g, const json::Value &baseline)
     check(ss::clean_markup("{O:UPPER}M{/O}{O:LOWER}C{/O}{O:UPPER}L{/O}AREN") == "McLAREN" &&
               ss::clean_markup("Kimi {o:bold}Räikkönen{/o} {x}") == "Kimi Räikkönen {x}" && ss::clean_markup("Ferrari") == "Ferrari",
           "markup in a headline and in other tags is cleaned, a plain brace left alone");
-    check(g_badge_refs["haas_26"] == "#overrides.osd.timing_tower.team_badges_hud.editor_haas_26",
-          "the grid requests the badge from the effective team row");
     check(game_pool::driver_display_name("lng_missing", "Norris").empty(), "an unresolved key never becomes a display name");
     g.api.db = nullptr;
     g.lang_t.text = nullptr;
@@ -3491,25 +3718,6 @@ void track_attempts(::fake::Game &g, const json::Value &baseline)
     end();
 }
 
-// The banner shows four items at most: the ones left out are neither marked seen nor skipped
-void banner_cursor()
-{
-    begin("breaking news: only the banners shown are marked seen; the rest come next time");
-    ss::State st;
-    for (int i = 1; i <= 6; ++i) {
-        ss::NewsItem n;
-        n.id = i;
-        n.kind = "official";
-        n.official = true;
-        n.body = "x";
-        st.news.push_back(n);
-    }
-    auto first = ss::take_breaking(st, 4);
-    check(first.size() == 4 && st.news[3].shown && !st.news[4].shown && !st.news[5].shown, "four shown, two not marked seen");
-    auto second = ss::take_breaking(st, 4);
-    check(second.size() == 2 && second[0].id == 5, "the two left out come next time");
-}
-
 // 1.1.4: the overlays' data goes from the flow thread to the render thread in one hand-over: what waits to be shown is
 // carried into the next data (oldest first, within each queue's cap), and another career's data drops it
 void overlay_hand_over()
@@ -3517,27 +3725,32 @@ void overlay_hand_over()
     begin("1.1.4: the overlays' data is handed over between threads without losing what waits");
     OverlayData saved = std::move(g_ov);
     g_ov = OverlayData{};
-    g_ov.alerts.push_back({"Ferrari", "FER", 0xE8002D, 70});
+    auto one = [](int id) {
+        UiShow w;
+        w.id = id;
+        w.priority = 5;
+        return w;
+    };
+    auto ids = [] {
+        std::string out;
+        for (const UiShow &w : g_ov.shows)
+            out += " " + std::to_string(w.id);
+        return out;
+    };
+    g_ov.shows.push_back(one(1));
     {
         // built twice before the render thread takes it: both builds' new items wait, the oldest first
-        OverlayData a;
-        a.alerts.push_back({"Mercedes", "MER", 0x27F4D2, 80});
-        auto made = std::make_unique<OverlayData>(std::move(a));
+        OverlayData a, b;
+        a.shows.push_back(one(2));
+        b.shows.push_back(one(3));
+        b.shows.push_back(one(4));
+        auto first = std::make_unique<OverlayData>(std::move(a)), second = std::make_unique<OverlayData>(std::move(b));
         std::lock_guard lock(g_ov_lock);
-        g_ov_next = std::move(made);
-    }
-    {
-        OverlayData b;
-        b.alerts.push_back({"McLaren", "MCL", 0xFF8000, 90});
-        b.alerts.push_back({"Alpine", "ALP", 0x0093CC, 60});
-        auto made = std::make_unique<OverlayData>(std::move(b));
-        std::lock_guard lock(g_ov_lock);
-        carry_queues(*made, *g_ov_next); // what publish_overlay does when the last one wasn't taken
-        g_ov_next = std::move(made);
+        carry_queues(*second, *first); // what publish_overlay does when the last one wasn't taken
+        g_ov_next = std::move(second);
     }
     check(adopt_overlay(), "the render thread takes the newest data");
-    check(g_ov.alerts.size() == 3 && g_ov.alerts[0].code == "MER" && g_ov.alerts[2].code == "ALP",
-          "the queue keeps its cap of 3, the oldest dropped first: " + std::to_string(g_ov.alerts.size()));
+    check(ids() == " 1 2 3 4", "everything waits, the oldest first:" + ids());
     check(!adopt_overlay(), "nothing new: nothing taken");
     {
         OverlayData blank;
@@ -3547,15 +3760,18 @@ void overlay_hand_over()
         g_ov_next = std::move(made);
     }
     adopt_overlay();
-    check(g_ov.alerts.empty() && !g_ov.career, "another career: nothing of the last one waits");
+    check(g_ov.shows.empty() && !g_ov.career, "another career: nothing of the last one waits");
     g_ov = std::move(saved);
 }
 
 // A stand-in for the core's overlay: it draws nothing, keeps who has the keyboard and gives the keys the test
 // holds. As in the core, a key press reaches the game only while the addon doesn't hold the focus
 namespace fake_overlay {
-bool held = false;
+bool held = false, pads_held = false;
 SwoftyInput keys{};
+float mouse_x = -1, mouse_y = -1;
+uint32_t pad_down = 0;
+bool click = false;
 std::set<std::string> drawn; // the texts of the last frame
 
 const SwoftyOverlay table = {
@@ -3583,8 +3799,8 @@ const SwoftyOverlay table = {
     [](SwoftyPaint *, const float *, uint32_t, uint32_t) {},
     [](SwoftyPaint *, float, float, const SwoftyTextStyle *, const char *t) { drawn.insert(t); },
     [](const SwoftyPaint *, const SwoftyTextStyle *st, const char *t, float *w, float *h) {
-        if (w) *w = st->size * 0.5f * static_cast<float>(std::strlen(t));
-        if (h) *h = static_cast<float>(st->size);
+        if (w) *w = st->px * 0.4f * static_cast<float>(std::strlen(t));
+        if (h) *h = st->px;
     },
     [](SwoftyPaint *, const char *, float, float, float, float, float, float, float, float, uint32_t) { return int(SWOFTY_ASSET_UNAVAILABLE); },
     [](SwoftyPaint *, const char *, float, float, float, float, float, float, float, float, float, uint32_t) { return int(SWOFTY_ASSET_UNAVAILABLE); },
@@ -3603,19 +3819,32 @@ const SwoftyOverlay table = {
         o->size = size;
         return int(SWOFTY_ASSET_OK);
     },
-    [](int on) { held = on != 0; return int(SWOFTY_ASSET_OK); }};
+    [](int on) { held = on != 0; pads_held = pads_held && held; return int(SWOFTY_ASSET_OK); },
+    [](const char *, uint32_t, uint32_t, const void *) { return int(SWOFTY_ASSET_UNAVAILABLE); },
+    [](const char *, const char *) { return int(SWOFTY_ASSET_UNAVAILABLE); },
+    [](const char *, const void *, uint32_t) { return int(SWOFTY_ASSET_UNAVAILABLE); },
+    [](SwoftyPaint *, const float *, uint32_t, uint32_t) {},
+    [](int on) { pads_held = on != 0 && held; return held ? int(SWOFTY_ASSET_OK) : int(SWOFTY_ASSET_INVALID); }};
 
 // one frame with these keys down (a key that wasn't down on the last frame counts as pressed); tap: they went down and
 // came up within it
 void frame(std::initializer_list<uint32_t> down, bool tap = false)
 {
     SwoftyInput next{};
-    next.x = next.y = -1;
+    next.x = mouse_x;
+    next.y = mouse_y;
+    next.buttons = next.pressed = click ? ov::mouse::left : 0;
+    next.pad_connected = pad_down != 0;
+    next.pad_buttons = pad_down;
+    next.pad_pressed = pad_down & ~keys.pad_buttons;
     for (uint32_t vk : down) {
         uint8_t bit = static_cast<uint8_t>(1u << (vk & 7));
         next.keys_down[vk >> 3] |= bit;
         if (!(keys.keys_down[vk >> 3] & bit))
+        {
             next.keys_pressed[vk >> 3] |= bit;
+            next.keys_typed[vk >> 3] |= bit;
+        }
     }
     if (tap)
         std::memset(next.keys_down, 0, sizeof next.keys_down);
@@ -3654,6 +3883,7 @@ void esc_stays_with_the_panel(::fake::Game &g, const json::Value &baseline)
 
     open_panel();
     check(g_board_open && held, "the panel opens and takes the keyboard");
+    check(fake_overlay::pads_held, "and the gamepad");
     frame({VK_ESCAPE});
     check(!g_board_open, "Esc closes it at once");
     check(held, "with Esc still down the keyboard isn't the game's yet");
@@ -3706,12 +3936,11 @@ void esc_stays_with_the_panel(::fake::Game &g, const json::Value &baseline)
     check(!held, "another career: nothing of the last one keeps the keyboard");
     frame({});
 
-    // the core never keeps a pad's buttons from the game, so with a pad the footer names the keyboard's key to close
+    // the core keeps the pad's buttons from the game too: B closes, and the footer says so
     open_panel();
     ui4::pad_mode = true;
     frame({});
-    check(fake_overlay::drawn.contains("LB") && fake_overlay::drawn.contains(panel_key_label()) && !fake_overlay::drawn.contains("B"),
-          std::string("with a pad the footer closes the panel with ") + panel_key_label() + ", not with B");
+    check(fake_overlay::pads_held && fake_overlay::drawn.contains("LB RB") && fake_overlay::drawn.contains("B"), "with a pad the footer closes the panel with B");
     frame({key});
     frame({});
 
@@ -3723,6 +3952,8 @@ void esc_stays_with_the_panel(::fake::Game &g, const json::Value &baseline)
     g_ov.awards.push_back(award);
     g_at_hq = true;
     ovl::current = ovl::Show::none;
+    g_ov.shows.clear();
+    ovl::awards_local = 0;
     frame({});
     check(ovl::current == ovl::Show::awards && held, "the awards take the keyboard");
     ovl::at -= std::chrono::seconds(1);
@@ -3739,30 +3970,1984 @@ void esc_stays_with_the_panel(::fake::Game &g, const json::Value &baseline)
     end();
 }
 
-// 1.1.4: the panel's sections: every page once, in order, Q/E reach them all and come back
-void panel_sections()
+// The audit before 1.3.0 (23 Dec): what the overlays keep and show when careers change, load and queue up
+namespace audit {
+constexpr const char *kMark = "STORY OF ANOTHER CAREER";
+
+ss::NewsItem story(int id, const char *title)
 {
-    begin("1.1.4: the F7 panel's five sections hold every page once");
-    std::set<int> seen;
-    int covered = 0;
-    for (int s = 0; s < kSectionCount; ++s) {
-        covered += kSections[s].count;
-        for (int j = 0; j < kSections[s].count; ++j) {
-            int page = kOrder[kSections[s].first + j];
-            seen.insert(page);
-            check(section_of(page) == s, std::string("page ") + kPages[page].en + " is in its section");
+    ss::NewsItem n;
+    n.id = id;
+    n.kind = "official";
+    n.title = title;
+    n.body = title;
+    return n;
+}
+
+// something waiting for the screen, of the career and the round there is now
+void on_the_bell(int id) // a story of the career: the market still keeps it
+{
+    if (g_ov.notices.with(id))
+        return;
+    v13::UiNotice n;
+    n.id = id;
+    n.ids = {id};
+    n.unread = true;
+    g_ov.notices.list.push_back(n);
+}
+UiShow waiting(const v13::UiBand &b, int priority = 3)
+{
+    on_the_bell(b.id);
+    UiShow w;
+    w.id = b.id;
+    w.kind = v13::ShowKind::band;
+    w.priority = priority;
+    w.counts = true;
+    w.at = g_ov.stamp;
+    w.band = b;
+    return w;
+}
+UiShow waiting(const ss::NewsItem &n, int priority = 7)
+{
+    on_the_bell(n.id);
+    UiShow w;
+    w.id = n.id;
+    w.priority = priority;
+    w.counts = true;
+    w.at = g_ov.stamp;
+    w.story = n;
+    return w;
+}
+
+// nothing on screen and nothing waiting
+void quiet()
+{
+    reset_paint_state();
+    g_ov.shows.clear();
+    g_ov.awards_pending = g_ov.cover_pending = 0;
+    g_ov.reveal_pending = g_ov.press_popup = g_ov.race_report = false;
+}
+
+// the overlays draw a few frames; was this text on screen in any of them?
+bool shows(std::string_view text, int frames = 6)
+{
+    bool seen = false;
+    for (int i = 0; i < frames; ++i) {
+        fake_overlay::frame({});
+        for (const std::string &t : fake_overlay::drawn)
+            seen = seen || t.find(text) != std::string::npos;
+        ovl::at -= std::chrono::milliseconds(700); // its entrance, without waiting for it
+        band::at -= std::chrono::milliseconds(700);
+    }
+    return seen;
+}
+
+void hand_over()
+{
+    std::lock_guard lock(g_lock);
+    update_overlay(settings());
+}
+
+void other_career(::fake::Game &g, const json::Value &baseline)
+{
+    for (bool told : {true, false}) {
+        begin(told ? "audit: nothing on screen or waiting passes to the next career"
+                   : "audit: the same when the game loads another career without unloading the first");
+        Career a(g, baseline, "f1_career_2025", told ? "f1_career_2025.driver_career:{aud-a}" : "f1_career_2025.driver_career:{aud-c}", "lando_norris");
+        a.load();
+        visit(a, g);
+        g.api.overlay = &fake_overlay::table;
+        fake_overlay::frame({});
+        quiet();
+        g_at_hq = true;
+        g_ov.shows = {waiting(story(9001, kMark)), waiting(story(9002, kMark)), waiting(story(9003, kMark))};
+        check(shows(kMark, 3), "the first career's story is on screen");
+        if (told)
+            a.unload();
+        Career b(g, baseline, "f1_career_2025", told ? "f1_career_2025.driver_career:{aud-b}" : "f1_career_2025.driver_career:{aud-d}", "charles_leclerc");
+        b.load();
+        visit(b, g);
+        hand_over();
+        g_ov.cover_pending = 0; // the season's cover comes first and would hide what is behind it
+        g_ov.press_popup = false;
+        check(!shows(kMark, 40), "the second career never shows it");
+        g.api.overlay = nullptr;
+        quiet();
+        b.unload();
+        end();
+    }
+}
+
+// the game goes on to a career the market doesn't handle, without unloading the one before
+void unknown_career(::fake::Game &g, const json::Value &baseline)
+{
+    begin("audit: a career Silly Season doesn't know shows nothing of the one before");
+    Career a(g, baseline, "f1_career_2025", "f1_career_2025.driver_career:{aud-x}", "lando_norris");
+    a.load();
+    visit(a, g);
+    g.api.overlay = &fake_overlay::table;
+    fake_overlay::frame({});
+    quiet();
+    g_at_hq = true;
+    g_ov.shows = {waiting(story(9201, kMark)), waiting(story(9202, kMark))};
+    check(g_ov.career && shows(kMark, 2), "the first career's story is on screen");
+    a.group = "f1_career_progressive"; // Old_Progressive's data group
+    a.load();
+    check(!g_loaded && !g_ov.career, "no market there, and the panel knows it");
+    check(!shows(kMark, 20), "nothing of the first career shows");
+    g.api.overlay = nullptr;
+    quiet();
+    a.unload();
+    end();
+}
+
+// the flow thread builds the data twice while the render thread hasn't taken a new career's empty hand-over yet
+void late_render_thread()
+{
+    begin("audit: what a new career has to tell isn't lost when the screen is late");
+    OverlayData saved = std::move(g_ov);
+    g_ov = OverlayData{};
+    g_ov.shows.push_back(waiting(story(9300, kMark)));
+    auto first = std::make_unique<OverlayData>();
+    first->fresh = true; // the empty hand-over already joined the career's first data
+    first->shows.push_back(waiting(story(9301, "FIRST")));
+    {
+        std::lock_guard lock(g_ov_lock);
+        g_ov_next = std::move(first);
+    }
+    OverlayData second;
+    second.shows.push_back(waiting(story(9302, "SECOND")));
+    publish_overlay(std::move(second));
+    check(g_ov.shows.size() == 2 && g_ov.shows[0].id == 9301 && g_ov.shows[1].id == 9302,
+          "both stories wait, in order, and none of the career before: " + std::to_string(g_ov.shows.size()));
+    g_ov = std::move(saved);
+    end();
+}
+
+void reload(::fake::Game &g, const json::Value &baseline)
+{
+    begin("audit: loading a career again doesn't bring back what it had already told");
+    const char *id = "f1_career_2025.driver_career:{aud-r}";
+    std::set<int> told;
+    auto take = [&](const char *when, bool again) {
+        int repeated = 0;
+        for (const UiShow &w : g_ov.shows)
+            if (w.id && !told.insert(w.id).second)
+                ++repeated;
+        if (again)
+            check(repeated == 0, std::string(when) + ": " + std::to_string(repeated) + " told twice");
+    };
+    {
+        Career c(g, baseline, "f1_career_2025", id, "lando_norris");
+        c.load();
+        visit(c, g);
+        for (int r = 0; r < 6; ++r) {
+            c.weekend(false);
+            hand_over();
+            take("", false);
+        }
+        check(!told.empty(), std::to_string(told.size()) + " stories told in six rounds");
+        c.game_save();
+        c.unload();
+        c.load();
+        visit(c, g);
+        hand_over();
+        take("after loading it again", true);
+        check(g_ov.report.id == 0, "and no report of a race already reported");
+        c.unload();
+    }
+    quiet();
+    end();
+}
+
+void queue(::fake::Game &g, const json::Value &baseline)
+{
+    begin("audit: a story waits once, however often the data is built");
+    Career c(g, baseline, "f1_career_2025", "f1_career_2025.driver_career:{aud-q}", "lando_norris");
+    c.load();
+    visit(c, g);
+    int most = 0;
+    size_t longest = 0;
+    for (int r = 0; r < 6; ++r) {
+        c.weekend(false);
+        for (int i = 0; i < 4; ++i) {
+            hand_over();
+            std::map<int, int> n;
+            for (const UiShow &w : g_ov.shows)
+                if (w.id)
+                    most = std::max(most, ++n[w.id]);
+            longest = std::max(longest, g_ov.shows.size());
         }
     }
-    check(covered == kPageCount && static_cast<int>(seen.size()) == kPageCount, "the sections hold the 18 pages, each once");
-    int at = P_PADDOCK, steps = 0;
-    std::set<int> visited;
-    do {
-        visited.insert(at);
-        at = kOrder[(order_of(at) + 1) % kPageCount];
-        ++steps;
-    } while (at != P_PADDOCK && steps < 100);
-    check(steps == kPageCount && static_cast<int>(visited.size()) == kPageCount, "E steps through every page and back to the Paddock");
-    check(section_of(P_PRESS) == section_of(P_FUTURE), "the press and Your Future share the YOU section");
+    check(longest > 0 && most == 1, "at most once each, " + std::to_string(longest) + " waiting at most: " + std::to_string(most));
+    quiet();
+    c.unload();
+    end();
+}
+
+void one_at_a_time(::fake::Game &g, const json::Value &baseline)
+{
+    begin("audit: one overlay at a time, whichever comes first");
+    Career c(g, baseline, "f1_career_2025", "f1_career_2025.driver_career:{aud-o}", "lando_norris");
+    c.load();
+    visit(c, g);
+    hand_over();
+    g.api.overlay = &fake_overlay::table;
+    fake_overlay::frame({});
+    g_at_hq = true;
+    auto keen = [] {
+        UiShow w;
+        w.kind = v13::ShowKind::interest;
+        w.priority = 2;
+        w.at = g_ov.stamp;
+        w.alert = {"A TEAM", "FER", 0xE8002D, 80};
+        return w;
+    };
+    for (bool team_first : {true, false}) {
+        quiet();
+        UiShow one = keen(), two = waiting(story(9101 + team_first, "A STORY"));
+        if (!team_first)
+            std::swap(one, two);
+        const char *first = team_first ? "A TEAM" : "A STORY", *second = team_first ? "A STORY" : "A TEAM";
+        g_ov.shows = {one};
+        check(shows(first, 2), std::string(first) + " is on screen");
+        g_ov.shows = {two};
+        bool both = false, after = false;
+        for (int i = 0; i < 30; ++i) {
+            const bool a = shows(first, 1), b = [&] {
+                return std::any_of(fake_overlay::drawn.begin(), fake_overlay::drawn.end(), [&](const std::string &t) { return t.find(second) != std::string::npos; });
+            }();
+            both = both || (a && b);
+            after = after || b;
+        }
+        check(!both && after, std::string(second) + " that comes meanwhile waits for it, and shows after it");
+    }
+    quiet();
+    g.api.overlay = nullptr;
+    c.unload();
+    end();
+}
+
+void states_and_unread(::fake::Game &g, const json::Value &baseline)
+{
+    begin("audit: the unread count and the seats' states follow the career");
+    Career a(g, baseline, "f1_career_2025", "f1_career_2025.driver_career:{aud-u}", "lando_norris");
+    a.load();
+    visit(a, g);
+    for (int r = 0; r < 5; ++r)
+        a.weekend(false);
+    hand_over();
+    int listed = 0;
+    for (const UiNews &n : g_ov.news)
+        listed += n.unread;
+    std::printf("       the count says %d, the News page lists %d unread stories\n", g_ov.unread, listed);
+    check(g_ov.unread > 0 && listed > 0, "a career under way has unread stories");
+    int before = g_ov.unread;
+    a.unload();
+    check(!g_ov.career && g_ov.unread == 0 && g_ov.news.empty() && g_ov.grid.empty(), "with no career the panel holds nothing");
+    Career b(g, baseline, "f1_career_2025", "f1_career_2025.driver_career:{aud-v}", "charles_leclerc");
+    b.load();
+    visit(b, g);
+    hand_over();
+    check(g_ov.unread < before, "a new career counts its own: " + std::to_string(g_ov.unread));
+    bool wrong = false;
+    for (const UiTeam &t : g_ov.grid)
+        for (const UiSeat &seat : t.seat)
+            wrong = wrong || seat.game == 2;
+    check(!wrong, "no seat of next season reads as confirmed in its first round");
+    b.unload();
+    end();
+}
+} // namespace audit
+
+// ----- 1.3.0, phase 2: Home, the new panel and the signing band -------------------------------------------------------
+namespace new_look_test {
+using audit::waiting;
+const ss::Settings &settings_now()
+{
+    static ss::Settings s;
+    s = settings();
+    return s;
+}
+using v13::UiFront;
+using v13::UiHome;
+using v13::UiYou;
+
+UiHome home_of(const ss::State &st) { return home13::build_home(st, settings(), g_ov); }
+
+ss::Deal deal(const std::string &driver, const std::string &team, ss::Stage stage, int year)
+{
+    ss::Deal d;
+    d.driver = driver;
+    d.team = team;
+    d.kind = "transfer";
+    d.year = year;
+    d.until = year + 1;
+    d.stage = stage;
+    d.source = 0;
+    d.id = 90000 + static_cast<int>(driver.size());
+    return d;
+}
+
+ss::NewsItem told(const ss::State &st, const char *kind, const std::string &driver, const std::string &from, const std::string &to)
+{
+    ss::NewsItem n;
+    n.id = 91000;
+    n.year = st.year;
+    n.round = st.round;
+    n.kind = kind;
+    n.driver = driver;
+    n.from = from;
+    n.to = to;
+    n.until = st.year + 2;
+    return n;
+}
+
+// everything Home says, one text after another
+std::string all_texts(const UiHome &h)
+{
+    std::string s = h.front.kicker + "|" + h.front.title + "|" + h.front.note + "|" + h.front.note2 + "|" + h.you.kicker + "|" + h.you.title + "|" + h.you.text;
+    for (const v13::UiOpenSeat &x : h.seats)
+        s += "|" + x.team_id + x.who + std::to_string(static_cast<int>(x.status));
+    for (const v13::UiEnding &x : h.endings)
+        s += "|" + x.name + std::to_string(static_cast<int>(x.status));
+    return s;
+}
+
+home13::HomeBuilder builder() { return {g_state, settings_now(), g_ov, g_ov.lang, home13::tidy_of(g_state)}; }
+
+// history mode: a contract's last year there is the real one, so nobody's future may show before it is told
+void nothing_early(const std::string &when)
+{
+    const UiHome h = home_of(g_state);
+    std::string wrong;
+    for (int y = g_state.year + 2; y < g_state.year + 20; ++y)
+        if (h.front.kind == UiFront::Kind::you && (h.front.title + h.you.title).find(std::to_string(y)) != std::string::npos)
+            wrong += " " + h.front.title;
+    for (const v13::UiEnding &e : h.endings)
+        if (std::none_of(g_state.deals.begin(), g_state.deals.end(), [&](const ss::Deal &d) { return d.driver == e.driver_id && d.stage != ss::Stage::collapsed; }) &&
+            !g_state.driver(e.driver_id)->retiring)
+            wrong += " " + e.name;
+    // next season's seats: nobody is missing from his before the season says he goes, and no deal says how long it will be
+    const v13::UiPages p = home13::build_pages(g_state, settings(), g_ov);
+    for (size_t i = 0; i < g_ov.grid.size() && i < p.next.size() && !g_state.finalised; ++i)
+        for (const UiTeam &now : g_ov.teams)
+            if (now.id == g_ov.grid[i].id)
+                for (size_t k = 0; k < 2; ++k)
+                    if (const std::string &who = now.seat[k].id; !who.empty() && p.next[i][k].id != who && !builder().leaving(who, now.id))
+                        wrong += " " + who + " missing at " + now.id;
+    for (const v13::UiMoveRow &m : p.moves)
+        if (m.group == v13::UiMoveRow::Group::open && m.years.size() > 4)
+            wrong += " " + m.driver + " " + m.years;
+    check(g_state.real && wrong.empty() && h.seats.empty() && !h.front.title.empty() && !h.you.title.empty(),
+          "history mode, " + when + ": Home tells nothing early (" + h.front.title + " / " + h.you.title + ")" + wrong);
+}
+
+void names()
+{
+    begin("1.3.0: surnames and the three big letters");
+    for (auto [name, want] : {std::pair{"Carlos Sainz Jr.", "Sainz"}, {"Nyck de Vries", "de Vries"}, {"Andrea Kimi Antonelli", "Antonelli"}, {"Max Verstappen", "Verstappen"},
+                              {"Giedo van der Garde", "van der Garde"}, {"Alonso", "Alonso"}, {"", ""}})
+        check(home13::surname(name) == want, std::string(name) + " -> " + home13::surname(name));
+    ss::State st;
+    st.player = "me";
+    st.player_name = "You";
+    auto put = [&](const char *id, const char *name, const char *initials) {
+        st.drivers[id].id = id;
+        st.drivers[id].name = name;
+        st.drivers[id].initials = initials;
+        return home13::letters_of(st, id);
+    };
+    check(put("a", "Nico Hulkenberg", "hul") == "HUL", "the game's own letters, as capitals");
+    check(put("b", "Nyck de Vries", "") == "VRI", "none in the game: from the surname");
+    check(put("c", "Robert \xC5\x81ukasz", "") == "\xC5\x81UK", "whole letters, not bytes");
+    check(put("d", "X", "") == "X", "a name of one letter");
+    check(put("me", "You", "") == "YOU", "a created player whose name isn't known");
+    st.player = "player";
+    st.drivers["player"].kind = "player";
+    check(put("player", "player", "") == "YOU", "the one the market only knows as \"player\"");
+    check(home13::letters_of(st, "nobody") == "SS", "someone the market doesn't know");
+    end();
+}
+
+void what_home_says(::fake::Game &g, const json::Value &baseline)
+{
+    begin("1.3.0: Home tells the story of the moment, and never says a rumour is made up");
+    Career c(g, baseline, "f1_career_2025", "f1_career_2025.driver_career:{home}", "lando_norris");
+    c.load();
+    visit(c, g);
+    for (int r = 0; r < 4; ++r)
+        c.weekend(false);
+    audit::hand_over();
+    std::lock_guard lock(g_lock);
+    ss::State st = g_state;
+    const std::string other = st.team("ferrari")->seats[0];
+    st.news.clear();
+    st.deals.clear();
+    UiHome h = home_of(st);
+    check(h.front.kind == UiFront::Kind::you && !h.front.title.empty() && h.front.letters == "NOR", "no story: the player's own situation (" + h.front.title + ")");
+    const int open = h.open_seats;
+    check(open > 0 && !h.seats_moving, std::to_string(open) + " seats open, nobody after them yet");
+
+    st.deals = {deal(other, "mercedes", ss::Stage::rumour, st.year + 1), deal(other, "williams", ss::Stage::talks, st.year + 1)};
+    h = home_of(st);
+    check(h.front.kind == UiFront::Kind::rumour && h.front.status == v13::Status::negotiating && h.front.title.find("Williams") != std::string::npos,
+          "the likeliest rumour leads: " + h.front.title);
+    const std::string real = all_texts(h);
+    for (ss::Deal &d : st.deals)
+        d.fake = true;
+    check(all_texts(home_of(st)) == real, "a made-up rumour reads the same as a true one");
+
+    st.deals = {deal(other, "williams", ss::Stage::official, st.year + 1)};
+    st.news = {told(st, "official", other, "ferrari", "williams")};
+    h = home_of(st);
+    check(h.front.kind == UiFront::Kind::signing && h.front.from == st.team("ferrari")->colour && h.front.to == st.team("williams")->colour && !h.front.note.empty(),
+          "a signing leads, with its two teams: " + h.front.title + ", " + h.front.note);
+    st.news.push_back(told(st, "official", st.player, st.player_team, "ferrari"));
+    st.news.push_back(told(st, "retirement", st.team("sauber")->seats[0], "sauber", ""));
+    check(home_of(st).front.driver_id == st.player, "the player's own signing goes before any other: " + home_of(st).front.title);
+    st.news.erase(st.news.begin(), st.news.begin() + 2);
+    check(home_of(st).front.kind == UiFront::Kind::retirement, "a retirement leads too: " + home_of(st).front.title);
+    // most retirements come without their driver: the text names him
+    ss::Driver &old = st.drivers[st.team("sauber")->seats[0]];
+    st.news[0].driver.clear();
+    st.news[0].body_en = old.name + " will leave Formula 1 at the end of the season.";
+    check(home_of(st).front.kind != UiFront::Kind::retirement, "nobody is retiring: a text alone isn't enough");
+    old.retiring = true;
+    check(home_of(st).front.kind == UiFront::Kind::retirement && home_of(st).front.driver_id == old.id, "an untagged retirement leads as well: " + home_of(st).front.title);
+    old.retiring = false;
+    st.news[0].driver = old.id;
+    st.news[0].round = st.round - 2;
+    st.deals.clear();
+    check(home_of(st).front.kind == UiFront::Kind::you, "two rounds later it isn't news any more");
+    st.news = {told(st, "official", "nobody_known", "ferrari", "williams"), told(st, "official", other, "ferrari", "")};
+    check(home_of(st).front.kind == UiFront::Kind::you, "a driver or a team the market doesn't know never leads");
+    st.news.clear();
+
+    // a seat somebody signed for isn't open any more; one somebody is after shows him
+    OverlayData o = g_ov;
+    UiSeat *seat = nullptr;
+    std::string team;
+    const std::string id = g_ov.free_agents.front().id;
+    for (UiTeam &x : o.grid)
+        for (UiSeat &y : x.seat)
+            if (!seat && y.id.empty() && st.team(x.id)) {
+                seat = &y;
+                team = x.id;
+            }
+    check(seat != nullptr, "a seat nobody has yet (" + team + ")");
+    if (seat) {
+        seat->id = id;
+        st.deals = {deal(id, team, ss::Stage::talks, st.year + 1)};
+        h = home13::build_home(st, settings(), o);
+        check(h.open_seats >= open && h.seats_moving && h.seats[0].team_id == team && h.seats[0].status == v13::Status::negotiating, "talks: it shows first, with " + h.seats[0].who);
+        const int before = h.open_seats;
+        st.deals[0].stage = ss::Stage::official;
+        h = home13::build_home(st, settings(), o);
+        check(h.open_seats == before - 1, "signed: one open seat fewer");
+    }
+    st.deals = {deal(st.player, "ferrari", ss::Stage::agreed, st.year + 1)};
+    h = home_of(st);
+    check(h.you.title.find("Ferrari") != std::string::npos && h.you.status == v13::Status::pending, "his own deal is on the white panel: " + h.you.title);
+    st.deals[0].stage = ss::Stage::official;
+    check(home_of(st).you.status == v13::Status::confirmed, "and once signed it says so: " + home_of(st).you.title);
+
+    // the game's official names, in every text of Home (seen in the game: "Mercedes-AMG PETRONAS Formula One Team want you")
+    {
+        const std::string raw = "Mercedes-AMG PETRONAS Formula One Team";
+        o = g_ov;
+        ss::State long_one = st;
+        long_one.deals.clear();
+        long_one.news.clear();
+        const std::string was = long_one.team("mercedes")->name;
+        long_one.team("mercedes")->name = raw;
+        o.press_pending = false;
+        o.future.suitors = {{"mercedes", raw, "MER", "keen", 0, 98}};
+        o.home = home13::build_home(long_one, settings(), o);
+        home13::Tidy{long_one}(o);
+        check(o.home.you.title.find(was) != std::string::npos && all_texts(o.home).find("PETRONAS") == std::string::npos, "short on the white panel: " + o.home.you.title);
+        o.press_pending = true;
+        o.press_question = "Is " + raw + " the place to be?";
+        o.home = home13::build_home(long_one, settings(), o);
+        home13::Tidy{long_one}(o);
+        check(all_texts(o.home).find("PETRONAS") == std::string::npos, "and in the press's question: " + o.home.you.text);
+    }
+
+    // a team keen on him, with both seats taken and with one open
+    {
+        o = g_ov;
+        st.deals.clear();
+        const ss::Team &t = *st.team("williams");
+        for (UiTeam &x : o.grid)
+            if (x.id == t.id)
+                for (int k = 0; k < 2; ++k) {
+                    x.seat[k].id = t.seats[static_cast<size_t>(k)];
+                    st.drivers[x.seat[k].id].contract = st.year + 2;
+                }
+        o.press_pending = false;
+        o.future.suitors = {{t.id, t.name, t.code, "keen", t.colour, 90, true}};
+        check(home13::build_home(st, settings(), o).you.text.find("no seat open") != std::string::npos, "keen, but both its seats are signed for");
+        st.drivers[t.seats[0]].contract = st.year;
+        check(home13::build_home(st, settings(), o).you.text.find("have a seat open") != std::string::npos, "and one of them open again");
+        // who the newcomer takes over from
+        home13::HomeBuilder b{st, settings_now(), o, o.lang, home13::tidy_of(st)};
+        check(b.replaced(t.id, other).empty(), "a contract that ends isn't a goodbye yet: nobody is named");
+        st.deals = {deal(t.seats[0], "haas", ss::Stage::official, st.year + 1)};
+        check(b.replaced(t.id, other) == home13::surname(st.driver(t.seats[0])->name), "his exit official: he is");
+        check(b.replaced(t.id, t.seats[1]).empty(), "a newcomer who races there already: nobody is");
+        // told before the first race
+        ss::NewsItem early = told(st, "official", t.seats[1], "", t.id);
+        early.round = 0;
+        early.until = st.year + 1;
+        const UiFront f = b.signing(early);
+        check(f.kicker == "Confirmed before the first race" && f.note.find(std::to_string(st.year) + " to ") == 0, "a signing of the winter: " + f.kicker + ", " + f.note);
+    }
+
+    OverlayData empty;
+    h = home13::build_home(ss::State{}, settings(), empty);
+    check(h.front.kind == UiFront::Kind::none && !h.front.title.empty() && !h.you.title.empty() && h.you.button.empty() && h.open_seats == 0,
+          "with nothing loaded it still says something: " + h.front.title + " / " + h.you.title);
+    c.unload();
+    end();
+
+    begin("1.3.0: Home in My Team");
+    Career m(g, baseline, "f1_career_2025", "f1_career_2025.my_team:{home-own}", "", SWOFTY_CAREER_MY_TEAM);
+    m.load();
+    visit(m, g);
+    for (int r = 0; r < 3; ++r)
+        m.weekend(false);
+    audit::hand_over();
+    {
+        const UiHome own = home_of(g_state);
+        check(!own.you.title.empty() && own.open_seats == 0, "the game makes the grid there: no open seats of ours; the panel says " + own.you.kicker + ", " + own.you.title + ", " + own.you.text);
+        check(own.you.title == g_ov.player_team && own.you.kicker == "Your team", "about his own team");
+        for (const v13::UiEnding &e : own.endings)
+            check(e.code != "MYT", "his own team isn't in the market's contracts");
+    }
+    m.unload();
+    end();
+}
+
+// the texts on the last frame, whole or in part
+bool on_screen(const std::string &text)
+{
+    return std::any_of(fake_overlay::drawn.begin(), fake_overlay::drawn.end(), [&](const std::string &t) { return t.find(text) != std::string::npos; });
+}
+
+void panel(::fake::Game &g, const json::Value &baseline)
+{
+    begin("1.3.0: the new panel's keys, what it lets you pick and the way back");
+    using fake_overlay::frame;
+    using fake_overlay::held;
+    Career c(g, baseline, "f1_career_2025", "f1_career_2025.driver_career:{panel13}", "lando_norris");
+    c.load();
+    visit(c, g);
+    for (int r = 0; r < 6; ++r)
+        c.weekend(false);
+    audit::hand_over();
+    check(!g_ov.home.front.title.empty(), "Home's data comes with the rest");
+    g.api.overlay = &fake_overlay::table;
+    const uint32_t key = static_cast<uint32_t>(panel_key_vk());
+    auto tap = [&](uint32_t vk) {
+        frame({vk});
+        frame({});
+    };
+    frame({});
+    audit::quiet();
+    g_ov.press_pending = false;
+    const int unread = g_ov.unread;
+    check(unread > 0, std::to_string(unread) + " unread stories before it opens");
+    tap(key);
+    check(g_board_open && held && on_screen("Your future"), "it opens on the new panel");
+    check(on_screen("Since your last visit"), "with what is new");
+    // opening it marks everything as read, and the flow thread hands the data over again
+    g.frames(0.2);
+    check(g_state.seen_news == g_state.next_news_id - 1, "the market knows he could have seen it all");
+    check(g_ov.unread == unread && ss::notice_unread(g_state, g_state.news.back().id), "but opening it reads nothing: " + std::to_string(g_ov.unread) + " unread");
+    g_ov.press_pending = g_ov.reveal_pending = false;
+    g_ov.awards_pending = g_ov.cover_pending = 0;
+    frame({});
+    check(on_screen("Since your last visit") && g_ov.notices.unread == unread, "the page still shows what was new when it opened");
+
+    // the arrows reach everything there is to pick
+    const std::vector<board::Item> all = board::items_last;
+    check(all.size() >= 6, std::to_string(all.size()) + " things to pick");
+    for (const board::Item &from : all) {
+        std::set<int> seen{from.id};
+        std::vector<int> todo{from.id};
+        while (!todo.empty()) {
+            const int at = todo.back();
+            todo.pop_back();
+            for (auto [dx, dy] : {std::pair{1, 0}, {-1, 0}, {0, 1}, {0, -1}})
+                if (const int to = board::next_to(all, at, dx, dy); seen.insert(to).second)
+                    todo.push_back(to);
+        }
+        check(seen.size() == all.size(), "from " + std::to_string(from.id) + " the arrows reach " + std::to_string(seen.size()) + " of " + std::to_string(all.size()));
+    }
+    check(board::focus == board::kAction, "the main action is picked first");
+    tap(VK_RIGHT);
+    check(board::focus >= board::kNews && board::focus < board::kSide, "right of it, the news");
+    tap(VK_UP);
+    tap(VK_UP);
+    tap(VK_UP);
+    tap(VK_UP);
+    check(board::focus == board::kFront, "up, the front page");
+
+    // the mouse: it picks when it moves, and a still one doesn't take the pick back
+    auto point = [&](int id) {
+        for (const board::Item &i : board::items_last)
+            if (i.id == id) {
+                fake_overlay::mouse_x = i.x + i.w / 2;
+                fake_overlay::mouse_y = i.y + i.h / 2;
+            }
+    };
+    point(board::kNews);
+    frame({});
+    check(board::focus == board::kNews, "the mouse picks what it moves over");
+    board::focus = board::kSide;
+    tap(VK_RETURN);
+    check(ui4::modal != 0, "Enter opens the seat's card with the mouse still there");
+    tap(VK_ESCAPE);
+    frame({});
+    check(ui4::modal == 0 && board::focus == board::kSide, "closed, the seat is still the one picked");
+    point(board::kNews + 1);
+    frame({});
+    check(board::focus == board::kNews + 1, "it moves again: it picks again");
+    fake_overlay::mouse_x = fake_overlay::mouse_y = -1;
+    // the pad
+    auto press = [&](uint32_t b) {
+        fake_overlay::pad_down = b;
+        frame({});
+        fake_overlay::pad_down = 0;
+        frame({});
+    };
+    press(ov::pad::rb);
+    check(board::section == 1 && ui4::pad_mode && on_screen("LB RB"), "RB goes to the next section, and the controls are the pad's");
+    press(ov::pad::lb);
+    check(board::section == 0, "LB comes back");
+    press(ov::pad::y);
+    check(board::section == board::kBell, "Y opens the notifications");
+    tap('1');
+    fake_overlay::pad_down = ov::pad::back;
+    frame({});
+    fake_overlay::pad_down |= ov::pad::y;
+    frame({});
+    fake_overlay::pad_down = 0;
+    frame({});
+    check(!g_board_open && board::section == 0, "Back + Y closes the panel, and that Y isn't the bell");
+    audit::quiet(); // a team's alert on screen would lead to its own page
+    tap(key);
+
+    // sections, round the ends
+    for (int i = 1; i <= board::kCount; ++i) {
+        tap('E');
+        check(board::section == i % board::kCount, "E goes to section " + std::to_string(i % board::kCount));
+    }
+    tap('Q');
+    check(board::section == board::kCount - 1, "Q goes back round the end");
+    tap('2');
+    check(board::section == 1, "2 is the market");
+    tap(VK_TAB);
+    check(board::page_key() == board::kTimeline, "Tab goes to its next page");
+    frame({VK_SHIFT});
+    frame({VK_SHIFT, VK_TAB});
+    frame({});
+    check(board::page_key() == board::kMoves, "Shift+Tab goes back");
+    tap('1');
+    tap(VK_OEM_2);
+    check(ui4::modal == ui4::K_SEARCH, "/ opens the search");
+    tap(VK_ESCAPE);
+    check(ui4::modal == 0 && g_board_open, "Esc closes only the search");
+    board::focus = board::kSide;
+    tap(VK_RETURN);
+    check(ui4::modal != 0, "Enter on a seat opens a card");
+    const int picked = board::focus;
+    tap(VK_DOWN);
+    check(board::focus == picked, "the page under a card doesn't move");
+    tap(VK_ESCAPE);
+    check(ui4::modal == 0 && g_board_open, "Esc closes the card");
+    tap('N');
+    check(board::section == board::kBell, "N opens the notifications");
+    tap(key);
+    check(!g_board_open && !held, "the panel's key closes it from anywhere");
+    audit::quiet(); // a team's alert on screen would lead to its own page
+    tap(key);
+    check(g_board_open, "and opens it again");
+    frame({VK_ESCAPE});
+    check(!g_board_open && held, "Esc closes it, and the game doesn't get that Esc");
+    frame({});
+    frame({});
+    check(!held, "it has the keyboard back afterwards");
+
+    // a question waiting is Home's main action; from its own card on screen the key goes straight to it
+    g_ov.press_pending = true;
+    tap(key);
+    check(g_board_open && board::section == 0, "a question waiting: still Home, which asks for the answer");
+    tap(key);
+    g_ov.press_popup = true;
+    ovl::press_shown = g_ov.press_id - 1;
+    g_at_hq = true;
+    frame({});
+    check(ovl::current == ovl::Show::press, "the question's card is on screen");
+    tap(key);
+    check(board::section == 2 && board::page_key() == board::kPress, "opened from it: the answers, at once");
+    tap('2');
+    check(g_ov.press_answers.empty() || g_press_answer.load() == 1 || !g_ov.press_pending, "2 answers there; it doesn't change section");
+    check(board::section == 2, "and the page stays");
+    g_press_answer = -1;
+    tap(VK_ESCAPE);
+    check(!g_board_open, "and Esc closes");
+    g_ov.press_pending = g_ov.press_popup = false;
+    tap(key);
+    check(g_board_open, "open again");
+    c.unload();
+    frame({});
+    check(!g_board_open && !held && board::since == -1 && g_ov.notices.list.empty(), "the career goes: the panel closes and forgets it");
+    g.api.overlay = nullptr;
+    audit::quiet();
+    end();
+
+    begin("1.3.0: signings and renewals come as a band, once, and stay in their career");
+    Career d(g, baseline, "f1_career_2025", "f1_career_2025.driver_career:{band}", "lando_norris");
+    d.load();
+    visit(d, g);
+    audit::hand_over();
+    g.api.overlay = &fake_overlay::table;
+    frame({});
+    audit::quiet();
+    auto wait = [&](int id, const std::string &to, bool big) {
+        std::lock_guard lock(g_lock);
+        const std::string who = g_state.team("ferrari")->seats[0];
+        ss::NewsItem n = told(g_state, "official", who, "ferrari", to);
+        n.id = id;
+        n.official = true;
+        n.big = big;
+        n.title = "A SIGNING";
+        n.body = "A signing.";
+        v13::UiBand b;
+        return std::pair{home13::band_of(g_state, settings(), g_ov, n, b), b};
+    };
+    auto [ok, b] = wait(95001, "williams", true);
+    check(ok && b.title.find("Williams") != std::string::npos && b.text.find("Ferrari") != std::string::npos && b.letters.size() == 3, "a signing: " + b.title + " / " + b.text);
+    auto [stays, r] = wait(95002, "ferrari", false);
+    check(stays && r.title.find("stays") != std::string::npos && r.text.find("From") == std::string::npos, "a renewal: " + r.title + " / " + r.text);
+    check(!wait(95003, "", false).first, "a driver who leaves F1 isn't a band");
+    g_at_hq = true;
+    g_ov.shows = {waiting(b), waiting(r), waiting(audit::story(95004, "A BANNER"))};
+    frame({});
+    check(ovl::current == ovl::Show::band && on_screen(b.title) && !on_screen("A BANNER"), "the first one is on screen, alone");
+    bool second = false, banner = false, both = false;
+    for (int i = 0; i < 60; ++i) {
+        band::at -= std::chrono::milliseconds(700);
+        ovl::at -= std::chrono::milliseconds(700);
+        frame({});
+        second = second || on_screen(r.title);
+        banner = banner || on_screen("A BANNER");
+        both = both || (on_screen("A BANNER") && on_screen(r.title)) || (on_screen(b.title) && on_screen(r.title));
+    }
+    check(second && banner && !both, "then the other, then the banner, never two at once");
+    // one that comes meanwhile doesn't cut short the one on screen
+    audit::quiet();
+    g_ov.shows = {waiting(b)};
+    frame({});
+    band::at -= std::chrono::milliseconds(6900);
+    frame({});
+    check(on_screen(b.title), "a band alone lasts seven seconds");
+    g_ov.shows = {waiting(r)};
+    frame({});
+    check(on_screen(b.title), "also when another one comes meanwhile");
+    audit::quiet();
+    g_ov.shows = {waiting(b), waiting(r)};
+    frame({});
+    d.unload();
+    Career e(g, baseline, "f1_career_2025", "f1_career_2025.driver_career:{band-2}", "charles_leclerc");
+    e.load();
+    visit(e, g);
+    audit::hand_over();
+    bool kept = std::any_of(g_ov.shows.begin(), g_ov.shows.end(), [](const UiShow &w) { return w.id > 95000; });
+    for (int i = 0; i < 12; ++i) {
+        frame({});
+        kept = kept || on_screen(b.title) || on_screen(r.title);
+    }
+    check(!kept, "nothing of it passes to the next career");
+    e.unload();
+    g.api.overlay = nullptr;
+    audit::quiet();
+    end();
+}
+
+// the queue on its own: who goes first, how many, and what is too old
+void queue_rules()
+{
+    begin("1.3.0: the one queue: the most important first, three stories a visit, nothing of another career or round");
+    using namespace v13;
+    const Stamp now{3, 2025, 7};
+    auto w = [&](int id, int priority, bool yours = false, Stamp at = {3, 2025, 7}) { return Waiting{id, ShowKind::story, priority, yours, true, at}; };
+    std::deque<Waiting> q = {w(1, 6), w(2, 3), w(3, 1), w(4, 3), w(5, 2, true)};
+    Visit v;
+    v.arrive(now, 4);
+    std::string order;
+    auto run = [&] {
+        for (int guard = 0; guard < 100; ++guard) {
+            settle(q, now, v);
+            const int at = first_of(q);
+            if (at < 0)
+                return;
+            order += std::to_string(q[static_cast<size_t>(at)].id) + " ";
+            v.told += q[static_cast<size_t>(at)].counts && !q[static_cast<size_t>(at)].yours;
+            q.erase(q.begin() + at);
+        }
+    };
+    run();
+    check(order == "3 5 2 4 " && q.empty(), "by importance, the oldest of equals first, the fourth stays on the bell: " + order);
+    order.clear();
+    q = {w(6, 1), w(7, 2, true)};
+    v.arrive(now, 4);
+    run();
+    check(order == "7 ", "back from a menu it is the same visit: only his own: " + order);
+    order.clear();
+    q = {w(8, 3)};
+    v.arrive(now, 5);
+    run();
+    check(order == "8 ", "after a session on track it is another");
+    order.clear();
+    q = {w(9, 1, true, {2, 2025, 7}), w(10, 1, true, {3, 2024, 7}), w(11, 1, true, {3, 2025, 6}), w(12, 7)};
+    v = {};
+    v.arrive(now, 6);
+    run();
+    check(order == "12 ", "another career, season or round never shows: " + order);
+    q.clear();
+    for (int i = 0; i < 500; ++i)
+        q.push_back(w(i, 1 + i % 7));
+    trim(q);
+    check(q.size() == kMostWaiting && std::all_of(q.begin(), q.end(), [](const Waiting &x) { return x.priority == 1; }) && q.front().id == 0, "of 500 the most important stay: " + std::to_string(q.size()));
+    end();
+}
+
+// many teams at once: all on the bell, two on screen
+void interest_at_once(const json::Value &baseline)
+{
+    begin("1.3.0: teams that start or stop wanting him");
+    ss::State st;
+    std::string err;
+    ss::init(st, baseline, "f1_career_2025", 99, &err);
+    st.player = st.team("mclaren")->seats[0];
+    st.player_team = "mclaren";
+    OverlayData o;
+    int at = 0;
+    std::set<std::string> all;
+    for (const char *id : {"ferrari", "mercedes", "williams", "haas"}) {
+        o.future.suitors.push_back({id, st.team(id)->name, "X", "keen", 0, 70 + 5 * at++});
+        all.insert(id);
+    }
+    const v13::Stamp now{1, st.year, st.round};
+    std::deque<UiShow> q;
+    home13::interest_changes(st, o, {}, all, now, q);
+    check(st.notices.own.size() == 4 && q.size() == 2 && q[0].alert.interest == 85 && q[1].alert.interest == 80, "four at once: all on the bell, the two keenest on screen: " + std::to_string(q.size()));
+    q.clear();
+    home13::interest_changes(st, o, {}, all, now, q);
+    check(st.notices.own.size() == 4 && q.empty(), "not told twice in a round");
+    st.round += 1;
+    home13::interest_changes(st, o, all, {"ferrari", "mercedes", "williams"}, now, q);
+    check(st.notices.own.size() == 5 && q.size() == 1 && q[0].alert.lost, "one that cools is told");
+    st.round += 1;
+    ss::Deal d;
+    d.driver = st.player;
+    d.team = "ferrari";
+    d.year = st.year + 1;
+    d.stage = ss::Stage::official;
+    st.deals.push_back(d);
+    q.clear();
+    home13::interest_changes(st, o, all, {}, now, q);
+    check(st.notices.own.size() == 5 && q.empty(), "but not when he has signed: they stopped asking");
+    end();
+}
+
+// a team that likes him more or less from race to race doesn't come and go
+void keen_line()
+{
+    begin("1.3.0: a team's interest around the line is told once");
+    OverlayData o;
+    o.future.suitors = {{"ferrari", "Ferrari", "FER", "keen", 0, 70}};
+    std::set<std::string> keen;
+    int told = 0;
+    for (int x : {70, 65, 67, 60, 66, 58, 69, 55}) {
+        o.future.suitors[0].interest = x;
+        o.future.suitors[0].status = x >= 66 ? "keen" : "watching";
+        std::set<std::string> now = home13::keen_teams(o, keen);
+        told += now != keen;
+        keen = std::move(now);
+    }
+    check(told == 1 && keen.count("ferrari"), "it wants him, once: " + std::to_string(told));
+    o.future.suitors[0].interest = 54;
+    check(home13::keen_teams(o, keen).empty(), "below that it has cooled");
+    ss::State st;
+    st.year = 2025;
+    st.notices.own = {{-1, 2024, 3, "keen", "haas"}, {-2, 2025, 3, "keen", "ferrari"}, {-3, 2025, 4, "keen", "audi"}, {-4, 2025, 6, "cooled", "audi"}};
+    check(home13::told_keen(st) == std::set<std::string>{"ferrari"}, "a career loaded again goes on from what the bell said this season");
+    end();
+}
+
+// what a career puts on the bell by itself, over a season and its winter
+void bell_in_a_career(::fake::Game &g, const json::Value &baseline)
+{
+    begin("1.3.0: the bell over a season: no team comes and goes, and what he deals with is read");
+    using fake_overlay::frame;
+    {
+        Career c(g, baseline, "f1_career_2026", "f1_career_2026.driver_career:{bell-season}", "lando_norris");
+        c.load();
+        visit(c, g);
+        audit::hand_over();
+        check(g_state.notices.own.empty(), "a new career starts with none: " + std::to_string(g_state.notices.own.size()));
+        for (int r = 0; r < 24; ++r)
+            c.weekend(false);
+        std::map<std::string, int> times;
+        int most = 0;
+        for (const auto &n : g_state.notices.own)
+            most = std::max(most, ++times[n.team]);
+        const size_t season_told = g_state.notices.own.size();
+        check(most <= 4, std::to_string(season_told) + " in a season, " + std::to_string(most) + " at most of one team");
+        c.next_season();
+        visit(c, g);
+        audit::hand_over();
+        check(std::none_of(g_state.notices.own.begin(), g_state.notices.own.end(), [&](const auto &n) { return n.year == g_state.year && n.kind == "cooled"; }), "the winter cools nobody");
+        c.unload();
+    }
+    // the pop-ups and the screen never tell the same story
+    {
+        g.pick("news", "oficiales");
+        Career c(g, baseline, "f1_career_2025", "f1_career_2025.driver_career:{bell-popups}", "lando_norris");
+        c.load();
+        visit(c, g);
+        int both = 0, queued = 0;
+        for (int r = 0; r < 20; ++r) {
+            c.weekend(false);
+            for (const UiShow &w : g_ov.shows)
+                for (const ss::NewsItem &n : g_state.news)
+                    if (n.id == w.id) {
+                        ++queued;
+                        both += !n.shown;
+                    }
+            g_ov.shows.clear();
+        }
+        check(queued > 0 && both == 0, std::to_string(queued) + " for the screen, none left to the pop-ups");
+        c.unload();
+        g.pick("news", "ninguna");
+    }
+    // a story the market takes back while it waits
+    Career c(g, baseline, "f1_career_2025", "f1_career_2025.driver_career:{bell-press}", "lando_norris");
+    c.load();
+    visit(c, g);
+    c.weekend(false);
+    c.weekend(false);
+    audit::hand_over();
+    g.api.overlay = &fake_overlay::table;
+    frame({});
+    audit::quiet();
+    g_ov.press_pending = false;
+    g_ov.shows = {waiting(audit::story(96101, audit::kMark))};
+    g_ov.notices.list.pop_back();
+    check(!audit::shows(audit::kMark, 6), "a story the market took back doesn't show");
+    // F7 on a team that wants him
+    audit::quiet();
+    int id = 0;
+    {
+        std::lock_guard lock(g_lock);
+        id = ss::add_own_notice(g_state, "keen", "ferrari", 80);
+    }
+    audit::hand_over();
+    audit::quiet();
+    g_ov.press_pending = false;
+    UiShow w;
+    w.id = id;
+    w.kind = v13::ShowKind::interest;
+    w.at = g_ov.stamp;
+    w.alert = {"Ferrari", "FER", 0xE8002D, 80};
+    g_ov.shows = {w};
+    frame({});
+    check(ovl::current == ovl::Show::interest, "a team that wants him, on screen");
+    frame({static_cast<uint32_t>(panel_key_vk())});
+    frame({});
+    g.frames(0.2);
+    check(g_board_open && board::section == 2 && !ss::notice_unread(g_state, id), "the key opens his page, and it is read");
+    frame({static_cast<uint32_t>(panel_key_vk())});
+    frame({});
+    // the press: answered is read
+    for (int r = 0; r < 20 && !ss::press_pending(g_state); ++r)
+        c.weekend(false);
+    const ss::State::Press *q = ss::press_pending(g_state);
+    check(q != nullptr, "a question from the press");
+    if (q) {
+        g_press_answer_id = q->id;
+        g_press_answer = 1;
+        g.frames(0.2);
+        const int next = g_state.next_news_id;
+        int open = 0, replies = 0;
+        for (const ss::NewsItem &n : g_state.news) {
+            replies += n.kind == "press_reply";
+            open += (n.kind == "press_reply" || (n.kind == "press" && n.id > next - 6)) && ss::notice_unread(g_state, n.id);
+        }
+        check(!ss::press_pending(g_state) && open == 0, "answered: neither the question nor his answer is left unread (" + std::to_string(replies) + ")");
+    }
+    c.unload();
+    frame({});
+    g.api.overlay = nullptr;
+    audit::quiet();
+    // a Team HQ report before the panel was ever opened
+    {
+        Career d(g, baseline, "f1_career_2025", "f1_career_2025.driver_career:{bell-report}", "lando_norris");
+        d.load();
+        visit(d, g);
+        for (int r = 0; r < 4; ++r)
+            d.weekend(false);
+        const int before = unread_shown(g_state);
+        g.pick("menu", "contratos");
+        check(before > 0 && unread_shown(g_state) == before, "a report from Team HQ reads nothing of the bell: " + std::to_string(before));
+        g.pick("menu", "cerrar");
+        d.unload();
+    }
+    end();
+}
+
+// what he read, kept with the career
+void read_marks(const json::Value &baseline)
+{
+    begin("1.3.0: read or unread, one by one, kept in the save");
+    ss::State st;
+    std::string err;
+    check(ss::init(st, baseline, "f1_career_2025", 99, &err), "a market");
+    const ss::Settings s = settings();
+    ss::season_preview(st, s);
+    for (int r = 1; r <= 6; ++r)
+        ss::complete_round(st, s, r, 24);
+    check(st.news.size() > 6, std::to_string(st.news.size()) + " stories");
+    const std::string plain = json::dump(ss::to_json(st));
+    check(plain.find("\"notices\"") == std::string::npos, "never used, the save is as 1.2 wrote it");
+    const int a = st.news[2].id, b = st.news.back().id;
+    st.seen_news = st.news[4].id;
+    check(!ss::notice_unread(st, a) && ss::notice_unread(st, b), "a save from 1.2: what the panel had shown counts as read");
+    ss::notices_start(st);
+    ss::mark_seen(st);
+    check(ss::notice_unread(st, b), "opening the panel reads nothing");
+    ss::notice_mark(st, b, true);
+    ss::notice_mark(st, a, false);
+    ss::notice_mark(st, 99999, true);
+    const int keen = ss::add_own_notice(st, "keen", "ferrari", 80);
+    check(keen < 0 && ss::notice_unread(st, keen) && !ss::add_own_notice(st, "keen", "ferrari", 81), "a team that wants him, once a round");
+    auto same = [&](const ss::State &x) { return !ss::notice_unread(x, b) && ss::notice_unread(x, a) && ss::notice_unread(x, keen) && ss::notice_unread(x, st.news[st.news.size() - 2].id) && x.notices.flipped.size() == 2; };
+    check(same(st), "one read, one put back as unread, the rest as they were");
+    ss::State again;
+    json::Value saved = ss::to_json(st);
+    check(ss::from_json(again, json::parse(json::dump(saved))) && same(again), "and the same after saving and loading");
+    check(ss::add_own_notice(again, "cooled", "ferrari", 40) == keen - 1, "the next one has a number of its own");
+    // 1.2 rewrites the save without the field
+    json::Object *o = saved.if_object();
+    json::Value old = json::Value::object();
+    for (const auto &[k, v] : *o)
+        if (k != "notices")
+            old[std::string(k)] = v;
+    ss::State back;
+    check(ss::from_json(back, old) && !ss::notice_unread(back, a) && !ss::notice_unread(back, b), "back from an older version: only the marks are lost");
+    // damaged
+    for (const char *bad : {"5", "[]", "{\"read_to\":\"x\"}", "{\"read_to\":999999,\"flipped\":[-3,999999,\"a\"],\"own\":[1,{},{\"id\":4,\"kind\":\"keen\"},{\"id\":-9,\"kind\":\"nothing\"}],\"next\":-7}"}) {
+        json::Value broken = old;
+        broken["notices"] = json::parse(bad);
+        ss::State x;
+        check(ss::from_json(x, broken) && x.notices.flipped.empty() && x.notices.own.empty() && x.notices.next_own >= 1 && x.notices.read_to < x.next_news_id, std::string("a damaged field does no harm: ") + bad);
+    }
+    ss::notices_read_all(again);
+    check(std::none_of(again.news.begin(), again.news.end(), [&](const ss::NewsItem &n) { return ss::notice_unread(again, n.id); }) && !ss::notice_unread(again, keen), "all at once");
+    // the marks change nothing the market does
+    ss::State with = st, without = st;
+    without.notices = {};
+    for (int r = 7; r <= 12; ++r) {
+        ss::complete_round(with, s, r, 24);
+        ss::notices_read_all(with);
+        ss::complete_round(without, s, r, 24);
+    }
+    with.notices = without.notices = {};
+    check(json::dump(ss::to_json(with)) == json::dump(ss::to_json(without)), "and the market goes on just the same with them or without");
+    end();
+}
+
+// the bell in a career: its number, what it opens, reading, and the save
+void bell(::fake::Game &g, const json::Value &baseline)
+{
+    begin("1.3.0: the bell: one number everywhere, read one by one or all at once, kept with the career");
+    using fake_overlay::frame;
+    const char *id = "f1_career_2025.driver_career:{bell13}";
+    Career c(g, baseline, "f1_career_2025", id, "lando_norris");
+    c.load();
+    visit(c, g);
+    for (int r = 0; r < 8; ++r)
+        c.weekend(false);
+    audit::hand_over();
+    g.api.overlay = &fake_overlay::table;
+    const uint32_t key = static_cast<uint32_t>(panel_key_vk());
+    auto tap = [&](uint32_t vk) {
+        g_ov.effects = false; // frames here take no time: a list would never arrive
+        frame({vk});
+        frame({});
+    };
+    auto settle = [&] { // the flow thread catches up
+        g.frames(0.2);
+        g_ov.press_pending = g_ov.reveal_pending = false;
+        g_ov.awards_pending = g_ov.cover_pending = 0;
+        frame({});
+    };
+    auto listed = [&] { return static_cast<int>(std::count_if(g_ov.notices.list.begin(), g_ov.notices.list.end(), [](const v13::UiNotice &n) { return n.unread; })); };
+    auto agree = [&](const char *when) {
+        std::lock_guard lock(g_lock);
+        check(g_ov.unread == listed() && g_ov.notices.unread == listed() && unread_shown(g_state) == listed(), std::string(when) + ": the bell, the list and Team HQ say " + std::to_string(listed()));
+    };
+    frame({});
+    audit::quiet();
+    g_ov.press_pending = false;
+    g_ov.effects = false;
+    agree("before it opens");
+    tap(key);
+    tap('N');
+    check(board::section == board::kBell && on_screen("Notifications") && on_screen("Mark all as read"), "N opens it");
+    settle();
+    g_ov.effects = false;
+    const int before = listed();
+    check(before > 3, std::to_string(before) + " unread");
+    check(board::focus == board::kRows, "on the first one");
+    std::map<int, int> ids;
+    size_t stories = 0;
+    for (const v13::UiNotice &n : g_ov.notices.list)
+        for (int x : n.ids)
+            stories += ++ids[x] == 1;
+    check(stories == ids.size() && std::count_if(ids.begin(), ids.end(), [](const auto &x) { return x.first > 0; }) == static_cast<long>(g_state.news.size()), "every story of the market is in it, once: " + std::to_string(g_state.news.size()));
+    // M reads it, and it stays where it is; again, and it isn't
+    const int first = board::looking.cur;
+    tap('M');
+    check(listed() == before - 1 && board::looking.cur == first && !g_ov.notices.with(first)->unread, "M reads the one picked, which stays there");
+    settle();
+    check(listed() == before - 1, "the career has it too");
+    agree("one read");
+    tap('M');
+    settle();
+    check(listed() == before && ss::notice_unread(g_state, first), "M again: unread");
+    // down, and Enter opens what it is about, read
+    tap(VK_DOWN);
+    const v13::UiNotice second = *board::shown[1];
+    check(board::looking.cur == second.id, "down: the next one");
+    tap(VK_RETURN);
+    settle();
+    check(!ss::notice_unread(g_state, second.id) && (ui4::modal != 0 || board::section == 2 || !board::leads(second)), "Enter reads it and goes where it leads");
+    if (ui4::modal) {
+        tap(VK_ESCAPE);
+        check(board::section == board::kBell && board::looking.cur == second.id && board::focus == board::kRows + 1, "Esc: back on the same one");
+    } else {
+        board::open_bell(0);
+        frame({});
+        frame({});
+    }
+    // the filters
+    int empty = 0, wrong = 0;
+    for (int i = 1; i <= board::kGroups; ++i) {
+        tap(VK_TAB);
+        const int group = board::looking.group;
+        empty += board::shown.empty();
+        for (const v13::UiNotice *n : board::shown)
+            wrong += group && !(n->groups & board::kGroupBit[group]);
+        check(group == i % board::kGroups && board::focus != board::kNothing, "Tab: " + std::string(board::group_en[group]) + ", " + std::to_string(board::shown.size()));
+    }
+    check(wrong == 0 && empty < board::kGroups - 1, "each shows only its own");
+    tap('U');
+    check(board::looking.all && board::shown.size() == g_ov.notices.list.size(), "U: all of them, " + std::to_string(board::shown.size()));
+    for (int i = 0; i < static_cast<int>(board::shown.size()) + 3; ++i)
+        tap(VK_DOWN);
+    check(board::looking.at == static_cast<int>(board::shown.size()) - 1, "down to the last one");
+    const auto at = std::find_if(board::items_last.begin(), board::items_last.end(), [](const board::Item &i) { return i.id == board::focus; });
+    check(at != board::items_last.end() && at->y >= 250 && at->y + at->h <= 1013, "which is in sight");
+    for (int i = 0; i < 400 && board::shown[static_cast<size_t>(board::looking.at)]->driver_id.empty(); ++i)
+        tap(VK_UP);
+    const std::string who = board::shown[static_cast<size_t>(board::looking.at)]->driver_id;
+    tap('F');
+    check(!who.empty() && board::looking.driver == who && std::all_of(board::shown.begin(), board::shown.end(), [&](const v13::UiNotice *n) { return n->driver_id == who; }), "F: only that driver's, " + std::to_string(board::shown.size()));
+    const std::string team_of_it = board::shown.empty() ? std::string() : board::shown[static_cast<size_t>(board::looking.at)]->team_id;
+    tap('F');
+    check(board::looking.driver.empty() && (!on_screen("Team: any") || team_of_it.empty()), "F goes on to the team: " + board::looking.team_name);
+    while (!board::looking.team.empty() || !board::looking.driver.empty())
+        tap('F');
+    tap('N');
+    check(board::section != board::kBell, "N again: back where he was");
+    // closed, saved, loaded again: as he left it
+    const int left = listed();
+    tap(VK_ESCAPE);
+    g.frames(0.2);
+    check(!g_board_open, "closed");
+    c.game_save();
+    c.unload();
+    frame({});
+    check(board::looking.cur == 0 && g_ov.notices.list.empty(), "nothing of it stays without the career");
+    c.load();
+    visit(c, g);
+    audit::hand_over();
+    check(listed() == left && !ss::notice_unread(g_state, second.id), "loaded again: " + std::to_string(listed()) + " unread, as he left it");
+    // another career has its own
+    {
+        c.unload();
+        const int round = g.round;
+        Career o(g, baseline, "f1_career_2025", "f1_career_2025.driver_career:{bell13b}", "charles_leclerc");
+        o.load();
+        visit(o, g);
+        audit::hand_over();
+        const int theirs = listed();
+        {
+            std::lock_guard nl(g_notice_lock); // asked while the first was loaded, taken too late
+            g_notice_requests.push_back({g_ov_generation.load() - 1, NoticeRequest::What::read, {g_state.news.front().id}});
+        }
+        g.frames(0.2);
+        check(listed() == theirs && ss::notice_unread(g_state, g_state.news.front().id), "what was read in one career reads nothing in another");
+        o.unload();
+        c.build_rows();
+        g.round = round; // the game goes back to the first one where it was
+        c.load();
+        visit(c, g);
+        audit::hand_over();
+        check(listed() == left, "and the first one keeps its own: " + std::to_string(listed()) + " of " + std::to_string(left));
+        for (const v13::UiNotice &n : g_ov.notices.list)
+            if (listed() != left && n.unread)
+                std::printf("       %d %d.%d %s\n", n.id, n.year, n.round, n.title.c_str());
+    }
+    // all at once
+    frame({});
+    audit::quiet();
+    tap(key);
+    tap('N');
+    tap('R');
+    settle();
+    check(listed() == 0 && unread_shown(g_state) == 0, "R: all read");
+    agree("all read");
+    tap(VK_ESCAPE);
+    g.frames(0.2);
+    c.unload();
+    frame({});
+    g.api.overlay = nullptr;
+    audit::quiet();
+    end();
+}
+
+// what comes on screen by itself in a career, visit after visit
+void screen_queue(::fake::Game &g, const json::Value &baseline)
+{
+    begin("1.3.0: on screen: one at a time, three stories a visit at most, never the same twice");
+    using fake_overlay::frame;
+    for (const char *want : {"important", "all", "minimum", "none"}) {
+        g.pick("on_screen", want);
+        Career c(g, baseline, "f1_career_2025", std::string("f1_career_2025.driver_career:{screen-") + want + "}", "lando_norris");
+        c.load();
+        g.api.overlay = &fake_overlay::table;
+        std::set<int> told;
+        int twice = 0, most = 0, yours = 0, others = 0, order = 0;
+        std::map<int, int> kinds;
+        for (int r = 0; r < 14; ++r) {
+            r ? c.weekend(false) : visit(c, g);
+            visit(c, g);
+            audit::hand_over();
+            int stories = 0, last = 0;
+            for (int i = 0; i < 400; ++i) {
+                const ovl::Show was = ovl::current;
+                frame({});
+                if (ovl::current != ovl::Show::none && was == ovl::Show::none) {
+                    ++kinds[static_cast<int>(shows::now.kind)];
+                    order += shows::now.priority < last;
+                    last = shows::now.priority;
+                    if (shows::now.id) {
+                        twice += !told.insert(shows::now.id).second;
+                        shows::now.yours ? ++yours : (++stories, ++others);
+                    }
+                }
+                for (auto *t : {&band::at, &ovl::at, &ui4::reveal_at})
+                    *t -= std::chrono::milliseconds(900);
+                if (ui4::reveal_on || ovl::current == ovl::Show::awards || ovl::current == ovl::Show::cover || ovl::current == ovl::Show::summary)
+                    frame({VK_ESCAPE});
+            }
+            most = std::max(most, stories);
+            check(g_ov.shows.empty(), "nothing is left waiting");
+        }
+        std::printf("       %s: %d of others, %d about him, %zu in all\n", want, others, yours, told.size());
+        check(twice == 0 && most <= 3 && order == 0, std::string(want) + ": in order, none twice, " + std::to_string(most) + " stories in a visit at most");
+        check(std::string(want) == "minimum" ? others == 0 && yours > 0 : std::string(want) == "none" ? kinds.empty() && g_ov.notices.unread > 0 : others > 0, std::string(want) + ": what he asked for");
+        g.frames(0.2);
+        c.game_save();
+        c.unload();
+        frame({});
+        c.load();
+        visit(c, g);
+        audit::hand_over();
+        for (const UiShow &w : g_ov.shows)
+            twice += w.id > 0;
+        check(twice == 0, "loaded again it repeats none");
+        c.unload();
+        frame({});
+        g.api.overlay = nullptr;
+        audit::quiet();
+    }
+    g.pick("on_screen", "important");
+    // the panel, from a story on screen
+    Career c(g, baseline, "f1_career_2025", "f1_career_2025.driver_career:{screen-key}", "lando_norris");
+    c.load();
+    visit(c, g);
+    for (int r = 0; r < 5; ++r)
+        c.weekend(false);
+    audit::hand_over();
+    g.api.overlay = &fake_overlay::table;
+    frame({});
+    audit::quiet();
+    g_ov.press_pending = false;
+    const ss::NewsItem story = g_state.news.back();
+    g_ov.shows = {waiting(story)};
+    frame({});
+    check(ovl::current == ovl::Show::story && shows::now.id == story.id && audit::shows(ovl::story.title, 3), "a story on screen: " + ovl::story.title);
+    g.frames(0.1);
+    check(std::any_of(g_state.news.begin(), g_state.news.end(), [&](const ss::NewsItem &n) { return n.id == story.id && n.shown; }), "the career knows it was shown");
+    const uint32_t key = static_cast<uint32_t>(panel_key_vk());
+    frame({key});
+    frame({});
+    check(g_board_open && board::section == board::kBell && g_ov.notices.with(story.id)->id == board::looking.cur && ovl::current == ovl::Show::none, "the key opens it on the bell");
+    g.frames(0.2);
+    check(!ss::notice_unread(g_state, story.id), "read");
+    // while the panel is open nothing shows; read there, it doesn't come afterwards
+    g_ov.press_pending = g_ov.press_popup = false;
+    g_ov.awards_pending = g_ov.cover_pending = 0;
+    g_ov.reveal_pending = g_ov.race_report = false;
+    g_ov.shows = {waiting(story)};
+    frame({});
+    check(ovl::current == ovl::Show::none, "nothing over the panel");
+    frame({key});
+    frame({});
+    frame({});
+    check(!g_board_open && ovl::current == ovl::Show::none, "nor what he read there");
+    // another career: it goes, whatever was on screen
+    g_ov.shows = {waiting(audit::story(96001, audit::kMark)), waiting(audit::story(96002, audit::kMark))};
+    frame({});
+    check(audit::shows(audit::kMark, 3) && g_ov.shows.size() == 1, "one on screen, another waiting");
+    c.unload();
+    Career o(g, baseline, "f1_career_2025", "f1_career_2025.driver_career:{screen-other}", "charles_leclerc");
+    o.load();
+    visit(o, g);
+    audit::hand_over();
+    check(!audit::shows(audit::kMark, 40), "neither passes to the next career");
+    o.unload();
+    frame({});
+    g.api.overlay = nullptr;
+    audit::quiet();
+    end();
+}
+
+// each thing that comes on screen, by itself: what it says, how it ends, what its keys do
+void screen_pieces(::fake::Game &g, const json::Value &baseline)
+{
+    begin("1.3.0: on screen: the answers, the full-screen moments, the report before a race, the corners");
+    using fake_overlay::frame;
+    Career c(g, baseline, "f1_career_2025", "f1_career_2025.driver_career:{pieces}", "lando_norris");
+    c.load();
+    visit(c, g);
+    for (int r = 0; r < 4; ++r)
+        c.weekend(false);
+    visit(c, g);
+    audit::hand_over();
+    g.api.overlay = &fake_overlay::table;
+    auto quiet = [] {
+        g_ov.shows.clear();
+        g_ov.press_pending = g_ov.press_popup = g_ov.reveal_pending = g_ov.race_report = false;
+        g_ov.awards_pending = g_ov.cover_pending = 0;
+        ovl::current = ovl::Show::none;
+        ui4::reveal_on = false;
+    };
+    auto later = [](int ms) {
+        for (auto *t : {&band::at, &ovl::at, &ui4::reveal_at, &ovl::press_answered_at})
+            *t -= std::chrono::milliseconds(ms);
+    };
+    frame({});
+    // the press
+    quiet();
+    g_ov.press_popup = g_ov.press_pending = true;
+    g_ov.press_id = 991;
+    ovl::press_shown = 0;
+    g_ov.press_question = "WHAT NOW?";
+    g_ov.press_answers = {"ONE", "TWO", "THREE"};
+    frame({});
+    later(1000);
+    frame({});
+    check(ovl::current == ovl::Show::press && on_screen("WHAT NOW?") && on_screen("THREE"), "the question and its answers");
+    check(!fake_overlay::held, "the keyboard stays the game's");
+    frame({VK_NUMPAD0 + 2});
+    check(ovl::press_answered == 1, "2 gives the second one");
+    g_ov.press_answers.clear(); // the career took it: the data goes
+    g_ov.press_pending = false;
+    frame({});
+    check(on_screen("ONE") && on_screen("Answer sent"), "what he said stays for a moment");
+    later(2000);
+    frame({});
+    check(ovl::current == ovl::Show::none, "and it goes");
+    // the awards, one at a time, and they give the keys back
+    quiet();
+    g_ov.awards = {{2031, "rookie", "AWARD B", ""}, {2031, "champion", "AWARD A", ""}, {2030, "champion", "ANOTHER YEAR", ""}};
+    g_ov.awards_pending = 2031;
+    ovl::awards_local = 0;
+    frame({});
+    frame({});
+    check(ovl::current == ovl::Show::awards && on_screen("AWARD A") && !on_screen("AWARD B") && fake_overlay::held, "the champion first, with the keys");
+    std::this_thread::sleep_for(std::chrono::milliseconds(520));
+    frame({VK_RETURN});
+    frame({});
+    check(on_screen("AWARD B") && !on_screen("AWARD A"), "Enter goes to the next");
+    std::this_thread::sleep_for(std::chrono::milliseconds(520));
+    frame({VK_RETURN});
+    for (int i = 0; i < 4; ++i)
+        frame({});
+    check(ovl::current == ovl::Show::none && !fake_overlay::held && !on_screen("ANOTHER YEAR"), "the last one ends it, and the keys are the game's again");
+    // the season's summary
+    quiet();
+    ss::NewsItem sum;
+    sum.id = 98001;
+    sum.kind = "review";
+    sum.title = "THE SEASON";
+    sum.body = "Moves: 3\nSigning of the year: SOMEBODY";
+    UiShow w = waiting(sum, 4);
+    w.kind = v13::ShowKind::summary;
+    g_ov.shows = {w};
+    frame({});
+    later(3000);
+    frame({});
+    check(ovl::current == ovl::Show::summary && on_screen("THE SEASON") && on_screen("SOMEBODY") && fake_overlay::held, "the summary, line by line");
+    frame({VK_ESCAPE});
+    for (int i = 0; i < 4; ++i)
+        frame({});
+    check(ovl::current == ovl::Show::none && !fake_overlay::held, "Esc closes it");
+    // before a race: once, and never with the one after the last
+    quiet();
+    const v13::UiBefore stakes{777, "BEFORE IT", "FOOT", {{true, v13::Status::pending, "", 0, "AT STAKE", "72%"}}};
+    g_ov.race_report = true;
+    g_ov.before = stakes;
+    g_ov.report.id = 5;
+    ovl::report_shown = 0;
+    shows::before_shown = 0;
+    shows::visit.reported = false;
+    frame({});
+    check(ovl::current == ovl::Show::report, "after a race its report comes first");
+    ovl::current = ovl::Show::none;
+    for (int i = 0; i < 3; ++i)
+        frame({});
+    check(ovl::current == ovl::Show::none, "the one before the next waits for another visit");
+    ++g_sessions;
+    g_ov.before = stakes;
+    frame({});
+    later(1000);
+    frame({});
+    check(ovl::current == ovl::Show::before && on_screen("AT STAKE") && on_screen("72%"), "there it is");
+    g_ov.before = {};
+    frame({});
+    check(on_screen("AT STAKE"), "the data that drops it doesn't empty it");
+    g.frames(0.2);
+    check(g_state.notices.before == 777, "the career remembers it");
+    ovl::current = ovl::Show::none;
+    g_state.notices.before = 0;
+    const v13::UiBefore real = home13::build_before(g_state, settings(), g_ov);
+    check(real.id == g_state.year * 100 + g_state.round + 1 && !real.lines.empty() && real.lines.size() <= 4, "the real one: " + real.title + ", " + std::to_string(real.lines.size()) + " lines");
+    // the corners: whatever the place and the size, inside the screen and clear of the game's own buttons
+    const look::Stage stage(reinterpret_cast<ov::Paint *>(1));
+    int outside = 0;
+    for (int corner = 0; corner < 3; ++corner)
+        for (int size = 0; size < 3; ++size)
+            for (auto [bw, bh] : {std::pair{1310.0f, 250.0f}, {800.0f, 690.0f}, {660.0f, 560.0f}, {640.0f, 340.0f}}) {
+                g_ov.corner = corner;
+                g_ov.overlay_size = size;
+                const place::Corner k = place::corner();
+                const place::Box box(stage, bw, bh, false, k);
+                const float ay = k.top ? place::kTopLine : place::kFootLine, top = ay + (box.y - ay) * k.size, foot = ay + (box.y + bh - ay) * k.size;
+                outside += top < place::kTopLine - 0.5f || foot > place::kFootLine + 0.5f || bw * k.size > look::kW - look::kMargin || k.top != (corner == 2) || k.right != (corner > 0);
+            }
+    check(outside == 0, "in its corner, at every size");
+    g_ov.corner = 0;
+    g_ov.overlay_size = 1;
+    quiet();
+    frame({});
+    c.unload();
+    frame({});
+    g.api.overlay = nullptr;
+    audit::quiet();
+    end();
+}
+
+void tidy_names()
+{
+    begin("1.3.0: the names as people say them");
+    for (auto [raw, want] : {std::pair{"Mercedes-AMG PETRONAS Formula One Team", "Mercedes"}, {"McLaren Formula 1 Team", "McLaren"}, {"Oracle Red Bull Racing", "Red Bull"}, {"Visa Cash App Racing Bulls F1 Team", "Racing Bulls"},
+                             {"MoneyGram Haas F1 Team", "Haas"}, {"Stake F1 Team Kick Sauber", "Sauber"}, {"Aston Martin Red Bull Racing", "Red Bull"}, {"Red Bull Toro Rosso Honda", "Toro Rosso"},
+                             {"Brabham Honda", "Brabham Honda"}, {"Scuderia Ferrari HP", "Ferrari"}, {"Scuderia Ferrari", "Ferrari"}, {"Saudi Aramco Racing", "Saudi Aramco Racing"}, {"Virginia Racing", "Virginia Racing"},
+                             {"McLaren Mercedes", "McLaren"}, {"Lotus Renault GP", "Lotus"}, {"Lettuce", "Lettuce"}, {"Andretti Formula One Team", "Andretti"}, {"My Team", "My Team"}, {"", ""}})
+        check(home13::short_team(raw) == want, std::string(raw) + " -> " + home13::short_team(raw));
+    for (auto [raw, want] : {std::pair{"George RUSSELL", "George Russell"}, {"Nico H\xC3\x9CLKENBERG", "Nico H\xC3\xBClkenberg"}, {"Nyck DE VRIES", "Nyck de Vries"}, {"Pato O'WARD", "Pato O'Ward"},
+                             {"Jean-Eric VERGNE", "Jean-Eric Vergne"}, {"Carlos Sainz", "Carlos Sainz"}, {"JJ LEHTO", "JJ Lehto"}, {"Carlos SAINZ JR.", "Carlos Sainz Jr."}, {"John SMITH III", "John Smith III"}, {"Pato O\xE2\x80\x99WARD", "Pato O\xE2\x80\x99Ward"}, {"Zhou GUANYU", "Zhou Guanyu"}, {"", ""}})
+        check(home13::tidy_name(raw) == want, std::string(raw) + " -> " + home13::tidy_name(raw));
+    ss::State st;
+    ss::Team t;
+    t.id = "mercedes";
+    t.name = "Mercedes-AMG PETRONAS Formula One Team";
+    st.teams.push_back(t);
+    st.drivers["r"].id = "r";
+    st.drivers["r"].name = "George RUSSELL";
+    std::string title = "RUSSELL ON MERCEDES-AMG PETRONAS FORMULA ONE TEAM'S LIST", body = "George RUSSELL stays at Mercedes-AMG PETRONAS Formula One Team. Mercedes-AMG PETRONAS Formula One Team are happy.";
+    const home13::Tidy tidy(st);
+    tidy.text(title), tidy.text(body);
+    ss::Team twin = t;
+    twin.id = "penske";
+    twin.name = "Mercedes Junior Team";
+    ss::State two = st;
+    two.teams[0].active = twin.active = true;
+    two.teams.push_back(twin);
+    check(home13::Tidy(two).whole.empty() || !home13::Tidy(two).whole.count(twin.name), "two teams never get the same name");
+    check(title == "RUSSELL ON MERCEDES'S LIST" && body == "George Russell stays at Mercedes. Mercedes are happy.", "inside the stories too: " + title + " / " + body);
+    end();
+}
+
+// every page of the panel over this career, twice each, with the keys going everywhere: nothing broken is written
+void walk(const std::string &where)
+{
+    using fake_overlay::frame;
+    std::set<std::string> bad;
+    int pages = 0, texts = 0, stuck = 0, hidden = 0;
+    auto look = [&](const std::string &page) {
+        for (const std::string &t : fake_overlay::drawn) {
+            ++texts;
+            for (const char *wrong : {"%d", "%s", "%1", "%2", "nan", "inf", "-1%", "Formula One Team", "FORMULA ONE TEAM"})
+                if (wrong[0] == 'n' || wrong[0] == 'i' ? t == wrong : t.find(wrong) != std::string::npos)
+                    bad.insert(page + ": " + t);
+        }
+    };
+    auto tap = [&](uint32_t vk) {
+        frame({vk});
+        frame({});
+    };
+    auto roam = [&](const std::string &page) {
+        look(page);
+        for (uint32_t vk : {VK_DOWN, VK_DOWN, VK_RIGHT, VK_DOWN, VK_LEFT, VK_UP, VK_NEXT, VK_END, VK_HOME, VK_RIGHT, VK_RIGHT, VK_UP}) {
+            tap(vk);
+            look(page);
+            if (board::items_last.empty())
+                continue;
+            const auto at = std::find_if(board::items_last.begin(), board::items_last.end(), [](const board::Item &i) { return i.id == board::focus; });
+            stuck += at == board::items_last.end();
+            for (int i = 0; i < 40; ++i) // the scroll settles
+                frame({});
+            const auto now = std::find_if(board::items_last.begin(), board::items_last.end(), [](const board::Item &i) { return i.id == board::focus; });
+            if (now != board::items_last.end() && (now->y + now->h < 80 || now->y > 1030)) {
+                ++hidden;
+                std::printf("       out of sight: %s, key %u, item %d at %.0f\n", page.c_str(), vk, now->id, now->y);
+            }
+        }
+    };
+    for (int s = 0; s <= board::kBell; ++s)
+        for (int i = 0; i < (s == board::kBell ? 1 : std::max(1, board::kTabs[s].count)); ++i) {
+            board::go(s, i);
+            if (s == board::kBell) {
+                board::open_bell(0);
+                board::looking.all = true;
+            }
+            frame({});
+            frame({});
+            const std::string page = std::to_string(s) + "." + std::to_string(i);
+            roam(page);
+            for (uint32_t vk : {'F', 'S', 'F', 'S', 'V', 'V'}) {
+                tap(vk);
+                look(page + " filter");
+            }
+            board::lists[board::tabbed() ? board::page_key() : board::kCard] = {};
+            // whatever Enter opens, and back
+            tap(VK_RETURN);
+            look(page + " open");
+            for (int back = 0; back < 6 && ui4::modal; ++back) {
+                roam(page + " card");
+                tap('C');
+                look(page + " compare");
+                tap(VK_RIGHT);
+                look(page + " compare");
+                tap(VK_ESCAPE);
+                if (ui4::modal)
+                    tap(VK_ESCAPE);
+            }
+            ui4::modal = 0;
+            ui4::modal_back.clear();
+            check(g_board_open, "page " + page + ": still open");
+            ++pages;
+        }
+    for (const std::string &b : bad)
+        std::printf("       %s\n", b.c_str());
+    check(bad.empty() && pages == 19 && texts > 300, where + ": " + std::to_string(pages) + " pages walked, " + std::to_string(texts) + " texts, none broken");
+    check(stuck == 0 && hidden == 0, where + ": something is always picked, and in sight (" + std::to_string(stuck) + ", " + std::to_string(hidden) + ")");
+}
+
+// the panel over the career that is loaded
+void walk_here(::fake::Game &g, const std::string &where)
+{
+    using fake_overlay::frame;
+    audit::hand_over();
+    g.api.overlay = &fake_overlay::table;
+    frame({});
+    audit::quiet();
+    g_ov.press_pending = g_ov.effects = false;
+    frame({static_cast<uint32_t>(panel_key_vk())});
+    frame({});
+    walk(where);
+    frame({static_cast<uint32_t>(panel_key_vk())});
+    frame({});
+    g.api.overlay = nullptr;
+    audit::quiet();
+}
+
+void all_pages(::fake::Game &g, const json::Value &baseline)
+{
+    begin("1.3.0: every page, in every kind of career");
+    using fake_overlay::frame;
+    auto open = [&](Career &c) {
+        visit(c, g);
+        audit::hand_over();
+        g.api.overlay = &fake_overlay::table;
+        frame({});
+        audit::quiet();
+        g_ov.press_pending = false;
+        g_ov.effects = false; // frames here take no time: without it a list would still be on its way
+        frame({static_cast<uint32_t>(panel_key_vk())});
+        frame({});
+        check(g_board_open, "it opens");
+    };
+    auto shut = [&](Career &c) {
+        c.unload();
+        frame({});
+        g.api.overlay = nullptr;
+        audit::quiet();
+    };
+    {
+        Career c(g, baseline, "f1_career_2025", "f1_career_2025.driver_career:{walk}", "lando_norris");
+        c.load();
+        {
+            // the game's names are the official ones
+            std::lock_guard lock(g_lock);
+            for (ss::Team &t : g_state.teams)
+                if (t.active)
+                    t.name += "-AMG PETRONAS Formula One Team";
+        }
+        open(c);
+        walk("a new career");
+        board::go(3, 0);
+        frame({});
+        frame({});
+        check(!g_ov.drivers.empty() && std::none_of(fake_overlay::drawn.begin(), fake_overlay::drawn.end(), [](const std::string &t) { return t == "0.0"; }), "no change since the last race before there is one");
+        frame({static_cast<uint32_t>(panel_key_vk())});
+        for (int r = 0; r < 14; ++r)
+            c.weekend(false);
+        open(c);
+        walk("round 14");
+
+        // a list longer than the screen: the picked row is always in sight, and the side's buttons can be reached from it
+        board::go(3, 0);
+        frame({});
+        frame({});
+        const int n = static_cast<int>(g_ov.drivers.size());
+        for (int i = 0; i < n + 3; ++i) {
+            frame({VK_DOWN});
+            frame({});
+        }
+        check(board::focus == board::kRows + n - 1, "down to the last driver, and no further");
+        frame({VK_RIGHT});
+        frame({});
+        check(board::focus == board::kButton || board::focus == board::kButton + 1, "right of him, the side's buttons");
+        frame({VK_RETURN});
+        frame({});
+        check(ui4::modal == ui4::K_DRIVER ? ui4::modal_id == g_ov.drivers.back().id : ui4::modal_id.find("|" + g_ov.drivers.back().id) != std::string::npos, "Enter there is about the picked one");
+        // cards on top of each other: Esc takes one away at a time
+        ui4::modal = 0;
+        ui4::modal_back.clear();
+        board::open_driver(g_ov.drivers[1].id);
+        board::open_team(g_ov.teams[0].id);
+        frame({});
+        check(ui4::modal == ui4::K_TEAM, "a team's card over a driver's");
+        frame({VK_ESCAPE});
+        frame({});
+        check(ui4::modal == ui4::K_DRIVER, "Esc: the driver's again");
+        frame({VK_ESCAPE});
+        frame({});
+        check(ui4::modal == 0 && g_board_open && board::section == 3, "Esc: the page it came from");
+        // the mouse on the stripes of Teams: the number and the foot belong to their own team
+        board::go(3, 1);
+        frame({});
+        frame({});
+        int missed = 0;
+        const std::vector<board::Item> stripes = board::items_last;
+        for (const board::Item &i : stripes)
+            for (float y : {170.0f, 560.0f, 900.0f}) {
+                fake_overlay::mouse_x = i.x + i.w / 2 - (y - 560) * look::kLean;
+                fake_overlay::mouse_y = y;
+                if (fake_overlay::mouse_x < 5 || fake_overlay::mouse_x > 1910)
+                    continue;
+                board::focus = i.id; // the stripes move when another is picked: this one is
+                fake_overlay::mouse_x -= 1;
+                frame({});
+                fake_overlay::mouse_x += 1;
+                frame({});
+                missed += board::focus != i.id;
+            }
+        fake_overlay::mouse_x = fake_overlay::mouse_y = -1;
+        check(stripes.size() >= 10 && missed == 0, "every stripe is itself from its number to its foot: " + std::to_string(missed) + " missed");
+        // a click on a tab from row 12 opens the next page on its own row
+        board::go(3, 0);
+        frame({});
+        frame({});
+        board::focus = board::kRows + 12;
+        board::by_keys = true;
+        frame({});
+        fake_overlay::click = true;
+        for (float x = 400; x < 1300 && board::page_key() == board::kDrivers; x += 25) {
+            fake_overlay::mouse_x = x;
+            fake_overlay::mouse_y = 172;
+            frame({});
+        }
+        fake_overlay::click = false;
+        fake_overlay::mouse_x = fake_overlay::mouse_y = -1;
+        frame({});
+        frame({});
+        check(board::page_key() != board::kDrivers && board::lists[board::page_key()].cur == 0 && board::focus % 1000 == 0, "a tab clicked from row 12 opens on its first: " + std::to_string(board::focus));
+        // a card opened from Moves steps to every driver there, once, and up and down reach all of it
+        board::go(1, 0);
+        frame({});
+        frame({});
+        frame({VK_RETURN});
+        frame({});
+        std::set<std::string> want, got{ui4::modal_id};
+        for (const v13::UiMoveRow &m : g_ov.pages.moves)
+            if (g_ov.card(m.driver_id))
+                want.insert(m.driver_id);
+        check(board::focus == board::kButton, "a card starts on its first button");
+        for (size_t i = 0; i < want.size() + 2; ++i) {
+            frame({VK_RIGHT});
+            frame({});
+            got.insert(ui4::modal_id);
+        }
+        check(ui4::modal == ui4::K_DRIVER && got == want, std::to_string(got.size()) + " of " + std::to_string(want.size()) + " drivers stepped through");
+        std::set<int> reached{board::focus};
+        for (size_t i = 0; i < board::items_last.size() + 2; ++i) {
+            frame({VK_DOWN});
+            frame({});
+            reached.insert(board::focus);
+        }
+        check(reached.size() == board::items_last.size(), "down reaches everything on it: " + std::to_string(reached.size()) + " of " + std::to_string(board::items_last.size()));
+        ui4::modal = 0;
+        ui4::modal_back.clear();
+        board::go(3, 0);
+        frame({});
+        frame({});
+        // the order changes: the top again
+        board::focus = board::kRows + 5;
+        frame({});
+        frame({'S'});
+        frame({});
+        check(board::lists[board::kDrivers].cur == 0 && board::lists[board::kDrivers].sort == 1, "another order starts from the top");
+        // open seats are the same everywhere
+        int total = 0;
+        for (const auto &[id, n_open] : g_ov.pages.open_seats)
+            total += n_open;
+        check(total == g_ov.home.open_seats, "the teams' open seats add up to Home's: " + std::to_string(total) + ", " + std::to_string(g_ov.home.open_seats));
+        const v13::UiPages &p = g_ov.pages;
+        int wrong = 0;
+        for (const v13::UiMoveRow &m : p.moves)
+            wrong += m.driver.empty() || m.driver_id.empty() || (m.steps == 4) != (m.status == v13::Status::confirmed && m.group == v13::UiMoveRow::Group::signed_up);
+        check(!p.moves.empty() && wrong == 0, std::to_string(p.moves.size()) + " moves listed, each with its driver and its state");
+        check(p.next.size() == g_ov.grid.size(), "next season's seats go with the grid");
+        // to the end of the season, and two more: the archive keeps every year whole
+        frame({static_cast<uint32_t>(panel_key_vk())});
+        for (int r = 14; r < 24; ++r)
+            c.weekend(false);
+        open(c);
+        check(g_ov.finalised, "the season is over");
+        walk("a finished season");
+        frame({static_cast<uint32_t>(panel_key_vk())});
+        for (int y = 0; y < 2; ++y) {
+            c.next_season();
+            for (int r = 0; r < 24; ++r)
+                c.weekend(false);
+        }
+        open(c);
+        std::map<int, int> years, shown;
+        for (const ss::Move &m : g_state.history)
+            ++years[m.year];
+        for (const v13::UiPastMove &m : g_ov.pages.history)
+            ++shown[m.year];
+        check(years.size() >= 3 && years == shown, std::to_string(years.size()) + " seasons in the archive, each with all its moves");
+        for (int f = 0; f < 3; ++f) {
+            board::go(5, 0);
+            board::lists[board::kSeason].filter = f;
+            frame({});
+            frame({});
+            frame({VK_RETURN});
+            frame({});
+            for (int i = 0; i < 30 && ui4::modal; ++i) {
+                frame({VK_RIGHT});
+                frame({});
+                check(ui4::modal != 0 || i == 0, "a past season's card stays open");
+            }
+            ui4::modal = 0;
+            ui4::modal_back.clear();
+        }
+        walk("three seasons in");
+        shut(c);
+    }
+    {
+        Career c(g, baseline, "f1_career_2025", "f1_career_2025.my_team:{walk-own}", "", SWOFTY_CAREER_MY_TEAM);
+        c.load();
+        for (int r = 0; r < 5; ++r)
+            c.weekend(false);
+        open(c);
+        walk("My Team");
+        shut(c);
+    }
+    {
+        Career c(g, baseline, "f1_career_2025", "f1_career_2025.driver_career:{walk-old}", "lando_norris");
+        c.group = "f1_career_progressive"; // Old_Progressive's data group
+        c.load();
+        g.api.overlay = &fake_overlay::table;
+        frame({});
+        check(g_ov.no_market, "a career without a market tells the panel so");
+        frame({static_cast<uint32_t>(panel_key_vk())});
+        frame({});
+        check(g_board_open && on_screen("No market in this career"), "F7 opens and says why");
+        for (int vk : std::initializer_list<int>{'E', 'N', VK_TAB, VK_RETURN, VK_OEM_2, VK_DOWN}) {
+            frame({static_cast<uint32_t>(vk)});
+            frame({});
+        }
+        check(on_screen("No market in this career") && ui4::modal == 0, "and no key leads anywhere else");
+        frame({VK_ESCAPE});
+        frame({});
+        frame({});
+        check(!g_board_open && !fake_overlay::held, "Esc closes it");
+        c.unload();
+        g.toggle("headlines", false);
+        c.load();
+        frame({});
+        frame({static_cast<uint32_t>(panel_key_vk())});
+        frame({});
+        check(g_ov.no_market && !g_board_open && !fake_overlay::held, "with the panel off, F7 opens nothing there either");
+        g.toggle("headlines", true);
+        shut(c);
+    }
+    end();
+}
+
+// a whole season with the new look on: every official signing and renewal the market tells becomes a band
+void season(::fake::Game &g, const json::Value &baseline)
+{
+    begin("1.3.0: two seasons and their winter");
+    Career c(g, baseline, "f1_career_2025", "f1_career_2025.driver_career:{season13}", "lando_norris");
+    c.load();
+    visit(c, g);
+    int bands = 0, empty = 0, retired = 0, lost = 0, wrong = 0, fronts[5] = {};
+    std::set<int> seen;
+    for (int r = 1; r <= 60; ++r) {
+        if (r % 25 == 0)
+            c.next_season(); // the winter: what was left to tell comes now
+        else
+            c.weekend(false);
+        visit(c, g);
+        audit::hand_over();
+        std::vector<v13::UiBand> told_as_bands;
+        for (const UiShow &w : g_ov.shows)
+            if (w.kind == v13::ShowKind::band)
+                told_as_bands.push_back(w.band);
+        bands += static_cast<int>(told_as_bands.size());
+        for (const ss::NewsItem &n : g_state.news)
+            if (n.kind == "retirement" && seen.insert(n.id).second) {
+                ++retired;
+                lost += builder().about(n).empty();
+            }
+        for (const v13::UiBand &b : told_as_bands)
+            for (const ss::NewsItem &n : g_state.news)
+                if (n.id == b.id && b.text.find("Takes over") != std::string::npos && g_state.driver(n.driver)->team == n.to) {
+                    ++wrong;
+                    std::printf("       %s | %s\n", b.title.c_str(), b.text.c_str());
+                }
+        for (const v13::UiBand &b : told_as_bands)
+            empty += b.title.empty() || b.letters.empty() || b.title.find('%') != std::string::npos;
+        const UiHome &h = g_ov.home;
+        ++fronts[static_cast<int>(h.front.kind)];
+        empty += h.front.title.empty() || h.front.letters.empty() || h.you.title.empty() || h.front.title.find('%') != std::string::npos;
+        g_ov.shows.clear();
+    }
+    check(bands > 0, std::to_string(bands) + " bands");
+    check(empty == 0, "every page and band has its letters and its headline");
+    check(retired > 0 && lost == 0 && fronts[2] > 0, std::to_string(retired) + " retirements told, all with their driver, " + std::to_string(fronts[2]) + " on the front page");
+    check(wrong == 0, "nobody takes over from his own team-mate");
+    std::printf("       front pages: %d signings, %d retirements, %d rumours, %d about you, %d quiet\n", fronts[1], fronts[2], fronts[3], fronts[4], fronts[0]);
+    c.unload();
+    audit::quiet();
+    end();
+}
+} // namespace new_look_test
+
+// 1.3.0 (Swofty, 24 Dec): opened with a session paused, the panel closes whatever happens to that session
+void panel_over_a_paused_session(::fake::Game &g, const json::Value &baseline)
+{
+    using fake_overlay::frame;
+    using fake_overlay::held;
+    {
+        begin("opened over a paused session, the panel always closes with it");
+        Career c(g, baseline, "f1_career_2025", "f1_career_2025.driver_career:{pause}", "lando_norris");
+        c.load();
+        visit(c, g);
+        audit::hand_over();
+        g.api.overlay = &fake_overlay::table;
+        frame({});
+        audit::quiet();
+        c.leave_hub();
+        const uint32_t key = static_cast<uint32_t>(panel_key_vk());
+        auto open_paused = [&](const char *when) {
+            c.session_start();
+            c.pause(false);
+            frame({key});
+            frame({});
+            check(!g_board_open && !held, std::string(when) + ": it doesn't open while he drives");
+            c.pause(true);
+            frame({key});
+            frame({});
+            check(g_board_open && held, std::string(when) + ": it opens over the pause");
+        };
+        auto gone = [&](const char *what) {
+            frame({});
+            check(!g_board_open && !held, std::string(what) + ": closed, and the keyboard is the game's");
+            frame({});
+            check(!g_board_open && !held, std::string(what) + ": it stays closed");
+        };
+        open_paused("resume");
+        c.pause(false);
+        gone("the session goes on");
+        c.session_end();
+        // a restart: the next session starts with the pause still held, and no frame in between
+        open_paused("restart");
+        c.session_start();
+        gone("a restart, still paused while it loads");
+        c.session_end();
+        open_paused("restart through an unload");
+        c.session_end();
+        c.session_start();
+        gone("a restart that unloads first, with no frame in between");
+        c.session_end();
+        // out to the menus: the session unloads, the career is still there
+        open_paused("leaving");
+        c.session_end();
+        gone("he leaves the session from the pause");
+        open_paused("main menu");
+        c.session_end();
+        c.unload();
+        gone("he leaves to the main menu");
+        c.pause(false);
+        g.api.overlay = nullptr;
+        audit::quiet();
+        end();
+    }
 }
 
 // 1.1.4: the Grid page's seats say what the game shows: written and waiting, or confirmed
@@ -3943,9 +6128,6 @@ void hq_tab_rows(::fake::Game &g, const json::Value &baseline)
 
 std::string g_es_json;               // data/lang/es.json, next to the baseline the test was given
 std::string g_game_lang;             // what the fake core says the game's language is ("": not known)
-bool g_fake_v5 = true;               // the fake core's overlay is version 5 or more
-bool g_fail_font = false;            // load_font answers an error
-std::vector<std::pair<std::string, std::string>> g_fonts_loaded; // load_font calls: id, file
 
 int fake_game_language(char *out, size_t cap, size_t *len)
 {
@@ -3959,11 +6141,7 @@ int fake_game_language(char *out, size_t cap, size_t *len)
 void languages(::fake::Game &g, const json::Value &baseline)
 {
     begin("1.2.6: the language option, the files it loads and the font");
-    g_font_v5 = [] { return g_fake_v5; };
-    g_font_load = [](std::string_view id, std::string_view file) {
-        g_fonts_loaded.emplace_back(std::string(id), std::string(file));
-        return g_fail_font ? swofty::overlay::Result::invalid : swofty::overlay::Result::ok;
-    };
+    g_fonts_ready = true;
     g.lang_t.language = fake_game_language;
     lang::detail::set_version(2);
     int n = 0;
@@ -3991,7 +6169,6 @@ void languages(::fake::Game &g, const json::Value &baseline)
           g_state.local_lang + ", player " + g_state.player_name + ")");
     check(std::string(tr(ss::text::lang_of("es"), "LATEST NEWS")) == "\xC3\x9ALTIMAS NOTICIAS", "a panel text in Spanish");
     check(::fake::Game::logged("data/lang/es.json: ") > 0, "the log names the file: " + ::fake::Game::last_line("data/lang/es.json"));
-    check(g_ui_font.load() == nullptr, "Spanish keeps the built-in font");
 
     // Automatic: the game's language when Silly Season has a file for it, else English
     g_game_lang = "spa";
@@ -4052,87 +6229,62 @@ void languages(::fake::Game &g, const json::Value &baseline)
     check(settings().lang == "custom" && you() == "Custom", "Own file: lang/custom.json (" + you() + ")");
     check(std::string(tr(ss::text::lang_of(settings().lang), "LATEST NEWS")) == "LATEST NEWS",
           "Own file: what it lacks reads English, not the shipped or community Spanish");
-    check(g_ui_font.load() == nullptr, "Own file with Latin-1 letters only: the built-in font");
     g.files.erase("lang/custom.json");
     g.files.erase("lang/es.json");
 
-    // a language the built-in font can't draw: the bundled Exo 2, once
+    // a language the launcher's own letters can't draw needs ours; without them it reads English, never '?'
     g.files["data/lang/pl.json"] = "{\"You\": \"Ty\"}";
-    g_fonts_loaded.clear();
-    g_fake_v5 = true;
     load_with("pl");
     check(settings().lang == "pl" && you() == "Ty", "Polski with its file: Polish (" + settings().lang + ")");
-    check(g_fonts_loaded.size() == 1 && g_fonts_loaded[0].first == kFontId && g_fonts_loaded[0].second == "data/fonts/Exo2-SemiBold.ttf",
-          "Polski loads the bundled font (" + std::to_string(g_fonts_loaded.size()) + " load_font call(s))");
-    check(g_ui_font.load() && std::string(g_ui_font.load()) == kFontId && ui::ts(14).font == kFontId,
-          "every overlay text style draws in it");
-    load_with("pl");
-    check(g_fonts_loaded.size() == 1, "the font loads once");
+    check(look::body(26).font == look::kBodyFont && look::giant(400).size == 100, "everything is drawn with our letters");
+    g_fonts_ready = false;
+    check(look::body(26).font.empty() && look::giant(400).size == 400, "or, when they can't load, with the launcher's, at the same size");
     load_with("es");
-    check(g_ui_font.load() == nullptr && ui::ts(14).font.empty(), "back to Spanish: the built-in font");
-    // a core whose overlay can't load fonts: those languages read English, never '?'
-    g_fake_v5 = false;
+    check(settings().lang == "es", "Spanish needs none: Spanish (" + settings().lang + ")");
     load_with("pl");
-    check(settings().lang == "en" && you() == "You" && g_ui_font.load() == nullptr,
-          "Polski on an overlay before version 5: English (" + settings().lang + ")");
+    check(settings().lang == "en" && you() == "You", "Polski without our letters: English (" + settings().lang + ")");
     check(::fake::Game::logged("falls back to English") > 0, "the log says so: " + ::fake::Game::last_line("falls back to English"));
     check(::fake::Game::last_line("language: pl -> en").find("(0 texts)") != std::string::npos,
           "and the last line counts the table in use, not the discarded one: " + ::fake::Game::last_line("language: pl -> en"));
     // a language whose file isn't there yet: English, and the log says so
-    g_fake_v5 = true;
+    g_fonts_ready = true;
     load_with("de");
     check(settings().lang == "en", "Deutsch without its file: English (" + settings().lang + ")");
     check(::fake::Game::logged("no file for de") > 0, "the log says so: " + ::fake::Game::last_line("no file for de"));
     g.files.erase("data/lang/pl.json");
 
-    // an own file with letters the built-in font lacks asks for the bundled one
+    // an own file with letters the launcher's own lack asks for ours
     g.files["lang/custom.json"] = "{\"You\": \"\xD0\xA2\xD1\x8B\"}"; // Ты
-    g_fake_v5 = true;
+    g_fonts_ready = true;
     load_with("custom");
-    check(settings().lang == "custom" && you() == "\xD0\xA2\xD1\x8B" && g_ui_font.load() && std::string(g_ui_font.load()) == kFontId,
-          "Own file with Cyrillic: the bundled font (" + settings().lang + ")");
-    g_fake_v5 = false;
+    check(settings().lang == "custom" && you() == "\xD0\xA2\xD1\x8B",
+          "Own file with Cyrillic (" + settings().lang + ")");
+    g_fonts_ready = false;
     load_with("custom");
-    check(settings().lang == "en" && g_ui_font.load() == nullptr, "Own file with Cyrillic on an overlay before version 5: English");
-    g_fake_v5 = true;
+    check(settings().lang == "en", "Own file with Cyrillic without our letters: English");
+    g_fonts_ready = true;
     g.files.erase("lang/custom.json");
 
-    // a community file for a code the addon doesn't ship, with letters the built-in font lacks (Hungarian o with double
+    // a community file for a code the addon doesn't ship, with letters the launcher's own lack (Hungarian o with double
     // acute, Turkish g with breve): the bundled font is asked for whatever the code
     g.files["lang/hu.json"] = "{\"You\": \"\xC5\x91\"}";
     g.files["lang/tr.json"] = "{\"You\": \"\xC4\x9F\"}";
     g.files["lang/ro.json"] = "{\"You\": \"\xC3\xA9\"}"; // Latin-1 only
-    g_fake_v5 = true;
-    g_font_state = 0;
-    g_fonts_loaded.clear();
+    g_fonts_ready = true;
     load_with("hu");
-    check(settings().lang == "hu" && you() == "\xC5\x91" && g_ui_font.load() && std::string(g_ui_font.load()) == kFontId,
-          "a community file for an unlisted code with a letter outside Latin-1: the bundled font (" + settings().lang + ")");
+    check(settings().lang == "hu" && you() == "\xC5\x91",
+          "a community file for an unlisted code with a letter outside Latin-1 (" + settings().lang + ")");
     load_with("tr");
-    check(settings().lang == "tr" && g_ui_font.load() && std::string(g_ui_font.load()) == kFontId, "Turkish letters: the bundled font too");
+    check(settings().lang == "tr", "Turkish letters too");
     load_with("ro");
-    check(settings().lang == "ro" && g_ui_font.load() == nullptr, "an unlisted code with Latin-1 letters only: the built-in font");
-    g_fake_v5 = false;
+    check(settings().lang == "ro", "an unlisted code with Latin-1 letters only reads as it is");
+    g_fonts_ready = false;
     load_with("hu");
-    check(settings().lang == "en" && g_ui_font.load() == nullptr, "that file on an overlay before version 5: English, never '?'");
-    g_fake_v5 = true;
+    check(settings().lang == "en", "that file without our letters: English, never '?'");
+    g_fonts_ready = true;
     g.files.erase("lang/hu.json");
     g.files.erase("lang/tr.json");
     g.files.erase("lang/ro.json");
-
-    // a font that fails to load: English, and it stays failed for the session
-    g_font_state = 0;
-    g_fail_font = true;
-    g_fonts_loaded.clear();
-    g.files["data/lang/ru.json"] = "{\"You\": \"\xD0\xA2\xD1\x8B\"}";
-    load_with("ru");
-    check(settings().lang == "en" && g_ui_font.load() == nullptr && g_fonts_loaded.size() == 1,
-          "Russian when load_font fails: English (" + settings().lang + ", " + std::to_string(g_fonts_loaded.size()) + " try)");
-    load_with("ru");
-    check(settings().lang == "en" && g_fonts_loaded.size() == 1, "and the font isn't tried again in the session");
-    g_fail_font = false;
-    g_font_state = 0;
-    g.files.erase("data/lang/ru.json");
 
     // the stories' language follows the active one on every way a market is built: a new career, one loaded from its
     // save, a reset (Polish here is the Spanish file: enough to tell a table from English)
@@ -4223,8 +6375,7 @@ std::string first_with(const std::vector<std::string> &texts, const std::vector<
 void game_texts(::fake::Game &g, const json::Value &baseline)
 {
     begin("1.2.6: what the game's own font draws");
-    g_fake_v5 = true;
-    g_font_state = 0;
+    g_fonts_ready = true;
     for (const auto &[code, text] : g_lang_json)
         g.files["data/lang/" + code + ".json"] = text;
     const std::vector<std::string> menus = {"noticias", "bolsa", "prensa", "f2", "tecnicos", "rumores", "fichajes", "parrilla", "contratos",
@@ -4406,7 +6557,6 @@ void game_texts(::fake::Game &g, const json::Value &baseline)
     for (const auto &[code, text] : g_lang_json)
         g.files.erase("data/lang/" + code + ".json");
     g.pick("language", "auto");
-    g_font_state = 0;
     end();
 }
 
@@ -4458,6 +6608,34 @@ int main(int argc, char **argv)
         bench(g, baseline);
         return 0;
     }
+    if (mode == "history") { // 1.3.0: only Progressive's scenarios
+        progressive_career(g, baseline);
+        progressive_not_todays_market(g, baseline);
+        progressive_single_season(g, baseline);
+        one_byte_drivers(g, baseline);
+        std::printf("\n%s\n", failures ? "plugin_test: FAILURES" : "the history checks passed");
+        return failures ? 1 : 0;
+    }
+    if (mode == "look") { // 1.3.0: only the new look's scenarios (the loop while working)
+        panel_over_a_paused_session(g, baseline);
+        game_statistics();
+        new_look_test::names();
+        new_look_test::tidy_names();
+        new_look_test::queue_rules();
+        new_look_test::keen_line();
+        new_look_test::bell_in_a_career(g, baseline);
+        new_look_test::interest_at_once(baseline);
+        new_look_test::read_marks(baseline);
+        new_look_test::bell(g, baseline);
+        new_look_test::screen_queue(g, baseline);
+        new_look_test::screen_pieces(g, baseline);
+        new_look_test::all_pages(g, baseline);
+        new_look_test::what_home_says(g, baseline);
+        new_look_test::panel(g, baseline);
+        new_look_test::season(g, baseline);
+        std::printf("\n%s\n", failures ? "plugin_test: FAILURES" : "the new look's checks passed");
+        return failures ? 1 : 0;
+    }
     registration(g);
     // 1.1.3 (15 Nov): on-track reputation is experimental and off by default; the scenarios below switch it on
     begin("on-track reputation: off by default, experimental");
@@ -4484,6 +6662,8 @@ int main(int argc, char **argv)
     card_points(g, baseline);
     created_driver_results(g, baseline); // 1.2.9
     progressive_not_todays_market(g, baseline);
+    progressive_single_season(g, baseline);
+    one_byte_drivers(g, baseline);
     results_before_the_first_race(g, baseline);
     progressive_career(g, baseline);
     progressive_my_team(g, baseline);
@@ -4512,12 +6692,10 @@ int main(int argc, char **argv)
     standings_from_the_launcher(g);
     lights_out_counts_the_round(g, baseline);
     track_attempts(g, baseline);
-    banner_cursor();
     press_key(g, baseline);
     hq_tab_rows(g, baseline);
     // 1.1.4: the F7 panel and the overlays
     overlay_hand_over();
-    panel_sections();
     grid_seat_states(g, baseline);
     grid_renew(g, baseline);
     edited_identities(g, baseline);
@@ -4543,6 +6721,29 @@ int main(int argc, char **argv)
     languages(g, baseline);
     game_texts(g, baseline);
     esc_stays_with_the_panel(g, baseline);
+    panel_over_a_paused_session(g, baseline);
+    audit::other_career(g, baseline);
+    audit::unknown_career(g, baseline);
+    audit::late_render_thread();
+    audit::reload(g, baseline);
+    audit::queue(g, baseline);
+    audit::one_at_a_time(g, baseline);
+    audit::states_and_unread(g, baseline);
+    game_statistics();
+    new_look_test::names();
+    new_look_test::tidy_names();
+    new_look_test::queue_rules();
+    new_look_test::keen_line();
+    new_look_test::bell_in_a_career(g, baseline);
+    new_look_test::interest_at_once(baseline);
+    new_look_test::read_marks(baseline);
+    new_look_test::bell(g, baseline);
+    new_look_test::screen_queue(g, baseline);
+    new_look_test::screen_pieces(g, baseline);
+    new_look_test::all_pages(g, baseline);
+    new_look_test::what_home_says(g, baseline);
+    new_look_test::panel(g, baseline);
+    new_look_test::season(g, baseline);
 
     std::printf("\n%s\n", failures ? "plugin_test: FAILURES" : "all plugin checks passed");
     return failures ? 1 : 0;
