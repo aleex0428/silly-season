@@ -2568,6 +2568,82 @@ void first_race_replaces_the_table(::fake::Game &g, const json::Value &baseline)
     end();
 }
 
+// 1.3.3 (a player's report): a created driver in Ricciardo's Red Bull in 2014. The visit that starts a real season put its
+// line-up on paper over the cars just read: Ricciardo was still at Red Bull, and the player nowhere, until the next Team HQ
+void progressive_player_seat(::fake::Game &g, const json::Value &baseline)
+{
+    if (!load_real_data()) {
+        begin("the player's seat in a Progressive career");
+        std::printf("  (Progressive Career on the Swofty Seasons isn't installed: skipped)\n");
+        end();
+        return;
+    }
+    const uint32_t mine = (3u << 16) | 1u; // a created driver, with a stock driver's number
+    // the year's rows with the player in `instead_of`'s car, and him without a seat
+    auto rows_of = [&](int year, const std::string &instead_of) {
+        const RealRows real = real_rows(g, year, instead_of);
+        ::fake::put32(::fake::rows, human_row() + 0x50, mine);
+        ::fake::put32(::fake::rows, human_row() + 0x54, 0x3fff0000u);
+        int64_t look = -1;
+        for (const json::Value &p : *g_real["pool"].if_array())
+            if (p["driver"].as_string() == instead_of)
+                look = p["default_look"]["stat_id"].as_int(-1);
+        ::fake::add_row(real.human_stat, -1, -1, false, look);
+        ::fake::publish();
+        ::fake::career_state.player_driver = mine;
+    };
+    const std::string bull = g_real_slots[3];
+    auto line_up = [&] {
+        const ss::Team *t = g_state.team(bull);
+        return t ? t->seats[0] + " / " + t->seats[1] : std::string("?");
+    };
+    for (bool late : {false, true}) {
+        begin(late ? "a new real season whose line-up the game hasn't put on yet: the player keeps his seat"
+                   : "a Progressive career in somebody's seat: he is out of it, and the player in it, from the first visit");
+        Career c(g, baseline, "f1_career_2026", late ? "f1_career_sw_progressive.driver_career:{seat-late}" : "f1_career_sw_progressive.driver_career:{seat}", "lewis_hamilton");
+        c.group = kRealGroup;
+        rows_of(2014, "daniel_ricciardo");
+        g.rounds = 6;
+        c.load();
+        c.enter_hub();
+        g.frames(2.5);
+        check(g_state.real && g_state.year == 2014, "(set up: 2014) " + std::to_string(g_state.year));
+        check(line_up() == "sw22_vettel / player" && g_state.player_team == bull, "Red Bull in 2014: " + line_up());
+        check(g_state.driver("daniel_ricciardo") && g_state.driver("daniel_ricciardo")->team.empty(), "Ricciardo has no team");
+        {
+            std::lock_guard lock(g_lock);
+            update_overlay(settings());
+        }
+        int shown = 0, me = 0;
+        for (const UiTeam &t : g_ov.teams)
+            for (const UiSeat &seat : t.seat) {
+                shown += seat.id == "daniel_ricciardo";
+                me += seat.id == "player";
+            }
+        check(shown == 0 && me == 1, "and the panel says the same: " + std::to_string(shown) + ", " + std::to_string(me));
+        for (int r = 0; r < 6; ++r)
+            c.weekend(false);
+        c.leave_hub();
+        c.next_season();
+        if (!late)
+            rows_of(2015, "sw20_kvyat"); // Vettel leaves, Ricciardo is back and Kvyat makes way
+        c.enter_hub();
+        g.frames(2.5);
+        check(g_state.year == 2015 && line_up() == "daniel_ricciardo / player" && g_state.player_team == bull,
+              "Red Bull in " + std::to_string(g_state.year) + ": " + line_up());
+        if (late) { // the line-up arrives: the next visit agrees
+            c.leave_hub();
+            rows_of(2015, "sw20_kvyat");
+            c.enter_hub();
+            g.frames(2.5);
+            check(line_up() == "daniel_ricciardo / player", "and with the game's line-up on: " + line_up());
+        }
+        c.unload();
+        ::fake::career_state.player_driver = 0;
+        end();
+    }
+}
+
 // Progressive's rows for a year: its line-ups in their looks, the rest of its pool as free agents. The cars on the grid.
 size_t progressive_rows(::fake::Game &g, int year)
 {
@@ -6812,6 +6888,7 @@ int main(int argc, char **argv)
         progressive_not_todays_market(g, baseline);
         progressive_single_season(g, baseline);
         progressive_past_seasons(g, baseline);
+        progressive_player_seat(g, baseline);
         one_byte_drivers(g, baseline);
         std::printf("\n%s\n", failures ? "plugin_test: FAILURES" : "the history checks passed");
         return failures ? 1 : 0;
@@ -6873,6 +6950,7 @@ int main(int argc, char **argv)
     shorter_standings(g, baseline);
     first_race_replaces_the_table(g, baseline);
     progressive_switch(g, baseline);
+    progressive_player_seat(g, baseline);
     restores_winter_grid(g, baseline);
     standin_stays_out_when_rows_disagree(g, baseline);
     seats_confirmed(g, baseline);

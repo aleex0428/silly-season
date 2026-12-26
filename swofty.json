@@ -2,7 +2,7 @@
   "schema_version": 1,
   "id": "alexs.silly-season",
   "name": "Silly Season",
-  "version": "1.3.2",
+  "version": "1.3.3",
   "author": "Alex Sánchez",
   "description": "A living driver market for Career mode: rumours, talks, signings, retirements, sackings, press conferences, F2 and new talents, with inbox mails, breaking news and a market panel (F7).",
   "license": "MIT",
@@ -293,6 +293,15 @@
       "label": "Legends on the market",
       "description": "Senna, Schumacher, Häkkinen and other drivers of F1's past can return to the grid. Off, the ones other addons add (Räikkönen, Vettel) stay out too.",
       "default": false,
+      "binds": "native"
+    },
+    {
+      "id": "esports",
+      "type": "toggle",
+      "section": "Market",
+      "label": "Esports drivers on the market",
+      "description": "Leigh, Opmeer, Rasmussen, Tonizza and Blakeley can be free agents and reserves. Off, they leave the market at your next Team HQ visit, unless they already race or have signed for next season.",
+      "default": true,
       "binds": "native"
     },
     {

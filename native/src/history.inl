@@ -416,6 +416,30 @@ void follow_single_season(int year, const char *how)
     keep_grown_ups(st);
 }
 
+// The real season's line-up is the one on paper: it doesn't know the player. The visit that starts it had already read the
+// cars of this career, so they go back on top at once: before, until the next Team HQ, the driver whose seat the player has
+// was still in it (Ricciardo at Red Bull in 2014) and the player was nowhere (1.3.3, a player's report)
+void seat_the_games_cars(int year)
+{
+    if (g_last_cars.empty() || g_last_seats_owner != rows_owner())
+        return;
+    if (g_grid_valid_now && detect_real_year(true) == year) {
+        ss::sync_grid(g_state, g_last_cars);
+        return;
+    }
+    // the game still shows last year's line-up (Progressive changes it later): only the player's own seat is sure
+    auto me = std::find_if(g_last_cars.begin(), g_last_cars.end(), [](const ss::GridCar &c) { return c.human; });
+    if (me == g_last_cars.end() || me->driver.empty() || !g_state.team(me->team))
+        return;
+    const int mine = me->seat == 0 ? 0 : 1;
+    std::vector<ss::GridCar> cars{{me->driver, me->team, true, mine}};
+    for (const ss::Team &t : g_state.teams)
+        for (int k = 0; k < 2; ++k)
+            if (const std::string &who = t.seats[static_cast<size_t>(k)]; !who.empty() && who != me->driver && !(t.id == me->team && k == mine))
+                cars.push_back({who, t.id, false, k});
+    ss::sync_grid(g_state, cars);
+}
+
 // g_lock held: the market takes the real season `year` (its rounds from the game's calendar)
 void start_real_season(int year, int rounds)
 {
@@ -425,6 +449,7 @@ void start_real_season(int year, int rounds)
     ss::RealSeason next = has_next ? real_season_of(year + 1) : ss::RealSeason{};
     ss::RealContext ctx = real_context(now, has_next ? &next : nullptr);
     ss::real_season(g_state, now, has_next ? &next : nullptr, ctx);
+    seat_the_games_cars(year);
     name_coming_teams(g_state);
     g_real_now = g_state.real;
     log("[silly-season] history: %d, %zu real move(s) to tell before %d, %zu mid-season change(s)%s", year, g_state.real_moves.size(),

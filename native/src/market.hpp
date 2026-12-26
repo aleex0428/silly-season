@@ -34,6 +34,7 @@ struct Settings {
     bool midseason = true;          // mid-season sackings and replacements
     bool protect_teammate = false;  // the player's team-mate keeps his seat
     bool legends = false;           // icons (Senna, Schumacher...) can be signed
+    bool esports = true;            // 1.3.3: the game's esports drivers (Opmeer, Leigh...) are free agents
     bool progression = false;       // young drivers grow, veterans fade (writes ratings)
     bool standins = true;           // a driver can miss a race (illness, injury) and a reserve steps in
     bool talents = true;            // new young drivers appear every season (renamed fictional reserves)
@@ -725,6 +726,10 @@ int adopt_game_drivers(State &st, const std::vector<GameDriver> &list);
 bool past_driver(std::string_view id);
 // whether the market can sign him now (the option, retired or not, the player's own seats)
 bool on_the_market(const State &st, const Settings &s, const std::string &id);
+// kept off the market by a setting: a driver of F1's past, or an esports driver who neither races nor has signed for next season
+bool left_out(const Driver &d, const State &st, const Settings &s);
+// 1.3.3: the esports drivers a setting keeps out leave the teams' reserve seats and their talks (each Team HQ visit)
+int drop_left_out(State &st, const Settings &s);
 
 // --- 1.1.0 phase 4 -----------------------------------------------------------------------------------
 

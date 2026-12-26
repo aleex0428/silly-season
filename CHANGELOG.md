@@ -1,3 +1,11 @@
+# 1.3.3
+
+Added
+- **Esports drivers on the market**, a new setting (Market, on by default). Off, Leigh, Opmeer, Rasmussen, Tonizza and Blakeley leave the free agents, the reserve seats and the rumours at your next Team HQ visit, unless they already race or have signed for next season.
+
+Fixed
+- **The driver whose seat you have, still in it.** In a Progressive career, the first Team HQ visit of each real season showed the real line-up without you: Ricciardo still at Red Bull in 2014 with you in his car. It was put right only on the next visit. Now you are in your seat from the first one.
+
 # 1.3.2
 
 Fixed

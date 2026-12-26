@@ -1035,9 +1035,7 @@ bool eligible(const Driver &d, const State &st, const Settings &s)
 {
     if (d.retired || d.retiring || d.id == st.player || d.kind == "player" || st.shielded(d.id))
         return false;
-    if (d.kind == "legend" && !s.legends)
-        return false;
-    return true;
+    return !left_out(d, st, s);
 }
 
 float appeal_with(const State &st, const Driver &d, const Team &t, float amb, float loy, float mon);
@@ -2005,7 +2003,7 @@ void midseason(State &st, const Settings &s, Rng &r, int round)
                 // down would put him back in his old seat with the other change's contract)
                 if (c.released)
                     continue;
-                if (c.kind == "legend" && !s.legends)
+                if (left_out(c, st, s))
                     continue;
                 if (!st.seatable(c.id))
                     continue;
@@ -5302,6 +5300,45 @@ bool on_the_market(const State &st, const Settings &s, const std::string &id)
     return d && eligible(*d, st, s);
 }
 
+static bool sim_racer(std::string_view id)
+{
+    static const std::set<std::string_view> racers{"brendon_leigh", "david_tonizza", "jarno_opmeer", "lucas_blakeley", "frederik_rasmussen"};
+    return racers.count(id) > 0;
+}
+
+bool left_out(const Driver &d, const State &st, const Settings &s)
+{
+    if (d.kind == "legend")
+        return !s.legends;
+    if (s.esports || !d.team.empty() || !sim_racer(d.id) || d.id == st.player || d.id == st.own_mate || st.shielded(d.id))
+        return false;
+    return std::none_of(st.deals.begin(), st.deals.end(), [&](const Deal &x) {
+        return x.driver == d.id && x.stage == Stage::official && !x.fake && x.year > st.year;
+    });
+}
+
+int drop_left_out(State &st, const Settings &s)
+{
+    if (s.esports)
+        return 0;
+    std::set<std::string> out;
+    for (const auto &[id, d] : st.drivers)
+        if (sim_racer(id) && !d.retired && left_out(d, st, s))
+            out.insert(id);
+    int dropped = 0;
+    for (Team &t : st.teams)
+        if (out.count(t.reserve)) {
+            t.reserve.clear();
+            ++dropped;
+        }
+    for (Deal &x : st.deals)
+        if (out.count(x.driver) && x.stage != Stage::official && x.stage != Stage::collapsed) {
+            x.stage = Stage::collapsed;
+            ++dropped;
+        }
+    return dropped;
+}
+
 static bool icon(std::string_view id)
 {
     static const std::set<std::string_view> icons{
@@ -5585,7 +5622,7 @@ std::string report_driver_market(const State &st, const Settings &s)
 {
     std::vector<const Driver *> free;
     for (const auto &[id, d] : st.drivers)
-        if (d.team.empty() && !d.retired && d.kind != "player" && !st.shielded(id) && (d.kind != "legend" || s.legends))
+        if (d.team.empty() && !d.retired && d.kind != "player" && !st.shielded(id) && !left_out(d, st, s))
             free.push_back(&d);
     std::sort(free.begin(), free.end(), [](const Driver *a, const Driver *b) { return a->potential() > b->potential(); });
     std::string out = text::h_market(L(s)) + "\n";

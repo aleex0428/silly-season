@@ -96,7 +96,7 @@ void reserve_market(State &st, const Settings &s, Rng &r, int round)
         }
         // the reserve stays on when he's still free and the team is happy (most are)
         if (const Driver *d = st.driver(t.reserve);
-            d && !racing.count(d->id) && !d->retiring && !d->retired && d->age(st.year + 1) <= 38 && r.chance(0.7)) {
+            d && !racing.count(d->id) && !d->retiring && !d->retired && !left_out(*d, st, s) && d->age(st.year + 1) <= 38 && r.chance(0.7)) {
             t.reserve_until = st.year + 1;
             lines.push_back({t.name, d->name, true});
             continue;
@@ -106,7 +106,7 @@ void reserve_market(State &st, const Settings &s, Rng &r, int round)
         float best = -1e9f;
         for (const auto &[id, d] : st.drivers) {
             if (!d.team.empty() || racing.count(id) || d.retired || d.retiring || id == st.player || d.kind == "player" ||
-                st.shielded(id) || (d.kind == "legend" && !s.legends) || d.age(st.year + 1) > 36 || reserve_elsewhere(st, id, &t))
+                st.shielded(id) || left_out(d, st, s) || d.age(st.year + 1) > 36 || reserve_elsewhere(st, id, &t))
                 continue;
             // an academy driver ready to step in, else an experienced hand; a driver the game would seat helps on the day
             float sc = value(d) + (in_academy(t, d) ? 8.0f : 0.0f) + (d.seasons > 0 ? 2.0f : 0.0f) +

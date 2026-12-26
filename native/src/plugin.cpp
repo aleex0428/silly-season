@@ -75,6 +75,7 @@ SWOFTY_SETTING(std::string_view, rumours, "normal");
 SWOFTY_SETTING(bool, midseason, true);
 SWOFTY_SETTING(bool, protect_teammate, false);
 SWOFTY_SETTING(bool, legends, false);
+SWOFTY_SETTING(bool, esports, true);
 SWOFTY_SETTING(std::string_view, news, "ninguna");
 SWOFTY_SETTING(bool, headlines, true); // the F7 panel and what comes on screen (overlay)
 SWOFTY_SETTING(bool, effects, true);   // shadows and animations in them
@@ -151,6 +152,7 @@ static ss::Settings settings()
     s.midseason = midseason;
     s.protect_teammate = protect_teammate;
     s.legends = legends;
+    s.esports = esports;
     s.progression = progression;
     s.standins = standins;
     s.talents = talents;
@@ -3925,7 +3927,7 @@ void update_overlay(const ss::Settings &s) // flow thread, g_lock held
 
     for (const auto &[id, d] : st.drivers)
         if (d.team.empty() && !d.retired && !d.retiring && d.kind != "player" && id != st.player && id != st.own_mate &&
-            !st.shielded(id) && (d.kind != "legend" || s.legends) &&
+            !st.shielded(id) && !ss::left_out(d, st, s) &&
             !(st.real && d.age(st.year) < 18) && !of_today(st, d)) { // 1.2.9: in 2011 Verstappen is 14: he comes with his real debut
             UiDriver u = ui_driver(d);
             for (auto it = st.history.rbegin(); it != st.history.rend(); ++it)
@@ -4025,7 +4027,7 @@ void update_overlay(const ss::Settings &s) // flow thread, g_lock held
             in_table.emplace(g.id, &g);
         for (const auto &[id, d] : st.drivers) {
             if (d.retired || (st.shielded(id) && id != st.player && id != st.own_mate) || 
-                (d.kind == "legend" && !s.legends && d.team.empty() && id != st.own_mate) || of_today(st, d))
+                (ss::left_out(d, st, s) && d.team.empty() && id != st.own_mate) || of_today(st, d))
                 continue;
             UiDriverCard c;
             c.id = id;
@@ -4185,7 +4187,7 @@ void update_overlay(const ss::Settings &s) // flow thread, g_lock held
                     c.reserve_shared = owner->name;
             }
             for (const auto &[id, d] : st.drivers)
-                if (!past && d.team.empty() && !d.retired && !st.shielded(id) && id != c.reserve_id &&
+                if (!past && d.team.empty() && !d.retired && !st.shielded(id) && !ss::left_out(d, st, s) && id != c.reserve_id &&
                     (d.reserve_of == t.id || (s.academies ? ss::in_academy(t, d) : !d.academy.empty() && d.academy == t.family)) &&
                     c.juniors.size() < 6) {
                     // with phase 6 the team's reserve is listed above: the game's other reserves are its test drivers
@@ -5459,6 +5461,8 @@ void on_hub()
         sync_player();
     tm.mark("session grid");
     adopt_game_pool("team hq"); // the drivers other addons put in the career's lists
+    if (int n = ss::drop_left_out(g_state, s))
+        log("[silly-season] esports drivers off: %d reserve seat(s) and talk(s) of theirs dropped", n);
     refresh_game_identities();
     tm.mark("driver lists");
     take_f2_promotions();       // F2 Revamp's promotions from F2, as signings

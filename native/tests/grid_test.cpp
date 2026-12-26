@@ -359,6 +359,55 @@ int main(int argc, char **argv)
               "a driver who raced in F1 lately is an ordinary free agent");
     }
 
+    std::printf("the esports drivers can be left out of the market\n");
+    {   // a player's report (25 Dec): switched off in the game, they were still free agents in F7
+        const std::set<std::string> racers{"brendon_leigh", "david_tonizza", "jarno_opmeer", "lucas_blakeley", "frederik_rasmussen"};
+        ss::State base; // 2026: all five are in its pool
+        ss::init(base, g_baseline, "f1_career_2026", 7, nullptr);
+        ss::Settings on, off;
+        off.esports = false;
+        for (const std::string &id : racers)
+            check(base.driver(id) && ss::on_the_market(base, on, id) && !ss::on_the_market(base, off, id), (id + " is only on the market with the setting on").c_str());
+        ss::State some = base;
+        some.driver("jarno_opmeer")->team = "haas_26";
+        ss::Deal signed_up, talks;
+        signed_up.driver = "brendon_leigh";
+        talks.driver = "david_tonizza";
+        signed_up.team = talks.team = "haas_26";
+        signed_up.year = talks.year = some.year + 1;
+        signed_up.stage = ss::Stage::official;
+        talks.stage = ss::Stage::talks;
+        some.deals = {signed_up, talks};
+        some.teams[0].reserve = "lucas_blakeley";
+        some.teams[1].reserve = "matias_zagazeta";
+        check(ss::on_the_market(some, off, "jarno_opmeer") && ss::on_the_market(some, off, "brendon_leigh"), "the ones who race or have signed stay");
+        ss::State kept = some;
+        check(ss::drop_left_out(kept, on) == 0 && kept.teams[0].reserve == "lucas_blakeley", "nothing changes with the setting on");
+        check(ss::drop_left_out(some, off) == 2 && some.teams[0].reserve.empty() && some.teams[1].reserve == "matias_zagazeta" &&
+                  some.deals[0].stage == ss::Stage::official && some.deals[1].stage == ss::Stage::collapsed,
+              "the others leave their reserve seat and their talks, and nobody else does");
+        int seen = 0;
+        for (uint64_t seed = 1; seed <= 8; ++seed) {
+            ss::State st = base;
+            st.rng = st.seed = seed * 977;
+            st.round = 0;
+            st.finalised = false;
+            for (int season = 0; season < 4; ++season) {
+                ss::drop_left_out(st, off);
+                for (int r = 1; r <= 24; ++r)
+                    ss::complete_round(st, off, r, 24);
+                for (const auto &[team, pair] : st.next_grid)
+                    seen += static_cast<int>(racers.count(pair[0]) + racers.count(pair[1]));
+                for (const ss::Team &t : st.teams)
+                    seen += static_cast<int>(racers.count(t.reserve) + racers.count(t.seats[0]) + racers.count(t.seats[1]));
+                for (const ss::Deal &d : st.deals)
+                    seen += static_cast<int>(racers.count(d.driver));
+                ss::start_new_season(st, off);
+            }
+        }
+        check(seen == 0, ("in 32 seasons nobody signs, seats or talks to one: " + std::to_string(seen)).c_str());
+    }
+
     std::printf("the player changes teams over the winter: his old seat isn't his any more\n");
     {
         int back = 0, twice = 0, holes = 0, lost = 0, careers = 0;
