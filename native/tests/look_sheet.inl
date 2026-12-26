@@ -10,7 +10,7 @@ void draw_sample(ov::Paint *p, v13::ShowKind kind, const ov::Input &in)
     case v13::ShowKind::band: band::draw(p); break;
     case v13::ShowKind::interest: onscreen::interest(p); break;
     case v13::ShowKind::press: onscreen::press(p, in); break;
-    case v13::ShowKind::yours: onscreen::yours(p); break;
+    case v13::ShowKind::yours: onscreen::yours(p, in); break;
     case v13::ShowKind::story: onscreen::story(p); break;
     case v13::ShowKind::strip: onscreen::deadline(p); break;
     case v13::ShowKind::report: onscreen::report(p); break;
@@ -152,6 +152,203 @@ void all(const std::filesystem::path &dir)
     std::printf("the new look: %d sheets\n", 18);
 }
 
+// 1.4.0: his offers, his boss and the stories, on the pages and on screen
+void player_pages(const std::filesystem::path &dir, const std::string &lang)
+{
+    using namespace player_samples;
+    std::filesystem::create_directories(dir);
+    const auto past = std::chrono::steady_clock::now() - std::chrono::seconds(2);
+    ov::Paint *const p = reinterpret_cast<ov::Paint *>(1);
+    const ss::State was = g_state;
+    ss::Settings s = settings_in(lang);
+    auto save = [&](const std::string &name) { preview::save(dir / (lang + "_" + name + ".svg")); };
+    auto shot = [&](const std::string &name) {
+        for (int i = 0; i < 2; ++i) {
+            preview::begin();
+            board::draw(p, ov::Input{}, 1.0f);
+        }
+        save(name);
+    };
+    auto fresh = [&] {
+        g_ov = OverlayData{};
+        update_overlay(s);
+        g_ov.press_pending = false;
+        board::reset();
+        board::opened();
+        board::front_at = past;
+        ui4::modal = 0;
+        ui4::modal_back.clear();
+    };
+    auto career = [&](Offers which, bool stories = true) {
+        g_state = was;
+        g_state.press.reset();
+        put(g_state, which);
+        if (stories)
+            put_story(g_state, g_state.player, false);
+        fresh();
+    };
+    auto page = [&](const std::string &name, board::Key key, int focus = board::kNothing) {
+        board::go_page(key);
+        if (focus != board::kNothing) {
+            preview::begin();
+            board::draw(p, ov::Input{}, 1.0f);
+            board::focus = focus;
+        }
+        shot(name);
+    };
+    auto all = [&](const std::string &end) {
+        career(Offers::three);
+        page("offers" + end, board::kOffers);
+        page("offers_second" + end, board::kOffers, board::kRows + 1);
+        page("overview" + end, board::kOverview);
+        page("career" + end, board::kCareer);
+        put_story(g_state, "charles_leclerc", false);
+        fresh();
+        board::open_driver("charles_leclerc");
+        board::other_card_page();
+        shot("story" + end);
+        ui4::modal = 0;
+    };
+    all("");
+    board::go_page(board::kOffers);
+    preview::begin();
+    board::draw(p, ov::Input{}, 1.0f);
+    board::focus = board::kAccept;
+    board::answering.sure = board::kAccept;
+    shot("offers_sure");
+    board::answering.asking = true;
+    board::focus = board::kAskRole;
+    shot("offers_improve");
+    board::answering = {};
+    page("offers_own", board::kOffers, board::kRows + 2);
+    board::reset();
+    board::opened();
+    board::front_at = past;
+    shot("home_offer");
+    career(Offers::asked_once);
+    page("offers_no_more", board::kOffers);
+    career(Offers::used);
+    page("offers_used", board::kOffers);
+    for (auto [name, which] : {std::pair{"agreed", Offers::agreed}, {"signed", Offers::signed_up}, {"staying", Offers::staying}}) {
+        career(which);
+        s.any_team = which != Offers::agreed;
+        fresh();
+        page(std::string("offers_") + name, board::kOffers);
+        page(std::string("overview_") + name, board::kOverview);
+        page(std::string("next_") + name, board::kNext);
+        page(std::string("contracts_") + name, board::kContracts);
+        page(std::string("moves_") + name, board::kMoves);
+        page(std::string("career_") + name, board::kCareer);
+        page(std::string("press_") + name, board::kPress);
+        page(std::string("shortlist_") + name, board::kShortlist);
+        board::reset();
+        board::opened();
+        board::front_at = past;
+        shot(std::string("home_") + name);
+    }
+    career(Offers::closed);
+    page("offers_closed", board::kOffers);
+    page("offers_closed_own", board::kOffers, board::kRows + 2);
+    // nothing on the page, and why
+    career(Offers::none);
+    page("offers_soon", board::kOffers);
+    g_state.driver(g_state.player)->contract = g_state.year + 2;
+    fresh();
+    page("offers_none", board::kOffers);
+    page("overview_no_offers", board::kOverview);
+    g_state.me.contract_read = -1;
+    fresh();
+    page("offers_unread", board::kOffers);
+    g_state.observer = true;
+    fresh();
+    page("offers_not_here", board::kOffers);
+    // the options off: as in 1.3.2
+    career(Offers::none);
+    s.offers = s.boss = false;
+    fresh();
+    page("off_overview", board::kOverview);
+    page("off_career", board::kCareer);
+    s.offers = s.boss = true;
+    // a card without a story, and one with all it can hold
+    career(Offers::three, false);
+    board::open_driver("oscar_piastri");
+    shot("card_tabs");
+    board::other_card_page();
+    shot("story_empty");
+    ui4::modal = 0;
+    page("career_empty", board::kCareer);
+    // the longest names: the team, the team-mate, everybody
+    for (ss::Team &t : g_state.teams)
+        if (t.id == "forceindia" || t.id == "williams")
+            t.name = t.id == "williams" ? "Visa Cash App Racing Bulls" : "BWT Alpine Endurance Aston Martin";
+    put_story(g_state, "charles_leclerc", true);
+    put_story(g_state, g_state.player, true);
+    for (const char *id : {"charles_leclerc", "oliver_bearman"})
+        g_state.driver(id)->name = kLongName;
+    for (const std::string &who : g_state.team("forceindia")->seats)
+        g_state.driver(who)->name = kLongName;
+    fresh();
+    page("long_offers", board::kOffers);
+    page("long_overview", board::kOverview);
+    page("long_career", board::kCareer);
+    board::reset();
+    board::opened();
+    board::front_at = past;
+    shot("long_home");
+    board::open_driver("charles_leclerc");
+    shot("long_card");
+    board::other_card_page();
+    shot("long_story");
+    ui4::modal = 0;
+    // on screen
+    auto call = [&](const std::string &name, const char *topic, const char *team, const std::string &body, const char *state = "open") {
+        for (ss::Offer &o : g_state.me.offers)
+            if (o.team == team)
+                o.state = state;
+        const ss::text::Lang l = g_ov.lang;
+        const home13::HomeBuilder b{g_state, s, g_ov, l, home13::tidy_of(g_state)};
+        ovl::told = home13::PlayerBuilder{b, g_state, s, g_ov}.call(story(g_state, topic, team, body));
+        ovl::at = past;
+        preview::begin();
+        onscreen::yours(p, ov::Input{});
+        save(name);
+    };
+    const ss::text::Lang l = g_ov.lang;
+    auto calls = [&](const std::string &end) {
+        call("on_offer" + end, "offer", "forceindia", "");
+        call("on_yes" + end, "offer_yes", "renault", ss::text::offer_answer(l, 0, "Alpine", "yes", "role", "first", 0, 2));
+        call("on_last" + end, "offer_last", "forceindia", ss::text::offer_last(l, 0, g_state.team("forceindia")->name));
+        call("on_boss_no" + end, "boss_no", "williams", ss::text::request_answer(l, 1, false, "no_contract", "Marcus Hale", "Williams", "Carlos Sainz"));
+    };
+    calls("_long");
+    career(Offers::three);
+    calls("");
+    call("on_no", "offer_no", "renault", ss::text::offer_answer(l, 0, "Alpine", "no", "goal", "first", 0, 2));
+    call("on_out", "offer_out", "renault", ss::text::offer_answer(l, 0, "Alpine", "withdrawn", "goal", "first", 0, 2), "withdrawn");
+    call("on_gone", "offer_gone", "renault", ss::text::offer_gone(l, 0, "Alpine", true), "withdrawn");
+    call("on_no_renewal", "no_renewal", "williams", ss::text::no_renewal(l, 0, "Williams"), "withdrawn");
+    call("on_kept", "deal_kept", "forceindia", ss::text::deal_kept(l, 0, "Aston Martin", false, 8));
+    call("on_off", "deal_broken", "forceindia", ss::text::deal_not_closed(l, 0, "Aston Martin", "Williams", true));
+    call("on_boss_yes", "boss_trying", "williams", ss::text::request_answer(l, 0, false, "trying", "Marcus Hale", "Williams", "Carlos Sainz"));
+    g_ov.corner = 2, g_ov.overlay_size = 2;
+    call("on_offer_large", "offer", "forceindia", "");
+    g_ov.corner = 1, g_ov.overlay_size = 0;
+    ui4::pad_mode = true;
+    call("on_offer_small", "offer", "forceindia", "");
+    ui4::pad_mode = false;
+    g_ov.corner = 0, g_ov.overlay_size = 1;
+    // every screen
+    for (auto [w, h, name] : {std::tuple{1280.0f, 720.0f, "_720"}, {3440.0f, 1440.0f, "_219"}, {1280.0f, 1024.0f, "_54"}}) {
+        preview::W = w;
+        preview::H = h;
+        all(name);
+        call(std::string("on_offer") + name, "offer", "forceindia", "");
+    }
+    preview::W = 1920;
+    preview::H = 1080;
+    g_state = was;
+}
+
 // the pages and the bands as the game draws them, over a market the engine played: overlay_preview.exe <baseline> home
 // <lang> <rounds> <dir>
 void pages(const std::filesystem::path &dir, const std::string &lang)
@@ -197,11 +394,12 @@ void pages(const std::filesystem::path &dir, const std::string &lang)
         }
         shot(name);
     };
-    const char *names[7][5] = {{}, {"moves", "timeline", "news"}, {"overview", "press", "career"}, {"drivers", "teams", "next", "contracts", "standings"}, {"shortlist", "f2", "free"}, {"season", "records", "awards"}};
+    const char *names[7][5] = {{}, {"moves", "timeline", "news"}, {"overview", "offers", "press", "career"}, {"drivers", "teams", "next", "contracts", "standings"}, {"shortlist", "f2", "free"}, {"season", "records", "awards"}};
     auto every = [&](const std::string &before) {
         for (int s = 1; s < 6; ++s)
-            for (int i = 0; i < board::kTabs[s].count; ++i)
-                tab(before + names[s][i], s, i, (s == 3 && i < 2) || (s == 1 && i != 1) || s == 4 ? 3 : 0);
+            for (int i = 0; i < board::tabs_in(s).count; ++i)
+                tab(before + names[s][i + (s == 2 && i && board::tabs_in(s).count == 3)], s, i, // without the option there are no Offers
+                     (s == 3 && i < 2) || (s == 1 && i != 1) || s == 4 ? 3 : 0);
     };
     // the bell: all of it, one picked further down, by a group, nothing left to read, a filter with nothing
     auto bell = [&](const std::string &name, int row = 0, int group = 0, bool all = false, const std::string &driver = {}) {
@@ -327,7 +525,7 @@ void pages(const std::filesystem::path &dir, const std::string &lang)
     tab("real_drivers", 3, 0);
     g_ov = plain;
     g_ov.press_pending = false;
-    tab("press_none", 2, 1);
+    tab("press_none", 2, 2);
     g_ov = plain;
     g_ov.notices.unread = 134;
     for (int i = 0; i < 6; ++i) { // the header's status

@@ -1,3 +1,32 @@
+# 1.4.0
+
+Your career is part of the market now. Until this version teams could want you and nothing came of it.
+
+Added
+- **Real contract offers.** In the last season of your contract, or after you break it in the game, other teams make you offers: your role, who would drive beside you as things stand, and what they expect of you. Accept, turn it down, ask once for a better role or an easier goal, or use it with your own team. Your team can offer you a new deal too. They are in Your future > Offers. **You still sign in the game's own contract menu**, and the years and the money are the game's.
+- **If you say yes, the market counts on it.** The team keeps the seat for you, yours goes on the market, and the next season tells whether you kept your word. Leave a team waiting and it won't call you for three seasons.
+- **Your boss.** Your team principal sets a goal for the season, trusts you more or less with your results and with how you do against your team-mate, and the panel says why. That trust decides whether a new deal comes. What you ask for (a team-mate, reinforcements) gets an answer, and what you promise is remembered.
+- **New generations.** The drivers Silly Season invents keep developing in F1, each in his own way: some early, some late, some never get there, and a few become champions. The game's own drivers are left alone.
+- **A paddock with a memory.** Debuts, first wins, titles, sackings and rivalries stay on each driver's card, on its new **Story** page. Rivalries have a cause, grow, cool down and can end. Now and then a story looks back: a driver beats the team that let him go, or two rivals share a garage again.
+- **Three new settings**, all on: Contract offers, Your boss and New talents improve.
+
+Changed
+- **Your future** has an Offers page, and your boss is on the Overview. The value chart and what people say about you are now in Career.
+- **A secret meeting** the game puts on your calendar makes that team more interested in you for the rest of the season.
+- **Your answers to the press** are told to you as "you", not as "he".
+- **The press** doesn't ask twice about the same signing in a season with offers.
+- **Smaller saves:** a long career takes less room than in 1.3.
+
+Fixed
+- **What happened in a race, lost by watching its highlights.** With On-track reputation on (experimental, off by default), opening View Highlights after a race threw away its overtakes, collisions and breakdowns, as if you had restarted it.
+
+Good to know
+- With **Any Team Transfers** on, the game lets you sign for any team. Without it, the game picks two or three teams itself, and the one you agreed with may not be there. If you stay where you are, nobody holds it against you. If you sign for a third team, the one that waited does.
+- Offers and your boss are for Driver Career, and for Progressive once its real seasons are over. Not in My Team, real seasons or Single season careers.
+- Being number one changes the market, not the track: the game has no team orders to change.
+- Your careers go on as they were. The invented drivers who already race start from where they are.
+- If you go back to 1.3.3, your career loads as usual, without the offers, your boss and the stories.
+
 # 1.3.3
 
 Added

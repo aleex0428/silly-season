@@ -99,7 +99,16 @@ std::array<Text, R_COUNT> build(const ss::State &st, const ss::Settings &s)
                         (x.seat_open ? tr(lang, " (seat open)") : "");
             ++n;
         }
-        if (top) {
+        // 1.4.0: agreed with one: who else asks doesn't matter any more
+        const ss::Offer *deal = nullptr;
+        for (const ss::Offer &x : st.me.offers)
+            if (ss::player_market(st) && (x.state == "accepted" || x.state == "signed") && x.own == (x.team == st.player_team) && st.team(x.team))
+                deal = &x;
+        if (deal) {
+            const std::string &team = st.team(deal->team)->name;
+            t[R_SUITORS].value = team;
+            t[R_SUITORS].description = home13::words(deal->own ? tr(lang, "You stay at %1") : deal->state == "signed" ? tr(lang, "You sign for %1") : tr(lang, "You go to %1"), team) + ".";
+        } else if (top) {
             t[R_SUITORS].value = st.team(top->team)->name;
             t[R_SUITORS].description = tr(lang, "Following you: ") + list + ".";
         } else {

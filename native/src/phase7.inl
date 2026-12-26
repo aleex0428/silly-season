@@ -251,6 +251,15 @@ void hand_over(State &st, const std::string &from, const std::string &to)
     for (State::Award &w : st.awards)
         if (w.who == from)
             w.who = to;
+    give(a.milestones, b.milestones);
+    for (Rivalry &x : st.rivalries) {
+        for (std::string *who : {&x.a, &x.b})
+            if (*who == from)
+                *who = to;
+        if (x.b < x.a)
+            std::swap(x.a, x.b);
+    }
+    follow_person(st, from, to); // HOOK memory
     rename_ahead(st, from, to);
 }
 
@@ -305,6 +314,8 @@ void apply_track_events(State &st, const Settings &s, const std::vector<TrackEve
                     d->s_incidents += 1;
                     form[d->id] -= 0.03f;
                 }
+            if (a && b && a != b)
+                clashed(st, a->id, b->id, round); // HOOK memory
         } else if (e.kind == "retirement" && a && e.reason == 8) {
             a->s_failures += 1;
             a->failed_round = round;

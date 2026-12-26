@@ -85,7 +85,7 @@ bool state_of_notice(const v13::UiNotice &n, Status &st)
     else if (n.kind == "press")
         st = Status::pending;
     else
-        return state_of(n.kind, st);
+        return state_of(n.kind, st, n.topic);
     return true;
 }
 
@@ -99,12 +99,24 @@ void set_read(const v13::UiNotice &n, bool read)
 }
 
 // where a notification leads: the press room, his own page, the driver or the team
-bool leads(const v13::UiNotice &n) { return n.kind == "press" || n.kind == "keen" || n.kind == "cooled" || g_ov.card(n.driver_id) || g_ov.team_card(n.team_id); }
+// 1.4.0: an offer of this season leads to it, and what his boss says to his own page
+int offer_of(const v13::UiNotice &n)
+{
+    if (home13::about_offers(n.topic) && n.year == g_ov.year && g_ov.offers.tab)
+        for (const v13::UiOffer &x : g_ov.offers.list)
+            if (x.team_id == n.team_id)
+                return x.id;
+    return 0;
+}
+bool to_his_page(const v13::UiNotice &n) { return n.kind == "keen" || n.kind == "cooled" || (n.kind == "player" && !n.topic.empty()); }
+bool leads(const v13::UiNotice &n) { return to_his_page(n) || n.kind == "press" || n.kind == "keen" || n.kind == "cooled" || g_ov.card(n.driver_id) || g_ov.team_card(n.team_id); }
 void follow(const v13::UiNotice &n)
 {
     if (n.kind == "press")
-        go(2, 1);
-    else if (n.kind == "keen" || n.kind == "cooled")
+        go_page(kPress);
+    else if (const int offer = offer_of(n))
+        open_offer(offer);
+    else if (to_his_page(n))
         go(2, 0);
     else if (g_ov.card(n.driver_id))
         open_driver(n.driver_id);
@@ -195,7 +207,7 @@ void notice_side(const Frame &f, const v13::UiNotice &n)
             put(s, kTextX - 24, oy + 24, head(30), n.older[i], kTextW + 20, 22);
         }
     }
-    const std::string open = n.kind == "press" ? f.T(f.d.press_pending ? "Answer" : "Press") : n.kind == "keen" || n.kind == "cooled" ? f.T("Your future") : c ? f.T("Open the card") : f.T("Open the team");
+    const std::string open = n.kind == "press" ? f.T(f.d.press_pending ? "Answer" : "Press") : offer_of(n) ? f.T("See the offer") : to_his_page(n) ? f.T("Your future") : c ? f.T("Open the card") : f.T("Open the team");
     const std::string mark = n.unread ? f.T("Mark as read") : f.T("Mark as unread");
     const bool can = leads(n);
     // side by side when they fit, else one over the other

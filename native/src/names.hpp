@@ -14,6 +14,9 @@ namespace ss::names {
 std::string first(std::string_view nationality, bool female, uint64_t pick);
 std::string surname(std::string_view nationality, std::string_view initials, uint64_t pick);
 
+// HOOK growth: more first names of that country, for when everybody has the usual ones
+std::string spare(std::string_view nationality, bool female, uint64_t pick);
+
 // a nationality for invented staff
 std::string nationality(uint64_t pick);
 

@@ -67,6 +67,24 @@ struct PagesBuilder {
             }
             p.moves.push_back(std::move(r));
         }
+        // 1.4.0: where the player goes, or stays: the market holds it as an offer, not as a deal
+        if (const ss::Offer *x = b.settled()) {
+            std::erase_if(p.moves, [&](const UiMoveRow &r) { return r.you; });
+            UiMoveRow r;
+            const bool done = x->state == "signed";
+            r.group = done ? UiMoveRow::Group::signed_up : UiMoveRow::Group::open;
+            r.status = done ? Status::confirmed : Status::pending;
+            r.driver_id = st.player;
+            r.driver = b.name(st.player);
+            side(st.player_team, r.from_id, r.from, r.from_code, r.from_col);
+            side(x->team, r.to_id, r.to, r.to_code, r.to_col);
+            r.years = std::to_string(st.year + 1);
+            r.steps = done ? 4 : 3;
+            r.you = true;
+            r.renewal = x->own;
+            p.deals[st.player] = {r.status, r.to_id, r.to, r.to_code, r.years, r.to_col};
+            p.moves.push_back(std::move(r));
+        }
         // who leaves Formula 1 at the season's end
         for (const auto &[id, d] : st.drivers)
             if (d.retiring && !d.retired && !d.team.empty()) {

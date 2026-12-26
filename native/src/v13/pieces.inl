@@ -232,11 +232,12 @@ inline float key(const Stage &s, float x, float cy, std::string_view name, std::
 }
 
 // how many are unread; returns the width
+inline float badge_w(const Stage &s, int n) { return std::max(30.0f, ui::text_w(s.p, body(23, kWhite, kCenter, true), n > 99 ? "99+" : std::to_string(n)) + 16); }
 inline float badge(const Stage &s, float x, float cy, int n)
 {
     const std::string t = n > 99 ? "99+" : std::to_string(n);
     const ov::TextStyle st = body(23, kWhite, kCenter, true);
-    const float w = std::max(30.0f, ui::text_w(s.p, st, t) + 16);
+    const float w = badge_w(s, n);
     ov::rect(s.p, x, cy - 15, w, 30, kRed);
     put(s, x + w / 2, cy, st, t);
     return w;

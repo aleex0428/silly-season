@@ -16,25 +16,27 @@ struct UiNotice {
     int id = 0;           // its newest story
     std::vector<int> ids; // all of them, the newest first
     int year = 0, round = 0;
-    std::string kind, title, body;
+    std::string kind, topic, title, body; // topic: ss::NewsItem's
     std::vector<std::string> older; // the titles of the ones before it
     std::string driver_id, driver, team_id, team;
     unsigned groups = 0;
     int priority = 2; // 0 high, 1 medium, 2 low
     bool unread = false;
+    bool offer = false;   // about an offer that waits for him: the count of offers has it already
     bool holds(int x) const { return std::find(ids.begin(), ids.end(), x) != ids.end(); }
 };
 
 struct UiNotices {
     std::vector<UiNotice> list; // the newest round first, the most important of a round first
-    int unread = 0, unread_you = 0; // always counted from the list
+    int unread = 0, unread_you = 0, unread_offers = 0; // always counted from the list
     void count()
     {
-        unread = unread_you = 0;
+        unread = unread_you = unread_offers = 0;
         for (const UiNotice &n : list)
             if (n.unread) {
                 ++unread;
                 unread_you += (n.groups & kAboutYou) != 0;
+                unread_offers += n.offer;
             }
     }
     UiNotice *with(int id)

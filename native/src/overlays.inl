@@ -13,6 +13,7 @@ Clock::time_point at; // since when
 ss::NewsItem story; // a story in the strip, or about him
 UiStrip strip;
 UiAlert alert;
+v13::UiCall told; // 1.4.0: what the story about him says, when it is about his offers or his boss
 std::pair<bool, int> opened_in{false, 0}; // where the F7 panel was opened: in a session, and which one (g_sessions)
 int press_shown = 0;   // the press question already shown on screen (its id)
 int report_shown = 0;  // the race report already shown (its id)
@@ -206,7 +207,8 @@ void paint(ov::Paint *p, void *)
     bool toggle = in.key_pressed(panel_key_vk()) || (in.pad_held(ov::pad::back) && in.pad_hit(ov::pad::y));
     if (g_open_request.exchange(false) && !open)
         toggle = true;
-    const bool back = (in.key_pressed(VK_ESCAPE) || in.pad_hit(ov::pad::b)) && !ui4::modal; // it closes the card or the search first
+    // it closes the card or the search first, or leaves the choice of an improvement
+    const bool back = (in.key_pressed(VK_ESCAPE) || in.pad_hit(ov::pad::b)) && !ui4::modal && !(open && board::choosing_improvement());
     if (open && (!panel_ok || toggle || back)) {
         open = false;
         paint_cost::report();
@@ -225,8 +227,12 @@ void paint(ov::Paint *p, void *)
         } else if (ovl::current == Show::interest) {
             board::mark_story(shows::now.id);
             board::go(2, 0);
+        } else if (ovl::current == Show::yours && ovl::told.on()) { // 1.4.0: his offers and his boss
+            const int offer = ovl::told.offer;
+            board::mark_story(shows::now.id);
+            offer && g_ov.offers.with(offer) ? board::open_offer(offer) : board::go(2, 0);
         } else if (ovl::current == Show::press && g_ov.press_pending) {
-            board::go(2, 1);
+            board::go_page(board::kPress);
         } else if (shows::telling()) {
             board::open_bell(shows::now.id);
         }
@@ -268,7 +274,7 @@ void paint(ov::Paint *p, void *)
     case Show::summary: alive = onscreen::summary(p, in); break;
     case Show::press: alive = onscreen::press(p, in); break;
     case Show::band: alive = band::draw(p); break;
-    case Show::yours: alive = onscreen::yours(p); break;
+    case Show::yours: alive = onscreen::yours(p, in); break;
     case Show::story: alive = onscreen::story(p); break;
     case Show::strip: alive = onscreen::deadline(p); break;
     case Show::interest: alive = onscreen::interest(p); break;

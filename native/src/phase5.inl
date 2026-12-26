@@ -72,7 +72,7 @@ void sister_swap(State &st, const Settings &s, Rng &r, int round, double progres
                     if (!c || c->id == st.player || c->kind == "player" || c->kind == "legend")
                         continue;
                     // in clearly better form for his car, and not far below in level
-                    if (c->form < 0.15f || c->form < d->form + 0.20f || c->overall() < d->overall() - 9.0f || feuding(*c, *mate))
+                    if (c->form < 0.15f || c->form < d->form + 0.20f || c->overall() < d->overall() - 9.0f || rivalry_level(st, c->id, mate->id) > 0 /* HOOK memory */)
                         continue;
                     float sc = value(*c) + 3.0f * c->form;
                     if (sc > best) {
@@ -289,6 +289,7 @@ bool cancel_change(State &st, const std::string &team, int seat, const std::stri
         st.news.erase(std::remove_if(st.news.begin(), st.news.end(), [&](const NewsItem &n) { return n.id == news; }),
                       st.news.end());
         st.changes.erase(std::next(it).base());
+        settle_milestones(st); // HOOK memory: he wasn't sacked after all
         return true;
     }
     return false;
@@ -334,7 +335,7 @@ std::vector<Suitor> player_suitors(const State &st, const Settings &s)
         Suitor x;
         x.team = t.id;
         if (t.id == st.player_team) {
-            float keep = 55.0f + 14.0f * static_cast<float>(st.team_comfort) + 12.0f * me->form + (mine - 80.0f) * 1.5f +
+            float keep = 55.0f + 14.0f * goodwill(st, s) + 12.0f * me->form + (mine - 80.0f) * 1.5f + // HOOK boss: was team_comfort
                          5.0f * static_cast<float>(st.player_loyalty);
             x.interest = std::clamp(static_cast<int>(std::lround(keep)), 2, 98);
             x.status = "own";
@@ -371,6 +372,7 @@ std::vector<Suitor> player_suitors(const State &st, const Settings &s)
             if (d.team == t.id && !d.fake && d.kind != "renewal" && (d.stage == Stage::official || d.stage == Stage::agreed))
                 ++promised;
         score -= promised >= 2 ? 30.0f : promised == 1 && open ? 10.0f : 0.0f;
+        score += suitor_mood(st, s, t.id); // HOOK offers: he never answered them, they hold a grudge, or they met him in secret
         x.interest = std::clamp(static_cast<int>(std::lround(score)), 2, 98);
         x.seat_open = open;
         x.status = x.interest >= 66 ? "keen" : x.interest >= 40 ? "watching" : "cool";

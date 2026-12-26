@@ -6,8 +6,42 @@ using ::v13::ShowKind;
 using ::v13::UiNotice;
 using ::v13::UiNotices;
 
-// the stories of one driver and one team in a season are one notification, as on the News page
-std::string story_key(const ss::NewsItem &n) { return n.driver.empty() ? std::string() : n.driver + "|" + n.to + "|" + std::to_string(n.year); }
+// 1.4.0: what a story of the player's own part tells (ss::NewsItem::topic): the state it shows, and whether it comes on
+// screen, 1 the most urgent (0: on the bell only)
+struct Topic {
+    const char *name;
+    Status status;
+    int call;
+};
+constexpr Topic kTopics[] = {
+    {"offer_last", Status::pending, 1},
+    {"offer", Status::negotiating, 2},
+    {"offer_yes", Status::confirmed, 3},      {"offer_no", Status::rejected, 3},       {"offer_out", Status::cancelled, 3},
+    {"offer_gone", Status::cancelled, 3},     {"no_renewal", Status::rejected, 4},     {"deal_kept", Status::completed, 4},
+    {"deal_off", Status::cancelled, 4},       {"deal_broken", Status::cancelled, 4},   {"boss_trying", Status::negotiating, 4},
+    {"boss_no", Status::rejected, 4},         {"boss_done", Status::confirmed, 4},     {"boss_failed", Status::rejected, 4},
+    // what he has just done himself, and what can wait
+    {"offer_accepted", Status::pending, 0},   {"offer_declined", Status::rejected, 0}, {"offer_expired", Status::cancelled, 0},
+    {"offer_used", Status::negotiating, 0},   {"offer_refused", Status::rejected, 0},  {"offer_signed", Status::confirmed, 0},
+    {"offer_elsewhere", Status::cancelled, 0}, {"word_kept", Status::completed, 0},    {"word_broken", Status::rejected, 0},
+};
+const Topic *topic_of(const std::string &name)
+{
+    for (const Topic &t : kTopics)
+        if (name == t.name)
+            return &t;
+    return nullptr;
+}
+bool about_offers(const std::string &topic) { return topic.rfind("offer", 0) == 0 || topic.rfind("deal_", 0) == 0 || topic == "no_renewal"; }
+
+// the stories of one driver and one team in a season are one notification, as on the News page. 1.4.0: an offer has its own,
+// from the first call to the end; what his boss says, what the paddock remembers and how a talent grows stand alone
+std::string story_key(const ss::NewsItem &n)
+{
+    if (n.driver.empty() || n.kind == "memory" || n.kind == "growth" || (!n.topic.empty() && !about_offers(n.topic)))
+        return {};
+    return (n.topic.empty() ? "" : "offers|") + n.driver + "|" + n.to + "|" + std::to_string(n.year);
+}
 
 // how many notifications have something unread: the bell's number, for the game's own menus
 int unread_notices(const ss::State &st)
@@ -54,6 +88,10 @@ struct NoticeBuilder {
             return {2, press_popup ? 3 : 0, true}; // the question itself comes on screen
         if (k == "review") // the season's summary, when the market closes
             return {4, 1};
+        if (!n.topic.empty() && k == "player") {
+            const Topic *t = topic_of(n.topic);
+            return {2, t && t->call ? 0 : 3, true};
+        }
         if (yours(n))
             return {k == "official" ? 1 : 2, 0, true};
         if (k == "standin") return {1, 1};
@@ -75,11 +113,11 @@ struct NoticeBuilder {
         const bool renewal = k == "official" && !n.to.empty() && n.to == n.from;
         if ((k == "official" && !renewal) || one_of(k, {"swap", "domino", "retirement", "farewell", "sacking", "grid", "reserve", "talents"}))
             g |= ::v13::kSignings;
-        if (renewal || one_of(k, {"collapse", "refusal", "clause", "wants_out"}))
+        if (renewal || one_of(k, {"collapse", "refusal", "clause", "wants_out"}) || about_offers(n.topic))
             g |= ::v13::kContracts;
         if (one_of(k, {"rumour", "talks"}))
             g |= ::v13::kRumours;
-        if (one_of(k, {"standin", "standin_return", "overtakes", "incidents", "reliability", "pressure", "feud", "deadline"}))
+        if (one_of(k, {"standin", "standin_return", "overtakes", "incidents", "reliability", "pressure", "feud", "deadline", "memory", "growth"}))
             g |= ::v13::kRaces;
         return g;
     }
@@ -87,9 +125,9 @@ struct NoticeBuilder {
     {
         const std::string &k = n.kind;
         const bool renewal = k == "official" && n.to == n.from;
-        if (yours(n) ? k != "press_reply" : (k == "official" && !renewal) || one_of(k, {"retirement", "sacking", "standin"}))
+        if (yours(n) ? k != "press_reply" : (k == "official" && !renewal) || one_of(k, {"retirement", "sacking", "standin"}) || n.topic == "first_title")
             return 0;
-        return renewal || one_of(k, {"talks", "collapse", "refusal", "swap", "farewell", "deadline", "grid", "standin_return", "wants_out", "clause"}) ? 1 : 2;
+        return renewal || one_of(k, {"memory", "talks", "collapse", "refusal", "swap", "farewell", "deadline", "grid", "standin_return", "wants_out", "clause"}) ? 1 : 2;
     }
 
     // a story with the names as people say them. It hardly ever changes, and there are 200: kept by its number
@@ -153,11 +191,15 @@ struct NoticeBuilder {
             u.year = it->year;
             u.round = it->round;
             u.kind = it->kind;
+            u.topic = it->topic;
             tidy(*it, u.title, u.body);
             who(u, b.about(*it), !it->to.empty() ? it->to : it->from);
             u.groups = groups(*it);
             u.priority = priority(*it);
             u.unread = unread;
+            if (about_offers(u.topic) && u.year == st.year)
+                for (const ::v13::UiOffer &x : b.o.offers.list)
+                    u.offer = u.offer || (x.live && x.status == Status::negotiating && x.team_id == it->to);
             o.list.push_back(std::move(u));
         }
         for (const ss::State::Notices::Own &n : st.notices.own) {
@@ -212,7 +254,14 @@ std::vector<UiShow> new_shows(ss::State &st, const ss::Settings &s, const Overla
         w.yours = r.yours;
         w.counts = !review;
         w.at = now;
-        if (other_band(st, s, o, n, w.band)) {
+        if (const Topic *t = topic_of(n.topic); t && t->call && r.yours) { // his offers and his boss: with somewhere to go
+            w.kind = ShowKind::yours;
+            w.call = t->call;
+            w.told = PlayerBuilder{b, st, s, o}.call(n);
+            w.story = n;
+            b.names->text(w.story.title);
+            b.names->text(w.story.body);
+        } else if (other_band(st, s, o, n, w.band)) {
             w.kind = ShowKind::band;
         } else if (n.kind == "deadline") {
             w.kind = ShowKind::strip;
@@ -257,7 +306,7 @@ std::set<std::string> told_keen(const ss::State &st)
 void interest_changes(ss::State &st, const OverlayData &o, const std::set<std::string> &before, const std::set<std::string> &after, const ::v13::Stamp &now, std::deque<UiShow> &out)
 {
     // a team that stops asking because he signed, or because the market closed, didn't cool on him
-    const bool settled = st.finalised || std::any_of(st.deals.begin(), st.deals.end(), [&](const ss::Deal &d) {
+    const bool settled = st.finalised || o.offers.deal || std::any_of(st.deals.begin(), st.deals.end(), [&](const ss::Deal &d) {
                              return d.driver == st.player && d.year > st.year && d.stage == ss::Stage::official && !d.fake;
                          });
     const std::shared_ptr<const Tidy> names = tidy_of(st);
@@ -270,6 +319,9 @@ void interest_changes(ss::State &st, const OverlayData &o, const std::set<std::s
         const UiSuitor &x = *team;
         const bool was = before.count(x.id) > 0, is = after.count(x.id) > 0;
         if (was == is || (was && settled) || x.status == "own")
+            continue;
+        // 1.4.0: agreed with one, who else asks leads nowhere; and a team with an offer has said it already
+        if (is && (o.offers.deal || std::any_of(o.offers.list.begin(), o.offers.list.end(), [&](const ::v13::UiOffer &y) { return y.team_id == x.id; })))
             continue;
         const int id = ss::add_own_notice(st, is ? "keen" : "cooled", x.id, x.interest);
         if (!id || ++on > 2)

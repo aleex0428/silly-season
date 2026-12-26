@@ -25,6 +25,7 @@
 #include <thread>
 #include <vector>
 
+#include <swofty/addons.hpp>
 #include <swofty/career.hpp>
 #include <swofty/db.hpp>
 #include <swofty/events.hpp>
@@ -51,10 +52,12 @@
 
 #include "f2_revamp_api/career.hpp"
 #include "market.hpp"
+#include "playback.hpp"
 #include "text.hpp"
 #include "v13/home_data.hpp"
 #include "v13/notices_data.hpp"
 #include "v13/pages_data.hpp"
+#include "v13/player_data.hpp"
 #include "v13/queue.hpp"
 #include "v13/status.hpp"
 
@@ -125,6 +128,9 @@ std::atomic<int> g_ov_generation{0};
 const char *panel_key_label() { return kPanelKeys[g_panel_key.load(std::memory_order_relaxed)].label; }
 int panel_key_vk() { return kPanelKeys[g_panel_key.load(std::memory_order_relaxed)].vk; }
 // 1.1.0 overlays
+SWOFTY_SETTING(bool, offers, true);        // 1.4.0: contract offers for the player
+SWOFTY_SETTING(bool, boss, true);          // 1.4.0: his team principal: trust, goals, answers
+SWOFTY_SETTING(bool, talent_growth, true); // 1.4.0: Silly Season's own drivers develop
 SWOFTY_SETTING(bool, press_popup, true);   // a press question on screen at Team HQ, answered with 1-3
 SWOFTY_SETTING(bool, race_report, true);   // a report after each race at Team HQ
 SWOFTY_SETTING(bool, awards_show, true);   // the awards ceremony when the season closes
@@ -143,9 +149,14 @@ static std::atomic<const char *> g_lang_code{"en"};
 // Without them they draw with the launcher's own, which only has Latin-1
 static std::atomic<bool> g_fonts_ready{false};
 
+// 1.4.0: Any Team Transfers (swofty.any-team-transfers) is on: the game's contract menu lists every team. Read when a career
+// loads: an addon can't be turned on or off while the game runs
+static std::atomic<bool> g_any_team{false};
+
 static ss::Settings settings()
 {
     ss::Settings s;
+    s.any_team = g_any_team.load(std::memory_order_relaxed);
     s.intensity = ss::intensity_of(std::string_view(intensity));
     s.rumours = ss::rumours_of(std::string_view(rumours));
     s.news = ss::news_of(std::string_view(news));
@@ -163,6 +174,9 @@ static ss::Settings settings()
     s.living = living_market;
     s.academies = academies;
     s.on_track = on_track;
+    s.offers = offers;
+    s.boss = boss;
+    s.talent_growth = talent_growth;
     s.lang = g_lang_code.load(std::memory_order_relaxed);
     if (g_real_career) {
         s.standins = false;
@@ -2328,6 +2342,14 @@ struct PendingTrack {
 int g_track_season_now = -1, g_track_round_now = 0; // the running race's GP, set at lights out
 std::set<int> g_track_done; // 1.1.3 (15 Nov): sessions whose race ended normally (not a restart)
 std::set<int> g_track_restarted; // 1.1.3 (15 Nov): sessions that ended in a restart: nothing of them counts
+// 1.4.0: the game also says "restart" when the player opens the highlights after the race. That race did happen: its events
+// wait, and count again when what follows is its playback. A session somebody drives, or lights out, drops them
+int g_track_held = -1;           // the race whose events wait, -1 none
+int g_track_played_back = -1;    // the race the playback on screen is of
+ss::Playback g_playback;
+#ifdef SILLY_SEASON_PREVIEW
+int g_screen_test = -1; // the tests' screen: -1 not known, 0 a menu, 1 driving, 2 a replay
+#endif
 // 1.1.3: every event that passed the identity checks, as it came (only an exact repeat of a pair's last event is left
 // out at once). What the market keeps is worked out from it when it is read (kept_track): so an event a flashback
 // undoes takes back what it caused, an overtake given back included.
@@ -2588,7 +2610,7 @@ void track_race_over(const char *where)
         return;
     // 1.1.3 (15 Nov): a race the telemetry could read counts as one with data, events or not (a clean race: 0
     // incidents, not "no data yet"). A restart's session is dropped whole later, this mark with it.
-    if (!g_track_restarted.count(g_track_session) && feed_tells_drivers()) {
+    if ((!g_track_restarted.count(g_track_session) || g_track_held == g_track_session) && feed_tells_drivers()) {
         PendingTrack cov;
         cov.e.kind = "coverage";
         cov.session = g_track_session;
@@ -2612,6 +2634,52 @@ void track_race_over(const char *where)
         "it can't tell, %d while paused, %d before a flashback or restart, %d feed unread",
         where, t.raw - t.outside, passes + hits + out, passes, hits, out, t.repeated, t.undone, t.strangers, t.unknown,
         t.paused, t.rewound, t.unread);
+}
+
+// g_lock held: the races that ended in a restart never happened: their events go
+void drop_restarted()
+{
+    g_track_held = -1;
+    const size_t before = g_track.size();
+    g_track.erase(std::remove_if(g_track.begin(), g_track.end(), [](const PendingTrack &t) { return g_track_restarted.count(t.session) > 0; }),
+                  g_track.end());
+    if (const size_t n = before - g_track.size()) {
+        g_tally.rewound += static_cast<int>(n);
+        log("[silly-season] on track: the session was restarted; its %zu event(s) never happened", n);
+    }
+}
+
+// each frame of a session: the highlights and the replays (ss::Playback). A launcher that can't tell what is on the screen
+// says nothing, and a restart stays a restart
+void watch_playback(double dt)
+{
+    bool driving = false, replay = false;
+#ifdef SILLY_SEASON_PREVIEW
+    if (g_screen_test < 0)
+        return;
+    driving = g_screen_test == 1;
+    replay = g_screen_test == 2;
+#else
+    const auto now = live::session();
+    const auto shown = now ? live::hud_visible(*now) : std::nullopt;
+    if (!shown)
+        return;
+    driving = *shown;
+    replay = (live::hud_hidden_by(*now) & SWOFTY_LIVE_HUD_REPLAY) != 0;
+#endif
+    const bool was_on = g_playback.on(), had_driven = g_playback.drove();
+    g_playback.step(dt, driving, replay);
+    if (g_playback.on() && !was_on && g_track_held >= 0) {
+        std::lock_guard lock(g_lock.quiet());
+        g_track_restarted.erase(g_track_held);
+        g_track_done.insert(g_track_held);
+        g_track_played_back = std::exchange(g_track_held, -1);
+        log("[silly-season] on track: the race is being played back, not restarted: what happened in it counts");
+    }
+    if (g_playback.drove() && !had_driven && g_track_held >= 0) {
+        std::lock_guard lock(g_lock.quiet());
+        drop_restarted();
+    }
 }
 
 void on_track_event(const char *kind, const SwoftyEvent *ev)
@@ -3077,6 +3145,7 @@ struct UiNews {
     int updates = 0;                // older items of the same story stacked under this one
     std::vector<std::string> older; // their titles, newest first
     std::string driver_id, team_id; // the story's driver and team: a click opens their card
+    std::string topic;              // 1.4.0: ss::NewsItem's
 };
 
 struct UiRumour {
@@ -3206,6 +3275,8 @@ struct UiDriverCard {
     int t_overtakes = 0, t_incidents = 0, t_failures = 0; // 1.1.3: this season on track (game telemetry)
     int t_rounds = 0;       // 1.1.3: his races this season that came with telemetry (0: no data, not "no incidents")
     bool t_on = false;      // 1.1.3: the "On-track reputation" option is on
+    std::vector<v13::UiMilestone> story; // 1.4.0: what people remember, the newest first
+    std::vector<v13::UiRival> rivals;    // and his rivals, the worst first
 };
 
 // a team's card (F7)
@@ -3252,6 +3323,7 @@ struct UiSuitor {
     bool open = false;
     int delta = 0; // 1.3.0: since the last race
     bool has_delta = false;
+    std::string note; // 1.4.0: where its offer stands; empty: it has made none
 };
 
 // 1.2.2: a team the player follows: its interest and how it moved since the last GP, and its two seats
@@ -3327,6 +3399,7 @@ struct UiShow : v13::Waiting {
     UiStrip strip;
     UiAlert alert;
     ss::NewsItem story;
+    v13::UiCall told; // 1.4.0: his offers and his boss (Waiting::call)
 };
 
 struct OverlayData {
@@ -3365,6 +3438,7 @@ struct OverlayData {
     std::vector<UiAward> awards;    // newest first
     std::vector<UiScout> scout;     // the shortlist for the player's team's seat next season
     bool scout_own = false;         // My Team: the player's own team
+    std::string scout_team;         // 1.4.0: the team he goes to next season: the list is for the seat beside him there
     // 1.1.0 phase 4
     std::vector<UiDriverCard> cards;
     std::vector<UiTeamCard> team_cards;
@@ -3384,6 +3458,8 @@ struct OverlayData {
     // 1.3.0
     v13::UiHome home;
     v13::UiPages pages;
+    v13::UiOffers offers; // 1.4.0
+    v13::UiBoss boss;
     bool no_market = false; // a career Silly Season doesn't work with: the panel says so
     v13::UiNotices notices;   // the bell
     std::deque<UiShow> shows; // what waits to be shown
@@ -3511,6 +3587,14 @@ std::atomic<bool> g_press_from_hub{false};
 // 1.2.2: a team to follow or stop following, from Your Future (the render thread asks, the flow thread does it)
 std::mutex g_follow_lock;
 std::string g_follow_request;
+// 1.4.0: what he does with an offer, from Your future's Offers page: the render thread asks, the flow thread does it, if the
+// career is still the same and the offer can still be answered
+struct OfferRequest {
+    int career = -1, offer = 0;
+    ss::OfferAct act = ss::OfferAct::accept;
+};
+std::mutex g_offer_lock;
+OfferRequest g_offer_request;
 // 1.2.3: Roster Recovery, from F7's Seat Audit page (R, twice within 15 s): the render thread asks, the flow thread
 // rebuilds at Team HQ. (Team HQ's tab takes six rows at most, all in use.)
 std::atomic<bool> g_rebuild_request{false}, g_rebuild_armed{false};
@@ -3575,6 +3659,7 @@ GameTables game_tables(const ss::State &st, bool own_team)
 #include "v13/tidy.inl"
 #include "v13/home_data.inl"
 #include "v13/pages_data.inl"
+#include "v13/player_data.inl"
 #include "v13/notices_data.inl"
 
 int unread_shown(const ss::State &st) { return home13::unread_notices(st); }
@@ -3623,7 +3708,7 @@ void update_overlay(const ss::Settings &s) // flow thread, g_lock held
         int scanned = 0;
         for (auto it = st.news.rbegin(); it != st.news.rend() && scanned < 90 && o.news.size() < 60; ++it, ++scanned) {
             bool unread = ss::notice_unread(st, it->id);
-            std::string key = it->driver.empty() ? std::string() : it->driver + "|" + it->to + "|" + std::to_string(it->year);
+            const std::string key = home13::story_key(*it);
             if (!key.empty())
                 if (auto f = story.find(key); f != story.end()) {
                     UiNews &top = o.news[f->second];
@@ -3636,7 +3721,7 @@ void update_overlay(const ss::Settings &s) // flow thread, g_lock held
             if (!key.empty())
                 story[key] = o.news.size();
             o.news.push_back({it->id, it->year, it->round, it->kind, it->title, it->body, unread, 0, {}, it->driver,
-                              !it->to.empty() ? it->to : it->from});
+                              !it->to.empty() ? it->to : it->from, it->topic});
         }
     }
 
@@ -3794,6 +3879,8 @@ void update_overlay(const ss::Settings &s) // flow thread, g_lock held
                 for (const ss::Deal &dl : st.deals)
                     if (dl.driver == st.player && dl.year > st.year && dl.stage == ss::Stage::official && !dl.fake)
                         deal = true;
+                for (const ss::Offer &x : st.me.offers) // 1.4.0: he has agreed with that team
+                    deal = deal || (x.team == t.id && (x.state == "accepted" || x.state == "signed"));
                 next.seat[k].renew = !deal;
             }
             for (const ss::State::SeatCheck &sc : st.seat_checks)
@@ -3869,7 +3956,7 @@ void update_overlay(const ss::Settings &s) // flow thread, g_lock held
         u.salary = d.salary > 0.05f ? ss::text::salary_short(lang, d.salary) : std::string("-"); // the player's isn't known
         u.kind = d.kind;
         u.clause = d.clause_rank > 0;
-        u.feud = !d.feuds.empty();
+        u.feud = ss::in_feud(st, d.id); // HOOK memory
         u.pressure = d.pressured;
         float top = std::max({d.ambition, d.loyalty, d.money});
         u.trait = top < 0.68f ? "" : top == d.ambition ? "ambition" : top == d.loyalty ? "loyalty" : "money";
@@ -3985,7 +4072,11 @@ void update_overlay(const ss::Settings &s) // flow thread, g_lock held
         o.awards.push_back({it->year, it->key, it->name, ss::text::award_line(lang, it->key, it->line)});
     if (!st.player.empty() && !st.real) {
         o.scout_own = !team_of(st.player_team);
-        for (const ss::ScoutPick &pk : ss::scout(st, s, "", 12)) {
+        // 1.4.0: he goes to another team: whoever comes beside him there
+        const ss::Offer *goes = st.player_deal();
+        if (goes)
+            o.scout_team = team_name_of(st, goes->team);
+        for (const ss::ScoutPick &pk : ss::scout(st, s, goes ? goes->team : std::string(), 12)) {
             const ss::Driver *d = st.driver(pk.driver);
             if (!d)
                 continue;
@@ -4061,7 +4152,7 @@ void update_overlay(const ss::Settings &s) // flow thread, g_lock held
             c.player = id == st.player;
             c.wants_out = d.wants_out;
             c.pressure = d.pressured;
-            c.feud = !d.feuds.empty();
+            c.feud = ss::in_feud(st, d.id); // HOOK memory
             c.academy = d.academy;
             c.salary = ss::text::salary_short(lang, d.salary);
             c.values = d.values;
@@ -4370,7 +4461,7 @@ void update_overlay(const ss::Settings &s) // flow thread, g_lock held
             f.form = me->form;
             f.contract = me->contract;
             f.loyalty = st.player_loyalty;
-            f.comfort = st.team_comfort;
+            f.comfort = ss::team_mood(st, s); // 1.4.0: his principal's trust
             f.push = st.push_signing;
             f.values = me->values;
             f.values_last = me->values_last;
@@ -4546,6 +4637,7 @@ void update_overlay(const ss::Settings &s) // flow thread, g_lock held
             if (o.standings[i].player)
                 r.position = static_cast<int>(i + 1);
     }
+    home13::put_player(st, s, o); // 1.4.0: his offers and his boss
     std::set<std::string> keen_now;
     for (const UiSuitor &x : o.future.suitors)
         if (x.status == "keen")
@@ -4589,6 +4681,7 @@ void update_overlay(const ss::Settings &s) // flow thread, g_lock held
             if (const ss::Driver *d = st.driver(c.id); d && d->salary <= 0.05f)
                 c.salary = "-"; // not known (the player's)
         }
+        home13::put_stories(st, s, o);
         for (UiShow &w : home13::new_shows(g_state, s, o, o.stamp))
             o.shows.push_back(std::move(w));
         if (!o.enabled)
@@ -4612,6 +4705,8 @@ void career_ready()
     std::lock_guard lock(g_lock);
     if (!g_loaded)
         return;
+    g_any_team = addons::on("swofty.any-team-transfers");
+    log("[silly-season] any team transfers: %s", g_any_team ? "on, the game lets the player sign for any team" : "off, the game lists a few teams");
     ss::Settings s = settings();
     ss::localize(g_state, s.lang);
     g_state.player_name = tr(ss::text::lang_of(s.lang), "You");
@@ -4784,7 +4879,11 @@ void take_player_contract(int season_index)
     if (!game_data::read_contract(g_player_key, c) || c.seasons < 1 || c.seasons > 20 || c.end_season < season_index ||
         c.end_season > season_index + 20 || g_state.player_team.empty() || team_by_stat(c.team) != g_state.player_team)
         return;
-    const int until = g_state.year + c.end_season - season_index;
+    const int until = c.broken ? g_state.year : g_state.year + c.end_season - season_index;
+    if (c.broken && !g_state.me.contract_broken)
+        log("[silly-season] player: he broke his contract in the game (round %d); it ends this season", g_state.round);
+    g_state.me.contract_broken = c.broken;
+    g_state.me.contract_read = season_index;
     if (until != me->contract)
         log("[silly-season] player: his contract in the game runs until %d (%d season(s)); the market had %d", until, c.seasons,
             me->contract);
@@ -5459,6 +5558,7 @@ void on_hub()
     g_grid_dirty = false;
     if (!rows_read)
         sync_player();
+    s.grid_known = rows_read && g_grid_valid_now; // 1.4.0: a deal is only judged once the game says where he is
     tm.mark("session grid");
     adopt_game_pool("team hq"); // the drivers other addons put in the career's lists
     if (int n = ss::drop_left_out(g_state, s))
@@ -5663,6 +5763,8 @@ void on_hub()
                 follow_single_season(first, "a later season is the first one's again");
         }
         take_player_contract(pos->season_index); // 1.2.7: before this visit's rounds decide on it
+        ss::boss_met(g_state, s);                // 1.4.0: a principal to answer to from the first visit
+        ss::judge_deal(g_state, s);              // and last season's deal, when the visit that turned the season couldn't tell
         // 1.2.2: stand-ins the rows hadn't shown, settled by who has the seat before their round closes
         if (!turning)
             check_standins(completed);
@@ -5802,6 +5904,39 @@ void on_hub_event(const SwoftyEvent *ev, void *)
 bool g_reset_press_row = false;
 std::atomic<bool> g_reset_open_row{false};
 
+// 1.4.0: what he did with an offer on the Offers page
+void take_offer_request()
+{
+    OfferRequest r;
+    {
+        std::lock_guard ol(g_offer_lock);
+        std::swap(r, g_offer_request);
+    }
+    if (!r.offer)
+        return;
+    std::lock_guard lock(g_lock);
+    if (!g_loaded || r.career != g_ov_generation.load())
+        return; // another career's: its own data is on screen already
+    ss::Settings s = settings();
+    ss::localize(g_state, s.lang);
+    std::string team;
+    for (const ss::Offer &x : g_state.me.offers)
+        if (x.id == r.offer)
+            team = x.team;
+    const int next = g_state.next_news_id;
+    const bool done = ss::answer_offer(g_state, s, r.offer, r.act);
+    constexpr const char *acts[] = {"accept", "decline", "ask for a better role", "ask for an easier goal", "use it with his team"};
+    log("[silly-season] offer %d (%s): %s: %s", r.offer, team.c_str(), acts[static_cast<int>(r.act)], done ? "done" : "not possible any more");
+    // he has read the offer, and the page shows him what came of it
+    for (const ss::NewsItem &n : g_state.news)
+        if (n.year == g_state.year && home13::about_offers(n.topic) && (n.id >= next || (n.to == team && n.driver == g_state.player)))
+            ss::notice_mark(g_state, n.id, true);
+    ss::refresh_mails(g_state, s);
+    update_overlay(s); // also after a no: the page had already put the buttons away
+    save_state("offer answer");
+    g_notices_dirty = true; // the tab title waits for the panel to close
+}
+
 // 1.3.0: what the render thread says was read or shown
 void take_notice_requests()
 {
@@ -5845,6 +5980,7 @@ void frame_tick(double dt, void *)
 {
     Timing tm("frame", 16); // 1.1.3: which part of a slow frame was ours
     watch_track_clock();
+    watch_playback(dt);
     {
         // 1.1.52: the season roll's rating writes, 4 a frame
         std::lock_guard lock(g_lock.quiet());
@@ -5917,6 +6053,8 @@ void frame_tick(double dt, void *)
         }
         tm.mark("press answer");
     }
+    take_offer_request();
+    tm.mark("offer answer");
     // 1.2.2: a team followed or no longer followed from Your Future
     {
         std::string team;
@@ -6368,6 +6506,7 @@ SWOFTY_ON_LOAD
         g_track.clear();
         g_track_done.clear();
         g_track_restarted.clear();
+        g_track_held = g_track_played_back = -1;
         g_track_season_now = -1;
         g_track_round_now = 0;
         g_retire_after_save.clear(); // 1.1.3 (15 Nov): kept on disk; the next load decides with the copies it finds
@@ -6392,8 +6531,11 @@ SWOFTY_ON_LOAD
     // (1.1.3: the handlers from here to the race's results only note what happened for the next Team HQ and change
     // nothing saved: they take g_lock.quiet(), and a game save in between skips the market's JSON)
     events::subscribe(SWOFTY_EVENT_RACE_START, [](const SwoftyEvent *, void *) {
+        if (g_playback.on())
+            return; // 1.4.0: the highlights show the start again
         g_track_race = true;
         std::lock_guard lock(g_lock.quiet());
+        drop_restarted();
         g_lights_out = true; // 1.1.52: this session is a race, whatever type the core gave it
         if (g_loaded && settings().on_track) {
             open_feed();
@@ -6435,14 +6577,12 @@ SWOFTY_ON_LOAD
     events::subscribe(SWOFTY_EVENT_SESSION_END, [](const SwoftyEvent *e, void *) {
         std::lock_guard lock(g_lock.quiet());
         if (e->a == 1) {
-            g_track_restarted.insert(g_track_session);
-            size_t before = g_track.size();
-            g_track.erase(std::remove_if(g_track.begin(), g_track.end(),
-                                         [](const PendingTrack &t) { return t.session == g_track_session; }),
-                          g_track.end());
-            int n = static_cast<int>(before - g_track.size());
-            g_tally.rewound += n;
-            log("[silly-season] on track: the session was restarted; its %d event(s) never happened", n);
+            // 1.4.0: out of the highlights by a restart: the highlights again, or the race this time
+            const int race = g_playback.on() && g_track_played_back >= 0 ? g_track_played_back : g_track_session;
+            g_track_done.erase(race);
+            g_track_restarted.insert(race);
+            if (g_track_started == race)
+                g_track_held = race;
         } else if (g_track_started == g_track_session) {
             g_track_done.insert(g_track_session);
         }
@@ -6469,6 +6609,8 @@ SWOFTY_ON_LOAD
         {
             std::lock_guard lock(g_lock.quiet());
             g_track_clock = -1;
+            g_playback.reset();
+            g_track_played_back = -1;
         }
         Timing tm("session start", 8);
         if (!in_career(ctx))
@@ -6528,6 +6670,43 @@ SWOFTY_ON_LOAD
         }
     });
 
+    // 1.4.0: the contract the player signs in the game's own menu: the market learns where at once (else, by the team he
+    // races for next season). The game tells every driver's here; the payload says no years. The log keeps when it
+    // happens: the documentation doesn't say.
+    events::on<career::events::ContractSign>().after([](const career::events::ContractSign &e, const events::Context &) {
+        const uint32_t driver = e.driver, raw_team = e.team;
+        const int type = e.type;
+        std::lock_guard quiet(g_lock.quiet());
+        if (!g_loaded || g_player_key == 0xffffffffu || driver != g_player_key)
+            return;
+        std::lock_guard lock(g_lock); // his: the market changes
+        const std::string team = team_by_stat(raw_team >= 0x10000 && (raw_team & 0xffffu) == 0 ? raw_team >> 16 : raw_team);
+        log("[silly-season] player: the player signed for %s (team %u, type %d) in the game, at round %d of %d (season %d)",
+            team.empty() ? "a team the market doesn't know" : team.c_str(), raw_team, type, g_state.round, g_state.rounds, g_state.year);
+        if (team.empty())
+            return;
+        // a contract that runs on, signed again with the same team, isn't his renewal: the game can go through everybody's
+        // here. If it was one, the end year it reads at Team HQ says so
+        if (const ss::Driver *me = g_state.driver(g_state.player); me && team == g_state.player_team && !g_state.me.contract_broken &&
+                                                                   g_state.me.contract_read == g_state.season_index && me->contract > g_state.year) {
+            log("[silly-season] player: his contract there runs until %d: not taken as a new one", me->contract);
+            return;
+        }
+        g_state.me.signed_team = team;
+        g_state.me.signed_year = g_state.year;
+        g_state.me.signed_round = g_state.round;
+        if (const ss::Settings s = settings(); s.offers) {
+            ss::player_signed(g_state, team);
+            update_overlay(s); // the panel can be opened before the next Team HQ visit
+        }
+    });
+    events::on<career::events::AddActivity>().after([](const career::events::AddActivity &a, const events::Context &) {
+        if (!a.player || a.type != career::events::AddActivity::contract_event)
+            return;
+        std::lock_guard quiet(g_lock.quiet());
+        log("[silly-season] player: contract event on day %u of his calendar (now at round %d)", a.day, g_loaded ? g_state.round : -1);
+    });
+
     // the ratings the game uses in this career
     events::on<drivers::events::RatingsRead>().after([](const drivers::events::RatingsRead &r, const events::Context &) {
         int stat = static_cast<int>(r.stat);
@@ -6544,7 +6723,7 @@ SWOFTY_ON_LOAD
         const float *field[] = {&d->experience, &d->racecraft, &d->awareness, &d->pace};
         float before = *field[stat];
         bool seen = d->ratings_seen;
-        ss::observe_rating(g_state, id, stat, r.value);
+        ss::observe_rating(g_state, id, stat, r.value, talent_growth);
         if (*field[stat] != before || d->ratings_seen != seen)
             g_lock.touch();
     });

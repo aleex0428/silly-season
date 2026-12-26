@@ -1,4 +1,6 @@
-// 1.3.0: Your future: Overview (who wants you, what you are worth), Press (the question and its answers) and Career.
+// 1.3.0: Your future: Overview (who wants you, what you are worth), Press (the question and its answers) and Career. The
+// Offers are in offers.inl (1.4.0). With "Your boss" on, Overview has him where your value and the stories were, and those
+// are in Career.
 
 namespace board {
 
@@ -11,6 +13,129 @@ int own_rank(const OverlayData &d)
         if (t.seat[0].player || t.seat[1].player)
             return t.rank;
     return 0;
+}
+
+// his value, race by race; the chart's height
+void value_chart(const Frame &f, float x, float y, float w, float h)
+{
+    const Stage &s = f.s;
+    const std::vector<float> &v = f.d.future.values;
+    if (v.size() >= 2) {
+        spark(s, x, y, w - 12, h, v, kWhite, 6);
+        put(s, x, y + h + 34, body(23, kSoft), strf(f.T("Round %d"), 1));
+        put(s, x + w, y + h + 34, body(23, kSoft, kRight), strf(f.T("Round %d"), static_cast<int>(v.size())));
+    } else {
+        put_block(s, x, y, fit_block(s, body(25, kSoft), f.T("The line starts after two races."), w, 2));
+    }
+}
+
+// what is said about him, from the top y down to foot
+void said_of_you(const Frame &f, float x, float y, float w, float foot, int lines = 1)
+{
+    const Stage &s = f.s;
+    const std::vector<UiNews> &all = f.d.future.stories;
+    if (all.empty())
+        put(s, x, y + 18, body(25, kSoft), f.T("Silence in the paddock, for now."), w);
+    const float h = 78 + 28 * static_cast<float>(lines - 1); // lines: of the story's first sentence
+    for (size_t i = 0; i < all.size() && y + h - 4 <= foot; ++i, y += h) {
+        const UiNews &n = all[i];
+        const Spot sp = spot(f, kRows2 + static_cast<int>(i), x - 16, y, w + 32, h - 2);
+        if (sp.on)
+            ov::rect(s.p, x - 16, y, w + 32, h - 2, kWhite);
+        put(s, x, y + 24, head(32, sp.on ? kBlack : kWhite), n.title, w, 23);
+        const std::string first = ss::text::first_sentence(std::string_view(n.body).substr(0, n.body.find('\n')));
+        if (lines == 1)
+            put(s, x, y + 55, body(22, sp.on ? kSoftOnWhite : kSoft), first, w, 21);
+        else
+            put_block(s, x, y + 43, fit_block(s, body(22, sp.on ? kSoftOnWhite : kSoft), first, w, lines));
+        if (sp.open) {
+            wanted_story = n.id;
+            go(1, 2);
+        }
+    }
+}
+
+// his principal: how much he trusts him and why, what is expected, what he asked for and what he said
+void boss_block(const Frame &f, float x, float w)
+{
+    using Said = v13::UiBoss::Said;
+    const Stage &s = f.s;
+    const v13::UiBoss &b = f.d.boss;
+    const float r = x + w;
+    const float tw = put(s, r, 466, head(72, kWhite, kRight), std::to_string(b.trust));
+    put(s, x, 468, head(48), f.T("Your boss"), w - tw - 30);
+    const float ow = put(s, r, 516, body(24, kSoft, kRight), f.T("trust, out of 100"), w * 0.45f);
+    if (!b.name.empty()) {
+        const float nw = put(s, x, 516, body(25, kWhite, kLeft, true), b.name, w - ow - 190);
+        put(s, x + nw + 10, 516, body(24, kSoft), f.T("team principal"), w - ow - nw - 40);
+    }
+    bar(s, x + 3, 540, w - 6, 20, static_cast<float>(b.trust) / 100, kWhite, 0x1C1D20FF);
+    // the last three things that moved it; under them, all there is room for: a second request or promise goes first, then
+    // the letters get smaller
+    constexpr float kReason = 42, kHead = 38, kGap = 12, y0 = 576;
+    struct Line {
+        Block text;
+        const Said *said; // null: the goal's own line
+    };
+    struct Part {
+        const char *title;
+        std::vector<Line> lines;
+        const Said *now = nullptr; // beside the title
+    };
+    const Said goal{b.goal_status, b.goal_now};
+    static std::vector<Part> parts; // paint thread: kept to spare an allocation a frame
+    auto lay = [&](float size, size_t asked, size_t promised) {
+        parts.clear();
+        const uint32_t ink = 0xFFFFFFE6;
+        if (!b.goal.empty())
+            parts.push_back({f.T("What your boss expects"), {{fit_block(s, body(size, ink), b.goal, w, 2), nullptr}}, &goal});
+        for (const auto &[title, all, most] : {std::tuple{f.T("What you asked for"), &b.asked, asked}, std::tuple{f.T("What you said"), &b.promised, promised}}) {
+            if (all->empty())
+                continue;
+            parts.push_back({title, {}, nullptr});
+            for (size_t i = 0; i < all->size() && i < most; ++i)
+                parts.back().lines.push_back({fit_block(s, body(size, ink), (*all)[i].text, w - 36, 2), &(*all)[i]});
+        }
+        float h = kReason * static_cast<float>(std::max<size_t>(1, b.reasons.size())) + kGap;
+        for (const Part &p : parts) {
+            h += kHead + kGap;
+            for (const Line &l : p.lines)
+                h += l.text.h + 6;
+        }
+        return y0 + h - kGap <= kListEnd + 4;
+    };
+    lay(24, 2, 2) || lay(24, 2, 1) || lay(24, 1, 1) || lay(22, 1, 1) || lay(21, 1, 1);
+    float y = y0;
+    if (b.reasons.empty()) {
+        rule(s, x, y, w);
+        put(s, x, y + kReason / 2, body(24, kSoft), f.T("Nothing has moved it yet."), w);
+        y += kReason;
+    }
+    for (const v13::UiBoss::Reason &q : b.reasons) {
+        rule(s, x, y, w);
+        change(s, x + 46, y + kReason / 2, static_cast<float>(q.change), 32, kRight, false, true);
+        put(s, x + 68, y + kReason / 2, body(24), q.why, w - 68);
+        y += kReason;
+    }
+    rule(s, x, y, w);
+    y += kGap;
+    for (const Part &p : parts) {
+        float nw = 0;
+        if (p.now && !p.now->text.empty()) { // how it stands, at the right of the title
+            nw = std::min(300.0f, ui::text_w(s.p, body(24, kWhite, kLeft, true), p.now->text) + 34);
+            status_label(s, r - nw, y + 18, p.now->status, p.now->text, 24, nw + 1);
+            nw += 24;
+        }
+        put(s, x, y + 17, head(34), p.title, w - nw, 25);
+        y += kHead;
+        for (const Line &l : p.lines) {
+            if (l.said)
+                status_mark(s, x + 12, y + 15, 11, l.said->status, status_colour(l.said->status));
+            put_block(s, x + (l.said ? 36 : 0), y, l.text);
+            y += l.text.h + 6;
+        }
+        y += kGap;
+    }
 }
 
 void overview(const Frame &f)
@@ -47,8 +172,8 @@ void overview(const Frame &f)
         big(u.contract > 0 ? std::to_string(u.contract) : std::string(), f.T("Contract ends"));
     if (const int r = own_rank(f.d); r > 0 && f.d.round > 0)
         big("P" + std::to_string(r), f.T("Constructors"));
-    // how things stand between you and your team
-    {
+    // how things stand between you and your team; the boss says it better
+    if (!f.d.boss.on) {
         std::string mood;
         auto add = [&](const char *t) { mood += (mood.empty() ? "" : ". ") + std::string(t); };
         if (u.loyalty) add(u.loyalty > 0 ? f.T("You have promised to stay") : f.T("You are listening to offers"));
@@ -78,7 +203,9 @@ void overview(const Frame &f)
             change(s, 868, r.cy, static_cast<float>(t.delta), 30, kRight, r.lit, true);
         const auto free = f.d.pages.open_seats.find(t.id);
         const bool open = free != f.d.pages.open_seats.end() && free->second > 0;
-        if (own) {
+        if (!t.note.empty()) { // 1.4.0: where its offer stands
+            put(s, 888, r.cy, body(23, r.ink, kLeft, true), t.note, 250);
+        } else if (own) {
             put(s, 888, r.cy, body(23, r.soft), f.T("Wants to keep you"), 250);
         } else {
             put(s, 888, r.cy - 15, body(23, r.ink, kLeft, true), t.status == "keen" ? f.T("Keen") : t.status == "watching" ? f.T("Watching") : f.T("Cool"), 250);
@@ -90,16 +217,14 @@ void overview(const Frame &f)
             open_from(ui4::K_TEAM, t.id, all);
     });
     extra.push_back({"X", "P", f.T("Follow team")});
-    // your value, and what is said
     const float x2 = 1216, w2 = kW - kMargin - x2;
-    put(s, x2, 462, head(48), f.T("Your value, race by race"), w2);
-    if (u.values.size() >= 2) {
-        spark(s, x2, 506, w2 - 12, 150, u.values, kWhite, 6);
-        put(s, x2, 690, body(23, kSoft), strf(f.T("Round %d"), 1));
-        put(s, kW - kMargin, 690, body(23, kSoft, kRight), strf(f.T("Round %d"), static_cast<int>(u.values.size())));
-    } else {
-        put_block(s, x2, 506, fit_block(s, body(25, kSoft), f.T("The line starts after two races."), w2, 2));
+    if (f.d.boss.on) { // 1.4.0: his boss; the value and the stories are in Career
+        boss_block(f, x2, w2);
+        return;
     }
+    // your value, and what is said
+    put(s, x2, 462, head(48), f.T("Your value, race by race"), w2);
+    value_chart(f, x2, 506, w2, 150);
     float y = 726;
     if (u.own_team) {
         rule(s, x2, y, w2);
@@ -111,21 +236,7 @@ void overview(const Frame &f)
     }
     rule(s, x2, y, w2);
     put(s, x2, y + 36, head(44), f.T("What they say about you"), w2);
-    y += 66;
-    if (u.stories.empty())
-        put(s, x2, y + 18, body(25, kSoft), f.T("Silence in the paddock, for now."), w2);
-    for (size_t i = 0; i < u.stories.size() && y + 74 <= kListEnd; ++i, y += 78) {
-        const UiNews &n = u.stories[i];
-        const Spot sp = spot(f, kRows2 + static_cast<int>(i), x2 - 16, y, w2 + 32, 76);
-        if (sp.on)
-            ov::rect(s.p, x2 - 16, y, w2 + 32, 76, kWhite);
-        put(s, x2, y + 24, head(32, sp.on ? kBlack : kWhite), n.title, w2, 23);
-        put(s, x2, y + 55, body(22, sp.on ? kSoftOnWhite : kSoft), ss::text::first_sentence(std::string_view(n.body).substr(0, n.body.find('\n'))), w2, 21);
-        if (sp.open) {
-            wanted_story = n.id;
-            go(1, 2);
-        }
-    }
+    said_of_you(f, x2, y + 66, w2, kListEnd);
 }
 
 // ----- the press ----------------------------------------------------------------------------------
@@ -173,7 +284,9 @@ void press(const Frame &f)
                 keen = &t;
         const float r = kW - kMargin;
         put_block(s, r, 520, fit_block(s, body(27, kWhite, kRight), f.T("Your team reads the papers too."), kTextW - 10, 2));
-        if (keen)
+        if (d.offers.deal) // 1.4.0
+            put_block(s, r, 610, fit_block(s, body(27, kWhite, kRight), home13::words(d.offers.deal_own ? f.T("You have agreed to stay at %1.") : f.T("You have a deal with %1."), d.offers.deal_team), kTextW - 10, 3));
+        else if (keen)
             put_block(s, r, 610, fit_block(s, body(27, kWhite, kRight), strf(f.T("Keenest on you: %s, %d%%."), keen->name.c_str(), keen->interest), kTextW - 10, 3));
     }
     extra.push_back({"", "1-3", f.T("Answer")});
@@ -191,16 +304,23 @@ void career(const Frame &f)
         nothing(f, f.T("Who are you?"), f.T("Your team shows here once the game reports it at Team HQ."));
         return;
     }
+    const float edge = 1200; // where the coloured side stands on the foot
     side_ground(f, c->col, capitals(c->id, c->name));
     title(f, f.T("Your career"));
+    const bool boss = d.boss.on; // his value and what is said of him are here then, not in Overview
     float x = kMargin;
     const std::pair<int, const char *> big[] = {{std::max(1, c->c_seasons), f.T("Seasons")}, {c->c_starts, f.T("Races")}, {c->c_wins, f.T("Wins")}, {c->c_podiums, f.T("Podiums")}, {c->c_points, f.T("Points")}, {c->c_titles, f.T("Titles")}};
     for (const auto &[v, label] : big) {
-        const float w = std::max(put(s, x, 300, head(140), std::to_string(v)), put(s, x, 388, body(26), label, 200));
-        x += w + 52;
+        const float w = std::max(put(s, x, 276, head(112), std::to_string(v)), put(s, x, 348, body(24), label, 200));
+        x += w + 46;
+    }
+    // against his team-mate, this season
+    if (!c->h2h_mate.empty() && c->h2h_ahead + c->h2h_behind > 0 && x < 1080) {
+        const float w = put(s, x, 276, head(112, kSoft), strf("%d-%d", c->h2h_ahead, c->h2h_behind), 250, 60);
+        put(s, x, 348, body(24), home13::words(f.T("Against %1"), home13::surname(c->h2h_mate)), std::max(w, 1330 - x));
     }
     // his teams, this season and the ones ahead
-    put(s, kMargin, 474, head(48), f.T("Your path"));
+    put(s, kMargin, 414, head(44), f.T("Your path"));
     {
         struct Step {
             std::string year, team;
@@ -218,10 +338,10 @@ void career(const Frame &f)
         const bool stays = !d.pages.hide_contracts && c->contract > d.year,
                    known = deal != d.pages.deals.end() && !deal->second.team.empty() && (!stays || status_solid(deal->second.status)); // talk isn't a contract
         steps.push_back({std::to_string(d.year + 1), known ? deal->second.team : stays ? c->team : std::string("?"), known ? deal->second.col : c->col, known && !status_solid(deal->second.status) ? 1 : known || stays ? 0 : 2});
-        const float w = 1100.0f / static_cast<float>(steps.size());
+        const float w = (boss ? 700.0f : 1200.0f) / static_cast<float>(steps.size());
         for (size_t i = 0; i < steps.size(); ++i) {
             const Step &p = steps[i];
-            const float px = kMargin + 20 + w * static_cast<float>(i), h = 150, y = 512, o = h * kLean / 2;
+            const float px = kMargin + 20 + w * static_cast<float>(i), h = 112, y = 444, o = h * kLean / 2;
             const uint32_t ground = under_white(p.col ? p.col : 0x55585D, 0.30f);
             if (p.kind == 0) {
                 para(s, px, y, w - 14, h, ui::rgb(ground));
@@ -229,34 +349,39 @@ void career(const Frame &f)
                 const float pts[8] = {px + o, y, px + w - 14 + o, y, px + w - 14 - o, y + h, px - o, y + h};
                 ov::polyline(s.p, pts, 4, 4, p.kind == 1 ? status_colour(deal->second.status) : kLine, true);
             }
-            put(s, px + 34, y + 50, head(58, p.kind == 2 ? kSoft : kWhite), p.year);
-            put(s, px + 26, y + 106, body(26, p.kind == 2 ? kSoft : kWhite, kLeft, true), p.team, w - 70);
+            put(s, px + 30, y + 38, head(46, p.kind == 2 ? kSoft : kWhite), p.year);
+            put(s, px + 24, y + 80, body(24, p.kind == 2 ? kSoft : kWhite, kLeft, true), p.team, w - 62);
         }
     }
-    // against his team-mate
-    if (!c->h2h_mate.empty() && c->h2h_ahead + c->h2h_behind > 0) {
-        put(s, kMargin, 736, head(48), f.T("Against your team-mate"), 1000);
-        const float w0 = put(s, kMargin, 812, head(60), std::string(f.T("You")) + " " + std::to_string(c->h2h_ahead));
-        const std::string mate = std::to_string(c->h2h_behind) + " " + home13::surname(c->h2h_mate);
-        const float mw = std::min(320.0f, ui::text_w(s.p, head(60), mate)), bx = kMargin + w0 + 30, bw = 1120 - w0 - mw - 90;
-        const float share = static_cast<float>(c->h2h_ahead) / static_cast<float>(c->h2h_ahead + c->h2h_behind);
-        para(s, bx, 790, bw * share - 4, 44, kWhite);
-        para(s, bx + bw * share + 4, 790, bw * (1 - share) - 4, 44, 0x55585DFF);
-        put(s, bx + bw + 30, 812, head(60, kSoft), mate, 320, 34);
-        put(s, kMargin, 868, body(24, kSoft), f.T("Races finished ahead this season"), 1000);
+    // his value, beside the path; what is said of him, beside what people remember
+    float wide = 1130;
+    if (boss) {
+        const float vx = 800, vw = 440;
+        put(s, vx, 414, head(44), f.T("Your value, race by race"), vw, 28);
+        value_chart(f, vx, 450, vw, 76);
+        wide = 676;
+        const float sx = 760, sw = edge - 24 - sx;
+        put(s, sx, 616, head(44), f.T("What they say about you"), sw, 28);
+        rule(s, sx, 648, sw);
+        said_of_you(f, sx, 654, sw, kListEnd, 2);
     }
+    put(s, kMargin, 616, head(44), f.T("What people remember"), wide, 28);
+    remembered(f, c->story, kMargin, 648, wide, 82, kListEnd);
     const float r = kW - kMargin;
     if (d.pages.best > 0) {
-        put(s, r, 150, body(27, kWhite, kRight), f.T("Best result this season"), 420);
-        put(s, r, 250, head(170, kWhite, kRight), "P" + std::to_string(d.pages.best));
-        put(s, r, 350, body(27, kWhite, kRight), strf(f.T("Round %d"), d.pages.best_round));
+        put(s, r, 140, body(26, kWhite, kRight), f.T("Best result this season"), 400);
+        put(s, r, 222, head(130, kWhite, kRight), "P" + std::to_string(d.pages.best));
+        put(s, r, 304, body(26, kWhite, kRight), strf(f.T("Round %d"), d.pages.best_round));
     }
-    Facts line{s, kTextX, 540, kTextW};
-    put(s, kTextX, 512, body(26, kWhite, kLeft, true), f.T("Honours"));
+    // his honours, and his rivals with what is left
+    float y = 366;
+    put(s, r, y, head(44, kWhite, kRight), f.T("Honours"), 420, 28);
     if (c->awards.empty())
-        put(s, kTextX, 566, body(26, 0xFFFFFFD8), f.T("None yet."));
-    for (size_t i = 0; i < c->awards.size() && i < 5; ++i)
-        line(c->awards[i], " ");
+        put(s, r, y + 44, body(25, 0xFFFFFFD8, kRight), f.T("None yet."), 400);
+    for (size_t i = 0; i < c->awards.size() && i < 3; ++i)
+        put(s, r, y + 44 + 36 * static_cast<float>(i), body(25, kWhite, kRight, true), c->awards[c->awards.size() - 1 - i], 420);
+    put(s, 1352, 560, head(44), f.T("Rivalries"), r - 1352, 28);
+    rivals(f, c->rivals, 1352, 592, r - 1352, 2, 896);
     float bx = 1322;
     if (act(f, kButton, bx, 912, f.T("Open the card")))
         open_driver(c->id);

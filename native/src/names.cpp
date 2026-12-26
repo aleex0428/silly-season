@@ -103,6 +103,28 @@ std::string first(std::string_view nationality, bool female, uint64_t pick)
     return female ? p.female[pick % 6] : p.male[pick % 8];
 }
 
+// HOOK growth: apart from kPools, whose order and length decide the names of every career
+std::string spare(std::string_view nationality, bool female, uint64_t pick)
+{
+    struct More {
+        const char *male[6];
+        const char *female[4];
+    };
+    static const More more[kGroups] = {
+        {{"Joaquín", "Adrián", "Rubén", "Emilio", "Ramiro", "Darío"}, {"Valeria", "Noelia", "Marta", "Daniela"}},         // es
+        {{"Davide", "Simone", "Giacomo", "Nicolò", "Alessio", "Fabio"}, {"Elisa", "Francesca", "Ilaria", "Serena"}},       // it
+        {{"Antoine", "Bastien", "Clément", "Florian", "Romain", "Yann"}, {"Margaux", "Juliette", "Anaïs", "Pauline"}},     // fr
+        {{"Julian", "Tobias", "Fabian", "Jannik", "Simon", "Konstantin"}, {"Frieda", "Greta", "Katharina", "Nele"}},       // de
+        {{"Bernardo", "Henrique", "Mateus", "Vinícius", "Rodrigo", "Otávio"}, {"Helena", "Isabela", "Camila", "Letícia"}}, // br
+        {{"Connor", "Dylan", "Mason", "Toby", "Rhys", "Austin"}, {"Freya", "Holly", "Megan", "Ruby"}},                     // en
+        {{"Joris", "Ruben", "Stijn", "Koen", "Wouter", "Jelle"}, {"Sanne", "Femke", "Roos", "Lieke"}},                     // nl
+        {{"Mikkel", "Anton", "Rasmus", "Henrik", "Jesper", "Toivo"}, {"Astrid", "Linnea", "Sofie", "Venla"}},              // nordic
+        {{"Takumi", "Shota", "Kenta", "Ryo", "Itsuki", "Naoki"}, {"Haruka", "Misaki", "Nanami", "Ayaka"}},                 // jp
+    };
+    const More &m = more[group_of(nationality)];
+    return female ? m.female[pick % 4] : m.male[pick % 6];
+}
+
 std::string surname(std::string_view nationality, std::string_view initials, uint64_t pick)
 {
     const Pool &p = kPools[group_of(nationality)];

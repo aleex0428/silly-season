@@ -5,7 +5,7 @@ namespace board {
 
 // every list remembers what was picked and where it was
 enum Key { kMoves, kTimeline, kStories, kOverview, kPress, kCareer, kDrivers, kTeams, kNext, kContracts, kStandings, kShortlist, kFormula2, kFree, kSeason, kRecords, kAwards,
-           kConstructors, kCard, kKeys };
+           kConstructors, kCard, kOffers, kKeys };
 struct Listed {
     int cur = 0;
     float scroll = 0, target = 0;
@@ -22,14 +22,21 @@ struct SectionTabs {
     int count;
 };
 constexpr TabDef market_en[] = {{"Moves", kMoves}, {"Timeline", kTimeline}, {"News", kStories}};
-constexpr TabDef future_en[] = {{"Overview", kOverview}, {"Press", kPress}, {"Career", kCareer}};
+constexpr TabDef future_en[] = {{"Overview", kOverview}, {"Offers", kOffers}, {"Press", kPress}, {"Career", kCareer}};
+constexpr TabDef future_less_en[] = {{"Overview", kOverview}, {"Press", kPress}, {"Career", kCareer}}; // 1.4.0: "Contract offers" off
 constexpr TabDef grid_en[] = {{"Drivers", kDrivers}, {"Teams", kTeams}, {"Next season", kNext}, {"Contracts", kContracts}, {"Standings", kStandings}};
 constexpr TabDef scouting_en[] = {{"Shortlist", kShortlist}, {"Formula 2", kFormula2}, {"Free agents", kFree}};
 constexpr TabDef archive_en[] = {{"Season", kSeason}, {"Records", kRecords}, {"Awards", kAwards}};
-constexpr SectionTabs kTabs[] = {{nullptr, 0}, {market_en, 3}, {future_en, 3}, {grid_en, 5}, {scouting_en, 3}, {archive_en, 3}};
+constexpr SectionTabs kTabs[] = {{nullptr, 0}, {market_en, 3}, {future_en, 4}, {grid_en, 5}, {scouting_en, 3}, {archive_en, 3}};
 std::array<int, kCount + 1> tab_of{};
 
-Key page_key() { return kTabs[section].tabs[tab_of[static_cast<size_t>(section)]].key; }
+// a section's pages as they are now
+SectionTabs tabs_in(int s) { return s == 2 && !g_ov.offers.tab ? SectionTabs{future_less_en, 3} : kTabs[s]; }
+Key page_key()
+{
+    const SectionTabs t = tabs_in(section);
+    return t.tabs[std::clamp(tab_of[static_cast<size_t>(section)], 0, t.count - 1)].key;
+}
 
 // a tab of a section, from anywhere
 void go(int to_section, int to_tab)
@@ -42,6 +49,21 @@ void go(int to_section, int to_tab)
     items_last.clear();
     jumped = true;
 }
+// a page, wherever its tab is now; one that isn't there: its section's first
+void go_page(Key key)
+{
+    for (int s = 1; s < kCount; ++s)
+        for (int i = 0; i < kTabs[s].count; ++i)
+            if (kTabs[s].tabs[i].key == key) {
+                const SectionTabs t = tabs_in(s);
+                int at = 0;
+                for (int k = 0; k < t.count; ++k)
+                    if (t.tabs[k].key == key)
+                        at = k;
+                go(s, at);
+                return;
+            }
+}
 
 constexpr float kTitleY = 158, kListEnd = 1012, kSideAt = 1200, kTextX = 1384, kTextW = kW - kMargin - kTextX;
 constexpr int kChipSort = 30, kChipFilter = 31, kChipA = 32, kChipB = 33, kButton = 40, kRows = 1000, kRows2 = 2000;
@@ -50,22 +72,28 @@ constexpr int kChipSort = 30, kChipFilter = 31, kChipA = 32, kChipB = 33, kButto
 
 float tabs(const Frame &f, float x, float cy, float room)
 {
-    const SectionTabs &t = kTabs[section];
+    const SectionTabs t = tabs_in(section);
     float size = 26;
+    // 1.4.0: the offers that wait for him, beside their tab
+    auto count = [&](int i) { return t.tabs[i].key == kOffers ? f.d.offers.waiting : 0; };
+    auto wide = [&](int i) { return count(i) > 0 ? 12 + badge_w(f.s, count(i)) : 0.0f; };
     auto all = [&] {
         float w = 0;
         for (int i = 0; i < t.count; ++i)
-            w += ui::text_w(f.s.p, body(size, kWhite, kLeft, true), f.T(t.tabs[i].en)) + 30;
+            w += ui::text_w(f.s.p, body(size, kWhite, kLeft, true), f.T(t.tabs[i].en)) + wide(i) + 30;
         return w;
     };
     while (size > kMinText && all() > room)
         size -= 1;
     int &on = tab_of[static_cast<size_t>(section)];
+    on = std::clamp(on, 0, t.count - 1);
     for (int i = 0; i < t.count; ++i) {
         const bool lit = i == on;
-        const float w = ui::text_w(f.s.p, body(size, kWhite, kLeft, true), f.T(t.tabs[i].en));
+        const float label = ui::text_w(f.s.p, body(size, kWhite, kLeft, true), f.T(t.tabs[i].en)), w = label + wide(i);
         const bool over = f.over(x - 10, cy - 24, w + 20, 52);
         put(f.s, x, cy, body(size, lit || over ? kWhite : kSoft, kLeft, lit), f.T(t.tabs[i].en));
+        if (count(i) > 0)
+            badge(f.s, x + label + 12, cy - 1, count(i));
         if (lit)
             ov::rect(f.s.p, x, cy + 21, w, 6, kRed);
         if (t.tabs[i].key == kPress && f.d.press_pending && !lit)
@@ -305,6 +333,7 @@ void open_from(int kind, const std::string &id, std::vector<std::string> all)
 
 // two drivers or two teams, side by side (cards.inl)
 constexpr int kCompareDrivers = 4, kCompareTeams = 5;
+constexpr int kStoryCard = ui4::K_STORY; // a driver's card, on its second page (story.inl)
 void open_compare(int kind, const std::string &a, const std::string &b)
 {
     if (a.empty() || b.empty() || a == b)

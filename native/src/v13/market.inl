@@ -246,7 +246,7 @@ void stories(const Frame &f)
     list(f, kStories, kRows, kMargin, 268, 1120, 93, static_cast<int>(rows.size()), true, [&](int i, const RowAt &r) {
         const UiNews &n = *rows[static_cast<size_t>(i)];
         Status st;
-        if (state_of(n.kind, st))
+        if (state_of(n.kind, st, n.topic))
             mark(s, kMargin + 15, r, st, 15);
         else
             para(s, kMargin + 8, r.cy - 13, 14, 26, r.soft);

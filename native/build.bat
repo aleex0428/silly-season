@@ -64,21 +64,21 @@ if /i "%WHAT%"=="benches" (
 )
 if /i "%WHAT%"=="all" (
     set DLL=1
-    set "TESTS=sim grid history plugin text"
+    set "TESTS=sim grid history plugin text pieces"
     set "EXTRA=bench overlay_preview text_dump"
 )
 if /i "%WHAT%"=="dll" set DLL=1
 if /i "%WHAT%"=="test" (
     set DLL=1
-    set "TESTS=sim grid history plugin text"
+    set "TESTS=sim grid history plugin text pieces"
 )
-if /i "%WHAT%"=="tests" set "TESTS=sim grid history plugin text"
+if /i "%WHAT%"=="tests" set "TESTS=sim grid history plugin text pieces"
 rem quick: the same as test with sim_test's careers three seasons long instead of ten (the loop while working; run
 rem "test" before a release)
 set SIMSEASONS=10
 if /i "%WHAT%"=="quick" (
     set DLL=1
-    set "TESTS=sim grid history plugin text"
+    set "TESTS=sim grid history plugin text pieces"
     set SIMSEASONS=3
 )
 if /i "%WHAT%"=="sim" set "TESTS=sim"
@@ -86,8 +86,9 @@ if /i "%WHAT%"=="grid" set "TESTS=grid"
 if /i "%WHAT%"=="history" set "TESTS=history"
 if /i "%WHAT%"=="plugin" set "TESTS=plugin"
 if /i "%WHAT%"=="text" set "TESTS=text"
+if /i "%WHAT%"=="pieces" set "TESTS=pieces"
 if "%DLL%"=="0" if "%TESTS%"=="" (
-    echo build.bat: unknown target "%WHAT%" ^(dll, test, quick, tests, all, benches, sim, grid, history, plugin, preview, bench, texts^)
+    echo build.bat: unknown target "%WHAT%" ^(dll, test, quick, tests, all, benches, sim, grid, history, plugin, pieces, preview, bench, texts^)
     exit /b 1
 )
 

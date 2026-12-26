@@ -14,6 +14,7 @@
 
 #include <swofty/json.hpp>
 
+#include "player.hpp"
 #include "text.hpp"
 
 namespace ss {
@@ -45,6 +46,14 @@ struct Settings {
     bool living = true;             // 1.1.0 phase 5: sister-team swaps, budgets and sponsors, team principals
     bool academies = true;          // 1.1.0 phase 6: reserve drivers, academies that sign and promote, partner teams
     bool on_track = true;           // 1.1.3: overtakes, incidents and mechanical failures (game telemetry) move the market
+    // 1.4.0: off, that part of the market is as in 1.3.2
+    bool offers = true;             // teams make the player offers, and his own team wants to renew him or not
+    bool boss = true;               // his team principal's trust, goals and answers
+    bool talent_growth = true;      // Silly Season's own drivers get better (and worse) once they race in F1
+    // 1.4.0: what the plugin knows of the career, not options the player sees HOOK offers
+    bool any_team = false;          // Any Team Transfers is on: the game's contract menu lists every team
+    bool follows_real = false;      // a Progressive career that follows the real driver: no offers, and no grudges, ever
+    bool grid_known = true;         // this visit's read of the game's grid was good: his team is the one he has
     std::string lang = "en";        // "en" or "es"
 };
 
@@ -128,6 +137,10 @@ struct Driver {
     std::vector<int> race_pos;
     std::vector<std::string> race_team;
 
+    // 1.4.0
+    int arc = 0; // how a driver of Silly Season's develops: 1 early, 2 steady, 3 late, 4 never makes it; 0: not drawn
+    std::vector<Milestone> milestones; // what the paddock remembers of him, oldest first (kMilestones)
+
     float overall() const;
     float potential() const;
     int age(int year) const { return year - born; }
@@ -202,6 +215,7 @@ struct NewsItem {
     std::string driver, from, to; // driver id, team ids
     int until = 0;                // a signing's last contract season
     bool big = false;             // a bombshell signing (a star to a car at least as good)
+    std::string topic;            // 1.4.0: what a story of the player's offers or his boss tells ("offer", "boss_no"...)
 };
 
 struct Move {
@@ -471,11 +485,20 @@ struct State {
     Mail mail_preview, mail_radar, mail_grid;
     std::map<std::string, int> letters;
 
+    // 1.4.0
+    PlayerCareer me;                      // the player's offers, boss, requests and promises
+    std::vector<Rivalry> rivalries;
+    std::map<std::string, int> recalled;  // "what|who" -> the last season its story was told
+
     Team *team(std::string_view id);
     const Team *team(std::string_view id) const;
     Driver *driver(std::string_view id);
     const Driver *driver(std::string_view id) const;
     bool locked(const Team &t, int seat, const Settings &s) const;
+    // 1.4.0: the offer of another team the player accepted for next season; nullptr: none
+    const Offer *player_deal() const;
+    // locked, for next season's plan: with that deal, his team's seats are open, his team-mate's protection included
+    bool held(const Team &t, int seat, const Settings &s) const { return locked(t, seat, s) && !(t.id == player_team && player_deal()); }
 };
 
 // ---------------------------------------------------------------------------------------------------
@@ -537,7 +560,7 @@ struct GridCar {
 void sync_grid(State &st, const std::vector<GridCar> &cars);
 
 // A rating the game reported for this career (0 experience, 1 racecraft, 2 awareness, 3 pace).
-void observe_rating(State &st, std::string_view driver, int stat, float value);
+void observe_rating(State &st, std::string_view driver, int stat, float value, bool growth = true); // growth: Settings::talent_growth
 
 // A race result (1-based position; 0 = no classification) of round `round` (0: the round after the last completed).
 void record_result(State &st, std::string_view driver, int position, int round = 0);
@@ -547,6 +570,62 @@ void complete_round(State &st, const Settings &s, int round, int rounds);
 
 // The season's last race is done: settle every seat for next season.
 void finalise_season(State &st, const Settings &s);
+// 1.4.0: whether this career's market has the player in it: offers and a boss. Not where only the game (My Team, a single
+// season) or the real seasons decide, nor while he has no team the market knows.
+bool player_market(const State &st);
+// 1.4.0, shared by offers.inl, boss.inl, growth.inl and memory.inl
+void trust(State &st, int change, const char *why, const std::string &about); // his principal's trust, with its reason
+int trust_step(const State &st); // -2 (below 25) .. +2 (80 or more); 40 to 60 is 0
+float confidence(const State &st, const Settings &s); // 0-100: his principal's trust, or what the press left with the boss off
+void promised(State &st, const char *kind, const std::string &team);
+void settle_promises(State &st, const char *kind, const std::string &team, bool kept); // the open ones of that kind and team
+void hold_grudge(State &st, const std::string &team); // three seasons without calling him
+void remember(State &st, const std::string &driver, const char *kind, const std::string &team, const std::string &about, int weight);
+// HOOK boss: his principal (boss.inl)
+bool boss_on(const State &st, const Settings &s);    // his principal counts here: the option, and a career whose market has him
+void boss_met(State &st, const Settings &s);         // whose trust it is now: a first one, another team's or a new principal's
+int team_mood(const State &st, const Settings &s);   // -2..+2 for what the market asks: trust_step, or the press's old scale without a boss
+float goodwill(const State &st, const Settings &s);  // the same without steps: 0 from 40 to 60, +2 at 80, -2 at 20
+bool turned_down(const State &st, const Settings &s, const char *kind, const std::string &about); // he asked for it and got a no
+std::string trust_reason(text::Lang l, const State &st, const TrustChange &c); // short sentences for the panel
+std::string boss_goal(text::Lang l, const State &st);                          // empty: no goal this season
+std::string request_line(text::Lang l, const State &st, const Request &q);
+std::string promise_line(text::Lang l, const State &st, const Promise &p);
+std::string agreed_goal(text::Lang l, const State &st); // what they expect of him this season since he said yes; empty: nothing
+// 1.4.0, offers.inl: what the player does with an offer, and what the game says he signed HOOK offers
+enum class OfferAct { accept, decline, ask_role, ask_goal, use };
+bool can_answer(const State &st, const Settings &s, int id, OfferAct act); // for the panel: the button works now
+// false: it can't be done (nothing changes; but an offer whose seat has just gone is withdrawn, and told)
+bool answer_offer(State &st, const Settings &s, int id, OfferAct act);
+void player_signed(State &st, const std::string &team); // State::me.signed_* are set already
+// what became of the deal he accepted last season. The new season calls it; call it again once the game's grid is read when
+// that visit couldn't (Settings::grid_known). Does nothing when there is no deal to judge.
+void judge_deal(State &st, const Settings &s);
+// 1.4.0, memory.inl (HOOK memory). For the panel, a driver's Story: a milestone's title ("Sacked by Williams") and its line
+// ("In mid-season, after round 9."); its year is Milestone::year
+std::string milestone_title(text::Lang l, const State &st, const Driver &d, const Milestone &m);
+std::string milestone_line(text::Lang l, const State &st, const Driver &d, const Milestone &m);
+// a new talent takes that driver's id: call it while he still has the old name
+void forget_person(State &st, Driver &d);
+// what was kept under one id goes on under another (hand_over)
+void follow_person(State &st, const std::string &from, const std::string &to);
+// a driver raced for a team as a stand-in
+void stood_in(State &st, const std::string &driver, const std::string &team, int round);
+// drops the milestones the game turned down (a sacking, a retirement)
+void settle_milestones(State &st);
+// the rivalries (they replace Driver::feuds, which only an old save fills). 0: none, 3: they can't share a garage
+int rivalry_level(const State &st, const std::string &a, const std::string &b);
+// a new reason between two drivers: it begins or goes up a level. cause: incident, mates, seat, press. The new level
+int stir(State &st, const std::string &a, const std::string &b, const char *cause);
+void clashed(State &st, const std::string &a, const std::string &b, int round); // a collision between them in that race
+void take_old_feuds(State &st); // a save from before 1.4.0: its feuds become rivalries at their worst
+// for the panel: what is between them, in words, and a driver's rivalries, the worst first
+std::string rivalry_line(text::Lang l, const State &st, const Rivalry &x);
+std::vector<const Rivalry *> rivalries_of(const State &st, const std::string &driver);
+bool in_feud(const State &st, const std::string &driver); // one of level 2 or 3
+// what the player said this season that the press can still ask him about; nullptr: nothing
+const Promise *promise_to_ask(const State &st);
+void answer_promise(State &st, const Settings &s, const State::Press &p, int choice);
 
 // The new season has started in the game: returns the seat changes to apply, advances the year.
 std::vector<SeatChange> start_new_season(State &st, const Settings &s, std::vector<RatingChange> *ratings = nullptr);

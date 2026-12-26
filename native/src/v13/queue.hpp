@@ -23,6 +23,7 @@ struct Waiting {
     bool yours = false;  // about the player
     bool counts = false; // one of the kMostTold stories of a visit, unless it is about him
     Stamp at;
+    int call = 0; // 1.4.0: about his offers or his boss, 1 the most urgent: one of these a visit; 0: it isn't
 };
 
 constexpr int kMostTold = 3;
@@ -34,6 +35,7 @@ struct Visit {
     Stamp at;
     int sessions = -1, told = 0;
     bool reported = false; // the report of the last race: the one before the next waits for another visit
+    bool called = false;   // a story about his offers or his boss was on screen: the rest are on the bell
     void arrive(const Stamp &now, int sessions_now)
     {
         if (at != now || sessions != sessions_now)
@@ -45,16 +47,22 @@ struct Visit {
 // what can't be shown any more goes: of another career, season or round, or past what a visit tells (the bell has it)
 template <class T> void settle(std::deque<T> &waiting, const Stamp &now, const Visit &visit)
 {
-    waiting.erase(std::remove_if(waiting.begin(), waiting.end(), [&](const Waiting &w) { return w.at != now || (w.counts && !w.yours && visit.full()); }), waiting.end());
+    waiting.erase(std::remove_if(waiting.begin(), waiting.end(), [&](const Waiting &w) { return w.at != now || (w.counts && !w.yours && visit.full()) || (w.call && visit.called); }), waiting.end());
 }
 
-// the most important, the oldest of equals; -1: nothing waits
+// the most important, the oldest of equals (his offers and his boss: the most urgent); -1: nothing waits
 template <class T> int first_of(const std::deque<T> &waiting)
 {
     int best = -1;
-    for (std::size_t i = 0; i < waiting.size(); ++i)
-        if (best < 0 || waiting[i].priority < waiting[static_cast<std::size_t>(best)].priority)
+    for (std::size_t i = 0; i < waiting.size(); ++i) {
+        if (best < 0) {
             best = static_cast<int>(i);
+            continue;
+        }
+        const Waiting &a = waiting[i], &b = waiting[static_cast<std::size_t>(best)];
+        if (a.priority < b.priority || (a.priority == b.priority && a.call && b.call && a.call < b.call))
+            best = static_cast<int>(i);
+    }
     return best;
 }
 

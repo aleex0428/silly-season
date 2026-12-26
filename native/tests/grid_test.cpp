@@ -359,6 +359,235 @@ int main(int argc, char **argv)
               "a driver who raced in F1 lately is an ordinary free agent");
     }
 
+    std::printf("1.4.0: the player's own market says what the panel shows\n");
+    {
+        int told = 0, bad = 0, renewed_only = 0;
+        for (uint64_t seed = 1; seed <= 60; ++seed) {
+            ss::State st;
+            std::string err;
+            check(ss::init(st, g_baseline, "f1_career_2026", seed, &err), "a market to test with");
+            std::vector<ss::GridCar> cars;
+            const std::string mine = seed % 3 == 0 ? "gm_cadillac_26" : seed % 3 == 1 ? "haas_26" : "renault_26";
+            std::string me;
+            for (const ss::Team &t : st.teams)
+                for (int k = 0; k < 2; ++k) {
+                    const bool human = t.id == mine && k == 0;
+                    if (human)
+                        me = t.seats[0];
+                    if (!t.seats[static_cast<size_t>(k)].empty())
+                        cars.push_back({t.seats[static_cast<size_t>(k)], t.id, human, k});
+                }
+            if (me.empty())
+                continue;
+            ss::sync_grid(st, cars);
+            ss::Settings s;
+            s.rumours = ss::Rumours::many;
+            for (int r = 1; r <= 24; ++r) {
+                const int from = st.next_news_id;
+                ss::complete_round(st, s, r, 24);
+                for (const ss::NewsItem &n : st.news) {
+                    if (n.id < from || n.kind != "player")
+                        continue;
+                    // the teams it names, and how much they want him now
+                    for (const ss::Suitor &x : ss::player_suitors(st, s))
+                        if (x.status != "own" && n.body_en.find(st.team(x.team)->name) != std::string::npos) {
+                            ++told;
+                            bad += x.status == "cool";
+                        }
+                    renewed_only += n.body_en.find(st.team(mine)->name) != std::string::npos;
+                }
+            }
+        }
+        std::printf("  (%d stories of a team that wants him, %d of a team that doesn't; %d of his own team)\n", told, bad, renewed_only);
+        check(told > 20 && bad == 0, "a team is only said to want him when the panel says so");
+    }
+    std::printf("1.4.0: an offer the player accepted, in the market's plan\n");
+    for (int ending = 0; ending < 3; ++ending) { // he signs it in the game, he stays where he was, he turns up somewhere else
+        int careers = 0, planned = 0, old_seat = 0, twice = 0, holes = 0, writes = 0, elsewhere = 0, exits = 0;
+        for (uint64_t seed = 1; seed <= 90; ++seed) {
+            ss::State st;
+            std::string err;
+            ss::init(st, g_baseline, "f1_career_2026", seed, &err);
+            const std::string old_team = seed % 2 ? "haas_26" : "sauber_26", deal_team = seed % 3 ? "williams_26" : "mclaren_26",
+                              third = "renault_26";
+            const std::string me = seed % 4 ? "player" : st.team(old_team)->seats[0];
+            std::vector<ss::GridCar> cars;
+            for (const ss::Team &t : st.teams)
+                for (int k = 0; k < 2; ++k)
+                    if (!t.seats[static_cast<size_t>(k)].empty())
+                        cars.push_back({t.id == old_team && k == 0 ? me : t.seats[static_cast<size_t>(k)], t.id, t.id == old_team && k == 0, k});
+            ss::sync_grid(st, cars);
+            st.driver(me)->contract = st.year;
+            ss::Settings s;
+            s.offers = false; // only the plan here
+            s.protect_teammate = seed % 5 == 0;
+            for (int r = 1; r <= 24; ++r) {
+                if (r == 14) {
+                    ss::Offer o;
+                    o.id = st.me.next_offer++;
+                    o.team = deal_team;
+                    o.made = o.until = r;
+                    o.state = "accepted";
+                    st.me.offers.push_back(o);
+                }
+                ss::complete_round(st, s, r, 24);
+                if (r >= 14 && r < 24) {
+                    const auto g = ss::projected_grid(st, s);
+                    planned += g.at(deal_team)[0] == me || g.at(deal_team)[1] == me;
+                    old_seat += g.at(old_team)[0] == me || g.at(old_team)[1] == me;
+                }
+            }
+            const auto &grid = st.next_grid;
+            elsewhere += grid.at(deal_team)[0] != me && grid.at(deal_team)[1] != me;
+            old_seat += grid.at(old_team)[0] == me || grid.at(old_team)[1] == me || grid.at(old_team)[0].empty() || grid.at(old_team)[1].empty();
+            for (const ss::Move &m : st.history)
+                exits += m.driver == me;
+            const std::string now = ending == 0 ? deal_team : ending == 1 ? old_team : third;
+            const size_t seat = seed / 7 % 2;
+            if (now != old_team) {
+                const std::string out = st.team(now)->seats[seat];
+                cars.clear();
+                for (const ss::Team &t : st.teams)
+                    for (int k = 0; k < 2; ++k) {
+                        std::string who = t.seats[static_cast<size_t>(k)];
+                        who = who == me ? out : who == out ? me : who;
+                        if (!who.empty())
+                            cars.push_back({who, t.id, who == me, k});
+                    }
+                ss::sync_grid(st, cars);
+            }
+            const auto changes = ss::start_new_season(st, s, nullptr);
+            ++careers;
+            for (const ss::SeatChange &c : changes)
+                writes += c.driver == me;
+            std::map<std::string, int> cars_of;
+            for (const ss::Team &t : st.teams)
+                if (t.active)
+                    for (const std::string &who : t.seats) {
+                        holes += who.empty();
+                        ++cars_of[who];
+                    }
+            for (const auto &[who, n] : cars_of)
+                twice += !who.empty() && n > 1;
+            elsewhere += st.driver(me)->team != now;
+        }
+        std::printf("  (%d careers: shown there %d times of %d, in his old car %d, two cars %d, empty cars %d)\n", careers, planned, careers * 10,
+                    old_seat, twice, holes);
+        check(planned == careers * 10 && old_seat == 0, "from the day he accepts, next season's grid has him there and his old car for somebody else");
+        check(elsewhere == 0 && exits == 0, "the market takes him for nobody's exit, and he is where the game has him");
+        check(twice == 0 && holes == 0 && writes == 0, "at the new season every car has one driver, and his is never written");
+    }
+    std::printf("1.4.0: what every piece shares: trust, promises, grudges, milestones\n");
+    {
+        ss::State st;
+        std::string err;
+        ss::init(st, g_baseline, "f1_career_2026", 3, &err);
+        ss::Driver *d = st.driver("lando_norris");
+        for (int i = 0; i < 12; ++i)
+            ss::remember(st, d->id, "win", "mclaren_26", "", i == 0 ? 9 : 1 + i % 3);
+        check(d->milestones.size() == ss::kMilestones && d->milestones.front().weight == 9, "eight milestones at most, and the big one stays");
+        st.player_team = "haas_26";
+        check(ss::trust_step(st) == 0, "a boss nobody has met yet: neither here nor there");
+        ss::trust(st, 25, "race", "3");
+        check(st.me.boss.team == "haas_26" && st.me.boss.name == st.team("haas_26")->tp_name && st.me.boss.trust == 75 && ss::trust_step(st) == 1,
+              "trust goes to his own team's principal");
+        for (int i = 0; i < 9; ++i)
+            ss::trust(st, 30, "race", "1");
+        check(st.me.boss.trust == 100 && ss::trust_step(st) == 2 && st.me.boss.log.size() == ss::kTrustLog && st.me.boss.log.back().change == 0 + 0,
+              "to 100 at most, with the change that really happened");
+        ss::hold_grudge(st, "williams_26");
+        check(st.me.grudges["williams_26"] == st.year + 3, "a grudge lasts three seasons");
+        ss::promised(st, "stay", "haas_26");
+        ss::promised(st, "stay", "haas_26");
+        check(st.me.promises.size() == 1, "the same promise twice is one");
+        ss::settle_promises(st, "stay", "haas_26", false);
+        check(st.me.promises[0].state == "broken", "and it can be broken");
+    }
+    std::printf("1.4.0: the player's career and the paddock's memory in the save\n");
+    {
+        ss::State st;
+        std::string err;
+        ss::init(st, g_baseline, "f1_career_2026", 11, &err);
+        const std::string plain = ss::dump_save(ss::to_json(st));
+        for (const char *key : {"\"me\"", "\"rivalries\"", "\"recalled\"", "\"arc\"", "\"milestones\""})
+            check(plain.find(key) == std::string::npos, "a career without any of it writes nothing new");
+        ss::PlayerCareer &me = st.me;
+        me.offers.push_back({3, "haas_26", "first", "esteban_ocon", 8, 12, 15, "asked", "role", false, true, true});
+        me.offers.push_back({4, "williams_26", "second", "", 0, 13, 20, "open", "", true, false, false});
+        me.next_offer = 5;
+        me.boss = {"williams_26", "Marcus Hale", 64.5f, 2026, 7, true, 2, -3, {{2026, 12, 4, "race", "7"}, {2026, 13, -6, "press", ""}}};
+        me.requests.push_back({"mate", "carlos_sainz-jr", "no_contract", 2026, 9, 10});
+        me.promises.push_back({"stay", "williams_26", "broken", 2026, 8});
+        me.grudges["haas_26"] = 2028;
+        me.contract_read = 0;
+        me.contract_broken = true;
+        me.signed_team = "haas_26";
+        me.signed_year = 2026;
+        me.signed_round = 20;
+        st.rivalries.push_back({"lando_norris", "oscar_piastri", "mates", 2, 2026});
+        st.recalled["sacked|lando_norris"] = 2027;
+        st.driver("lando_norris")->arc = 3;
+        st.driver("lando_norris")->milestones.push_back({"title", "mclaren_26", "", 2026, 24, 9});
+        ss::State back;
+        const std::string text = ss::dump_save(ss::to_json(st));
+        check(ss::from_json(back, json::parse(text, nullptr)), "a career with all of it loads");
+        check(back.me == st.me, "the player's career comes back as it was");
+        check(back.rivalries == st.rivalries && back.recalled == st.recalled, "so do the rivalries and what was recalled");
+        check(back.driver("lando_norris")->arc == 3 && back.driver("lando_norris")->milestones == st.driver("lando_norris")->milestones,
+              "and a driver's milestones");
+        check(ss::dump_save(ss::to_json(back)) == text, "saved again, it is the same file");
+        // a save somebody edited by hand
+        std::string odd = text;
+        for (auto [a, b] : {std::pair{"\"trust\":64.5", "\"trust\":900"}, {"\"level\":2", "\"level\":77"}, {"\"arc\":3", "\"arc\":-9"},
+                            {"\"role\":\"second\"", "\"role\":\"king\""}, {"\"state\":\"asked\"", "\"state\":17"}}) {
+            const size_t at = odd.find(a);
+            check(at != std::string::npos, a);
+            if (at != std::string::npos)
+                odd.replace(at, std::strlen(a), b);
+        }
+        ss::State mended;
+        check(ss::from_json(mended, json::parse(odd, nullptr)), "a damaged one loads too");
+        check(mended.me.boss.trust == 100 && mended.rivalries[0].level == 3 && mended.driver("lando_norris")->arc == 0 &&
+                  mended.me.offers.size() == 2 && mended.me.offers[1].role == "equal" && mended.me.offers[0].state == "expired",
+              "with its numbers and words brought back to what they can be");
+    }
+    std::printf("1.4.0: the player changes teams\n");
+    {
+        ss::State st;
+        std::string err;
+        ss::init(st, g_baseline, "f1_career_2026", 5, &err);
+        auto grid = [&](const std::string &team) {
+            std::vector<ss::GridCar> cars;
+            for (const ss::Team &t : st.teams)
+                for (int k = 0; k < 2; ++k) {
+                    std::string who = t.seats[static_cast<size_t>(k)];
+                    if (t.id == team && k == 0)
+                        cars.push_back({"player", t.id, true, 0});
+                    else if (!who.empty() && who != "player")
+                        cars.push_back({who, t.id, false, k});
+                }
+            ss::sync_grid(st, cars);
+        };
+        grid("haas_26");
+        check(st.player_team == "haas_26" && st.history.empty(), "his first team is no move");
+        st.player_loyalty = 2;
+        st.team_comfort = -2;
+        st.push_signing = true;
+        st.teammate_wish = "lando_norris";
+        grid("haas_26");
+        check(st.player_loyalty == 2 && st.team_comfort == -2, "the same team changes nothing");
+        const int from = st.next_news_id;
+        grid("williams_26");
+        check(st.player_loyalty == 0 && st.team_comfort == 0 && !st.push_signing && st.teammate_wish.empty(),
+              "what he promised or asked his old team stays there");
+        check(st.history.size() == 1 && st.history.back().driver == "player" && st.history.back().from == "haas_26" &&
+                  st.history.back().to == "williams_26", "his move is in the archive");
+        int stories = 0;
+        for (const ss::NewsItem &n : st.news)
+            stories += n.id >= from && n.kind == "player" && n.body_en.find("Williams") != std::string::npos;
+        check(stories == 1, "and in the news, once");
+    }
+
     std::printf("the esports drivers can be left out of the market\n");
     {   // a player's report (25 Dec): switched off in the game, they were still free agents in F7
         const std::set<std::string> racers{"brendon_leigh", "david_tonizza", "jarno_opmeer", "lucas_blakeley", "frederik_rasmussen"};

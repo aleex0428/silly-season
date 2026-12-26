@@ -143,6 +143,15 @@ struct HomeBuilder {
         return s;
     }
     bool my_team() const { return o.has_player && !st.team(st.player_team); }
+    // 1.4.0: where he goes next season, his own team included: the offer he accepted or signed. nullptr: not settled
+    const ss::Offer *settled() const
+    {
+        if (ss::player_market(st))
+            for (const ss::Offer &x : st.me.offers)
+                if ((x.state == "accepted" || x.state == "signed") && x.own == (x.team == st.player_team) && st.team(x.team))
+                    return &x;
+        return nullptr;
+    }
     // in one of the team's two cars now
     bool races_for(const std::string &id, const std::string &team_id) const
     {
@@ -157,6 +166,8 @@ struct HomeBuilder {
         const ss::Driver *d = st.driver(id);
         if (!d)
             return false;
+        if (const ss::Offer *x = me(id) ? settled() : nullptr)
+            return x->team != team_id;
         for (const ss::Deal &x : st.deals)
             if (x.driver == id && x.stage == ss::Stage::official && !x.fake && x.year > st.year)
                 return x.team != team_id;
@@ -264,11 +275,21 @@ struct HomeBuilder {
         return f;
     }
 
+    // the deal he has for next season, in a few words
+    std::string agreed() const
+    {
+        const v13::UiOffers &u = o.offers;
+        if (u.deal_own)
+            return words(T("You stay at %1"), u.deal_team);
+        return words(u.deal_status == Status::confirmed ? T("You sign for %1") : T("You go to %1"), u.deal_team);
+    }
     // how long he is signed for; nothing in history mode, where the years to come are the real ones, nor in My Team
     std::string contract() const
     {
         if (st.real || my_team())
             return {};
+        if (o.offers.deal) // where he goes says more than when his contract ends
+            return agreed();
         const int until = o.player_contract;
         return until <= 0 ? std::string() : until <= st.year ? std::string(T("Your contract ends this year")) : ss::text::strf(T("Under contract until %d"), until);
     }
@@ -309,6 +330,12 @@ struct HomeBuilder {
             if (f.title.empty())
                 f.title = player_team();
             f.to = o.player_col;
+            if (o.offers.deal) { // from his team to the next one
+                f.status = o.offers.deal_status;
+                f.kicker = std::string(T("Next season")) + ", " + std::to_string(st.year + 1);
+                f.from = o.offers.deal_own ? 0 : o.player_col;
+                f.to = colour(o.offers.deal_team_id);
+            }
             return f;
         }
         f.letters = "SS";
@@ -320,6 +347,19 @@ struct HomeBuilder {
     UiYou you() const
     {
         UiYou y;
+        // 1.4.0: an offer that waits for him comes before anything else
+        const v13::UiOffer *first = nullptr;
+        int open = 0;
+        for (const v13::UiOffer &x : o.offers.list)
+            if (x.live && x.status == Status::negotiating) {
+                first = first ? first : &x; // the one that ends first
+                ++open;
+            }
+        if (first) {
+            y = {UiYou::Go::offers, Status::negotiating, open > 1 ? std::string(ss::text::strf(T("Offers waiting for you: %d"), open)) : std::string(T("Your future")),
+                 words(first->own ? T("%1 offer you a new deal") : T("%1 make you an offer"), first->team), first->line + ". " + first->left + ".", T("See the offer"), first->id};
+            return y;
+        }
         if (o.press_pending) {
             y = {UiYou::Go::press, Status::pending, T("Press conference"), T("The press is waiting"), o.press_question, T("Answer")};
             return y;
@@ -332,6 +372,19 @@ struct HomeBuilder {
         y.go = UiYou::Go::future;
         y.button = T("See the details");
         y.kicker = T("Your future");
+        if (o.offers.deal) {
+            y.status = o.offers.deal_status;
+            y.title = agreed();
+            y.text = o.offers.deal_line;
+            if (o.offers.tab)
+                y.go = UiYou::Go::offers, y.offer = o.offers.deal;
+            return y;
+        }
+        for (const v13::UiOffer &x : o.offers.list)
+            if (x.live) { // they are thinking about what he asked
+                y = {UiYou::Go::offers, x.status, T("Your future"), words(T("%1 are thinking it over"), x.team), x.line + ". " + x.left + ".", T("See the offer"), x.id};
+                return y;
+            }
         // his own deals: signed, then the furthest on
         const ss::Deal *mine = nullptr;
         for (const ss::Deal &d : st.deals)
@@ -384,6 +437,8 @@ struct HomeBuilder {
         const ss::Driver *d = st.driver(who);
         if (!d)
             return false;
+        if (const ss::Offer *x = me(who) ? settled() : nullptr)
+            return x->team == team_id;
         for (const ss::Deal &x : st.deals)
             if (x.driver == who && x.stage == ss::Stage::official && !x.fake && x.year > st.year)
                 return x.team == team_id;
@@ -462,6 +517,8 @@ struct HomeBuilder {
                         best = &deal;
                 if (best)
                     e.status = status_of(best->stage);
+                if (me(d->id) && o.offers.deal)
+                    e.status = o.offers.deal_status;
                 if (d->retiring)
                     e.status = Status::completed;
                 else if (st.real && !best)
@@ -554,7 +611,15 @@ bool other_band(const ss::State &st, const ss::Settings &s, const OverlayData &o
             odds = x;
         }
     }
-    if (mine) {
+    const v13::UiOffer *waits = nullptr; // the offer that ends first
+    for (const v13::UiOffer &x : o.offers.list)
+        if (!waits && x.live)
+            waits = &x;
+    if (o.offers.deal) {
+        u.lines.push_back({true, o.offers.deal_status, "", 0, b.agreed(), std::to_string(st.year + 1)});
+    } else if (waits) {
+        u.lines.push_back({false, waits->status, waits->code, waits->col, waits->own ? b.T("Your team's offer") : b.T("Their offer to you"), waits->left});
+    } else if (mine) {
         u.lines.push_back({true, status_of(mine->stage), "", 0, words(b.T("%1 and you"), b.team(mine->team)), percent(ss::deal_odds(st, s, *mine))});
     } else {
         const UiSuitor *keen = nullptr;

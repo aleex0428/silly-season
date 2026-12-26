@@ -20,10 +20,11 @@ struct UiFront {
 
 // the white panel: what waits for the player
 struct UiYou {
-    enum class Go { none, press, future };
+    enum class Go { none, press, future, offers };
     Go go = Go::none; // where its button leads
     Status status = Status::unavailable;
     std::string kicker, title, text, button;
+    int offer = 0; // Go::offers: which one
 };
 
 // a seat of next season that nobody has signed for, and who is closest to it

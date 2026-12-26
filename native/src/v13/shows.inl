@@ -46,6 +46,7 @@ void start()
     case ShowKind::yours:
         current = now.kind == ShowKind::yours ? Show::yours : Show::story;
         ovl::story = std::move(now.story);
+        ovl::told = std::move(now.told);
         break;
     case ShowKind::interest:
         current = Show::interest;
@@ -136,6 +137,7 @@ void next()
     now = std::move(picked);
     now.at = g_ov.stamp;
     visit.told += now.counts && !now.yours;
+    visit.called = visit.called || now.call > 0;
     start();
 }
 

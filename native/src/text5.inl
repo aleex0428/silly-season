@@ -26,9 +26,9 @@ std::string a_deadline(Lang l, int i, int pick)
 }
 std::string r_deadline(Lang l, int i, const std::string &team)
 {
-    static const char *const en[] = {"Trust in the project: %1's driver asks for nothing, and the factory noticed.",
-                                     "A message to the bosses: %1's driver asks for reinforcements on deadline day. The team is hunting a big name.",
-                                     "%1's driver leaves the market to the team."};
+    static const char *const en[] = {"Trust in the project: you ask %1 for nothing, and the factory noticed.",
+                                     "A message to the bosses at %1: you ask for reinforcements on deadline day.",
+                                     "You leave the market to %1."};
     return fmt(tr(l, en[i % 3]), team);
 }
 
@@ -46,8 +46,8 @@ std::string a_rival(Lang l, int i)
 }
 std::string r_rival(Lang l, int i, const std::string &driver)
 {
-    static const char *const en[] = {"No fear: \"I like beating the best\", on %1's move. His team loved it.",
-                                     "Pressure on his own team after %1's move: \"we have to respond\". Reinforcements are wanted.",
+    static const char *const en[] = {"You aren't afraid of %1's move: \"I like beating the best\". Your team loved it.",
+                                     "You put pressure on your own team after %1's move: \"we have to respond\". You want reinforcements.",
                                      "Not a word more than needed about %1's move."};
     return fmt(tr(l, en[i % 3]), driver);
 }
@@ -74,13 +74,13 @@ std::string a_renewal(Lang l, int i, int pick, const std::string &team)
 }
 std::string r_renewal(Lang l, int i, int pick, const std::string &team)
 {
-    static const char *const en_first[] = {"A new deal on track: %1's driver wants to stay, and the team is happy.",
-                                           "%1's driver is close to a new deal, and he isn't hiding it.",
-                                           "Good news at %1: their driver wants to sign again."};
-    static const char *const en_second[] = {"%1's driver plays hard to get: \"I'm weighing every option\". The team didn't like it.",
-                                            "\"I'm weighing every option\": %1 will have to wait for their driver."};
-    static const char *const en_third[] = {"No rush: %1's driver is still talking to the team.",
-                                           "The talks go on: %1's driver asks for calm."};
+    static const char *const en_first[] = {"A new deal on track: you want to stay at %1, and the team is happy.",
+                                           "You're close to a new deal with %1, and you aren't hiding it.",
+                                           "Good news at %1: you want to sign again."};
+    static const char *const en_second[] = {"You play hard to get: \"I'm weighing every option\". %1 didn't like it.",
+                                            "\"I'm weighing every option\": %1 will have to wait for you."};
+    static const char *const en_third[] = {"No rush: you're still talking to %1.",
+                                           "The talks with %1 go on, and you ask for calm."};
     const char *text_en = i % 3 == 0   ? choose(en_first, pick)
                           : i % 3 == 1 ? choose(en_second, pick)
                                        : choose(en_third, pick);
@@ -101,8 +101,8 @@ std::string a_award(Lang l, int i)
 }
 std::string r_award(Lang l, int i, const std::string &driver)
 {
-    static const char *const en[] = {"Respect for %1: \"he earned it\".", "r_award|Controversy: he calls %1 \"overrated\", and %1 hit back.",
-                                     "Ambition: \"this year it's mine\", he warns %1."};
+    static const char *const en[] = {"You show respect for %1: \"he earned it\".", "r_award|Controversy: you call %1 \"overrated\", and %1 hit back.",
+                                     "Ambition: \"this year it's mine\", you warn %1."};
     return fmt(tr(l, en[i % 3]), driver);
 }
 

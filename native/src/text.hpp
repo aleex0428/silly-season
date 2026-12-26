@@ -139,6 +139,12 @@ std::string h_sacking(Lang l, int pick, const std::string &driver, const std::st
 std::string h_pressure(Lang l, int pick, const std::string &driver);
 std::string h_player_interest(Lang l, int pick, const std::string &team);
 std::string h_player_renewal(Lang l, int pick, const std::string &team);
+std::string h_player_moved(Lang l, int pick, const std::string &team);
+std::string player_moved(Lang l, int pick, const std::string &from, const std::string &to);
+std::string h_leaving(Lang l, int pick, bool reply); // the press asks him whether he leaves for `to`
+std::string q_leaving(Lang l, int pick, const std::string &to, const std::string &team);
+std::string a_leaving(Lang l, int i, int pick, const std::string &team);
+std::string r_leaving(Lang l, int i, int pick, const std::string &to, const std::string &team);
 std::string h_standin(Lang l, int pick, const std::string &in, const std::string &out);
 std::string h_standin_return(Lang l, int pick, const std::string &driver, const std::string &team);
 std::string h_staff(Lang l, int pick, const std::string &director, const std::string &team);
@@ -359,5 +365,100 @@ std::string h_reliability(Lang l, int pick, const std::string &team);
 std::string reliability(Lang l, int pick, const std::string &team, int n);
 std::string h_overtake_king(Lang l, int pick, const std::string &driver);
 std::string overtake_king(Lang l, int pick, const std::string &driver, const std::string &team, int n);
+// 1.4.0, HOOK boss: the player's principal (text_boss.inl)
+std::string h_boss_goal(Lang l, int pick, const std::string &team);
+std::string boss_goal_set(Lang l, int pick, const std::string &boss, const std::string &team, int place, const std::string &mate, bool late);
+std::string h_boss_half(Lang l, int pick);
+std::string boss_half(Lang l, int pick, const std::string &boss, bool on_track);
+std::string boss_standing(Lang l, const std::string &team, int now, int goal, bool over);
+std::string boss_duel(Lang l, const std::string &mate, int ahead, int behind, bool over);
+std::string h_boss_verdict(Lang l, int pick, const std::string &team, int met); // met: 2 all of it, 1 half, 0 none, 3 met by the other car, 4 missed, not his fault
+std::string boss_verdict(Lang l, int pick, const std::string &boss, const std::string &team, int met, bool leaving); // leaving: he drives elsewhere next season
+std::string h_first_year(Lang l, int pick, const std::string &team, int met); // met: 2 yes, 1 nearly, 0 no
+std::string first_year(Lang l, int pick, const std::string &team, int goal, int now, int met);
+std::string agreed_goal(Lang l, int goal);
+std::string h_new_boss(Lang l, int pick, const std::string &boss);
+std::string new_boss(Lang l, int pick, const std::string &boss, const std::string &team, int before);
+std::string h_request(Lang l, int pick, const std::string &team, const std::string &state);
+std::string request_answer(Lang l, int pick, bool signing, const std::string &state, const std::string &boss, const std::string &team,
+                           const std::string &driver);
+std::string h_promise(Lang l, int pick, const std::string &team, bool kept);
+std::string promise_kept(Lang l, int pick, const std::string &boss, const std::string &team);
+std::string promise_broken(Lang l, int pick, bool renew, const std::string &from, const std::string &to, int round);
+std::string trust_line(Lang l, const std::string &why, const std::string &about, int n);
+std::string goal_line(Lang l, int place, const std::string &mate);
+std::string request_line(Lang l, bool signing, const std::string &state, const std::string &driver);
+std::string promise_line(Lang l, const std::string &kind, const std::string &state, const std::string &team);
+// HOOK growth: 1.4.0, how Silly Season's own drivers turn out
+std::string h_leap(Lang l, int pick, const std::string &driver);
+std::string leap(Lang l, int pick, const std::string &driver, const std::string &team, int age);
+std::string h_stall(Lang l, int pick, const std::string &driver);
+std::string stall(Lang l, int pick, const std::string &driver, const std::string &team, int age);
+std::string h_moves_on(Lang l, int pick, const std::string &driver);
+std::string moves_on(Lang l, int pick, const std::string &driver, const std::string &team, int age, int seasons);
+std::string h_first_title(Lang l, int pick, const std::string &driver);
+std::string first_title(Lang l, int pick, const std::string &driver, const std::string &team, int age, int wins);
+// 1.4.0: the player's offers (text_offers.inl) HOOK offers
+std::string h_offer(Lang l, int pick, const std::string &team, bool own);
+std::string offer(Lang l, int pick, const std::string &team, const std::string &role, const std::string &mate, int goal, int races, bool own);
+std::string h_offer_answer(Lang l, int pick, const std::string &team, const std::string &result);
+std::string offer_answer(Lang l, int pick, const std::string &team, const std::string &result, const std::string &ask, const std::string &role, int goal, int races);
+std::string h_offer_last(Lang l, int pick, const std::string &team);
+std::string offer_last(Lang l, int pick, const std::string &team);
+std::string h_offer_accepted(Lang l, int pick, const std::string &team, bool own);
+std::string offer_accepted(Lang l, int pick, const std::string &team, bool own, bool listed);
+std::string h_offer_declined(Lang l, int pick, const std::string &team);
+std::string offer_declined(Lang l, int pick, const std::string &team, bool own);
+std::string h_offer_expired(Lang l, int pick, const std::string &team);
+std::string offer_expired(Lang l, int pick, const std::string &team, bool own);
+std::string h_offer_gone(Lang l, int pick, const std::string &team);
+std::string offer_gone(Lang l, int pick, const std::string &team, bool agreed);
+std::string h_no_renewal(Lang l, int pick, const std::string &team);
+std::string no_renewal(Lang l, int pick, const std::string &team);
+std::string h_offer_used(Lang l, int pick, const std::string &team, bool good);
+std::string offer_used(Lang l, int pick, const std::string &own, const std::string &rival, bool fresh, bool same, const std::string &role, const std::string &mate, int goal, int races);
+std::string offer_used_badly(Lang l, int pick, const std::string &own, const std::string &rival);
+std::string h_offer_signed(Lang l, int pick, const std::string &team);
+std::string offer_signed(Lang l, int pick, const std::string &team, bool own);
+std::string h_offer_elsewhere(Lang l, int pick, const std::string &waiting);
+std::string offer_elsewhere(Lang l, int pick, const std::string &waiting, const std::string &team);
+std::string h_deal_kept(Lang l, int pick, const std::string &team);
+std::string deal_kept(Lang l, int pick, const std::string &team, bool own, int goal);
+std::string h_deal_not_closed(Lang l, int pick, const std::string &team, bool blamed);
+std::string deal_not_closed(Lang l, int pick, const std::string &team, const std::string &own, bool blamed);
+std::string h_deal_surprise(Lang l, int pick, const std::string &now);
+std::string deal_surprise(Lang l, int pick, const std::string &waiting, const std::string &now, bool blamed);
+
+// 1.4.0: what the paddock remembers (text_memory.inl). HOOK memory
+std::string h_back_again(Lang l, int pick, const std::string &driver, const std::string &team);
+std::string back_again(Lang l, int pick, const std::string &driver, const std::string &team, int year, bool sacked);
+std::string h_beats_old(Lang l, int pick, const std::string &driver, const std::string &old_team, bool win, bool you);
+std::string beats_old(Lang l, int pick, const std::string &driver, const std::string &old_team, const std::string &team, bool win,
+                      bool you);
+std::string h_rivals_mates(Lang l, int pick, const std::string &a, const std::string &b, const std::string &team, bool you);
+std::string rivals_mates(Lang l, int pick, const std::string &a, const std::string &b, const std::string &team, bool again, bool you);
+std::string h_year_after(Lang l, int pick, const std::string &driver, const std::string &team);
+std::string year_after(Lang l, int pick, const std::string &driver, const std::string &team, const std::string &now);
+std::string h_unwanted(Lang l, int pick, const std::string &driver, const std::string &team);
+std::string unwanted(Lang l, int pick, const std::string &driver, const std::string &team, int year, const std::string &now);
+std::string h_first_title(Lang l, int pick, const std::string &driver, bool you);
+std::string first_title(Lang l, int pick, const std::string &driver, int place, bool you);
+std::string h_missing(Lang l, int pick, const std::string &driver);
+std::string missing(Lang l, int pick, const std::string &driver, const std::string &team, bool elsewhere);
+std::string milestone_title(Lang l, const std::string &kind, const std::string &team, const std::string &other, bool other_you);
+std::string milestone_line(Lang l, const std::string &kind, const std::string &team, int round, bool standin);
+std::string h_clash(Lang l, int pick, const std::string &a, const std::string &b, bool you);
+std::string clash(Lang l, int pick, const std::string &a, const std::string &b, bool you);
+std::string h_seat_taken(Lang l, int pick, const std::string &out, const std::string &in, const std::string &team, bool you);
+std::string seat_taken(Lang l, int pick, const std::string &out, const std::string &in, const std::string &team, bool you);
+std::string h_no_way_back(Lang l, int pick, const std::string &a, const std::string &b, bool you);
+std::string no_way_back(Lang l, int pick, const std::string &a, const std::string &b, bool you);
+std::string h_peace(Lang l, int pick, const std::string &a, const std::string &b, bool you);
+std::string peace(Lang l, int pick, const std::string &a, const std::string &b, bool you);
+std::string rivalry_line(Lang l, const std::string &a, const std::string &b, const std::string &cause, int level, bool you);
+std::string h_promise(Lang l, int pick, bool reply);
+std::string q_promise(Lang l, int pick, bool renew, const std::string &team);
+std::string a_promise(Lang l, int i, int pick, bool renew);
+std::string r_promise(Lang l, int i, int pick, const std::string &team);
 
 } // namespace ss::text

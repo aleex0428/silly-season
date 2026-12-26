@@ -215,7 +215,8 @@ inline void logo(ov::Paint *p, float x, float y, float h)
 // ----- the open card, the search, the grid reveal and the Team HQ card --------------------------------
 namespace ui4 {
 using Clock = std::chrono::steady_clock;
-enum Kind { K_DRIVER = 1, K_TEAM = 2, K_SEARCH = 3 };
+enum Kind { K_DRIVER = 1, K_TEAM = 2, K_SEARCH = 3, K_STORY = 6 }; // 4 and 5: the comparisons (pages.inl); 6: a driver's Story, the
+                                                                  // second page of his card (1.4.0)
 // the list a card was opened from: Left/Right step through it
 std::vector<std::string> browse;
 int browse_kind = 0;
@@ -245,7 +246,7 @@ void open_card(int kind, const std::string &id)
 // the card's place in its list (-1: not opened from one)
 int browse_index()
 {
-    if (browse.size() < 2 || modal != browse_kind || !modal_back.empty())
+    if (browse.size() < 2 || (modal == K_STORY ? static_cast<int>(K_DRIVER) : modal) != browse_kind || !modal_back.empty())
         return -1;
     auto it = std::find(browse.begin(), browse.end(), modal_id);
     return it == browse.end() ? -1 : static_cast<int>(it - browse.begin());
@@ -340,7 +341,7 @@ bool card_input(const ov::Input &in)
         card_open = ui4::modal != 0;
     }
     // a card opened from a list: Left/Right (LB/RB) step to the list's previous or next one
-    if (card_open && (ui4::modal == ui4::K_DRIVER || ui4::modal == ui4::K_TEAM)) {
+    if (card_open && (ui4::modal == ui4::K_DRIVER || ui4::modal == ui4::K_TEAM || ui4::modal == ui4::K_STORY)) {
         int step = (in.key_typed(VK_RIGHT) || in.pad_hit(ov::pad::rb) || in.pad_hit(ov::pad::right)) ? 1
                    : (in.key_typed(VK_LEFT) || in.pad_hit(ov::pad::lb) || in.pad_hit(ov::pad::left))  ? -1
                                                                                                        : 0;

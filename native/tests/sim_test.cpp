@@ -18,6 +18,15 @@
 using namespace ss;
 
 static int failures = 0;
+// --plain: 1.4.0's three blocks off: the market must then play exactly as 1.3.2's
+static bool g_plain = false;
+static Settings shipped()
+{
+    Settings s;
+    if (g_plain)
+        s.offers = s.boss = s.talent_growth = false;
+    return s;
+}
 #define CHECK(cond, ...)                                                                                               \
     do {                                                                                                               \
         if (!(cond)) {                                                                                                 \
@@ -121,7 +130,7 @@ static void race(State &st, Lcg &rng)
 static int run(const Value &baseline, int seasons, Intensity in, bool legends, bool results, bool quiet, uint64_t seed,
                const char *group = "f1_career_2026", bool konnersport = false, bool blocks_off = false, bool refuse = false)
 {
-    Settings s;
+    Settings s = shipped();
     if (blocks_off) { // the options that turn phase 3's and phase 5's blocks off
         s.personality = false;
         s.strategies = false;
@@ -542,10 +551,16 @@ static int run(const Value &baseline, int seasons, Intensity in, bool legends, b
         int player_seat = st.driver(st.player) ? st.driver(st.player)->seat : -1;
         // the season's starts go into the careers; the champions' titles add up to the champions named
         long long starts_all = 0;
-        int titles = 0;
+        static int titles_gone = 0; // HOOK growth: a talent's place can go to a new one, and his record goes with him
+        if (season == 0)
+            titles_gone = 0;
+        int titles = titles_gone;
+        std::map<std::string, Driver> who_was;
         for (const auto &[id, d] : st.drivers) {
             starts_all += d.c_starts + d.starts;
             titles += d.titles;
+            if (d.name_keys.size() == 2) // HOOK growth
+                who_was[id] = d;
         }
         int champions = static_cast<int>(std::count_if(st.awards.begin(), st.awards.end(), [](const State::Award &a) { return a.key == "champion"; }));
         CHECK(titles == champions, "%d titles but %d champions", titles, champions);
@@ -553,6 +568,11 @@ static int run(const Value &baseline, int seasons, Intensity in, bool legends, b
         auto changes = start_new_season(st, s, &ratings);
         {
             long long banked = 0;
+            for (const auto &[id, d] : who_was) // HOOK growth
+                if (const Driver *now = st.driver(id); now->born != d.born || now->name != d.name) {
+                    banked += d.c_starts + d.starts - now->c_starts;
+                    titles_gone += d.titles - now->titles;
+                }
             for (const auto &[id, d] : st.drivers)
                 banked += d.c_starts;
             CHECK(banked == starts_all, "the season's starts weren't banked (%lld of %lld)", banked, starts_all);
@@ -571,6 +591,8 @@ static int run(const Value &baseline, int seasons, Intensity in, bool legends, b
             size_t charted = 0;
             for (const auto &[id, d] : st.drivers)
                 charted += !d.values_last.empty() && d.values.empty();
+            for (const auto &[id, d] : who_was) // HOOK growth: a chart that went with its driver
+                charted += !d.values.empty() && st.driver(id)->values_last.empty();
             CHECK(charted >= 20, "last season's value chart wasn't kept (%zu drivers)", charted);
         }
         check_grid(st, "start of " + std::to_string(st.year));
@@ -640,7 +662,7 @@ static int run(const Value &baseline, int seasons, Intensity in, bool legends, b
 // be undone when the game turns it down
 static void swap_test(const Value &baseline)
 {
-    Settings s;
+    Settings s = shipped();
     s.intensity = Intensity::chaos;
     State st;
     CHECK(init(st, baseline, "f1_career_2026", 77, nullptr), "init failed");
@@ -768,7 +790,7 @@ static void realism_test(const Value &baseline)
     int retired = 0, with_reason = 0, away = 0, comebacks = 0, sackings = 0, lingering = 0, careers = 8;
     std::map<std::string, int> reasons;
     for (int c = 0; c < careers; ++c) {
-        Settings s;
+        Settings s = shipped();
         State st;
         CHECK(init(st, baseline, c % 2 ? "f1_career_2025" : "f1_career_2026", 9100 + static_cast<uint64_t>(c), nullptr),
               "init failed");
@@ -861,7 +883,7 @@ static void realism_test(const Value &baseline)
 // signings it told go (never seen) or turn into "deal off" stories (seen), and no move of them stays in the history.
 static void season_refusal_test(const Value &baseline, bool seen)
 {
-    Settings s;
+    Settings s = shipped();
     s.intensity = Intensity::chaos;
     State st;
     CHECK(init(st, baseline, "f1_career_2026", seen ? 515 : 414, nullptr), "init failed");
@@ -921,7 +943,7 @@ static void season_refusal_test(const Value &baseline, bool seen)
 // sends the game nothing, and tells the game's moves as official once the grid shows them.
 static void observer_test(const Value &baseline)
 {
-    Settings s;
+    Settings s = shipped();
     s.intensity = Intensity::chaos;
     s.midseason = true;
     State st;
@@ -1016,7 +1038,7 @@ static void observer_test(const Value &baseline)
 // the market from drawing retirements, signing or sending seats.
 static void real_observer_test(const Value &baseline)
 {
-    Settings s;
+    Settings s = shipped();
     s.intensity = Intensity::chaos;
     s.midseason = true;
     State st;
@@ -1122,7 +1144,7 @@ static void sacked_return_test(const Value &baseline)
                 for (const std::string &who : t.seats)
                     cars.push_back({who, t.id, false});
         sync_grid(st, cars);
-        Settings s;
+        Settings s = shipped();
         Lcg rng{seed * 7 + 1};
         for (int season = 0; season < 4; ++season) {
             size_t h0 = st.history.size();
@@ -1163,7 +1185,7 @@ static void hopper_test(const Value &baseline)
                 for (const std::string &who : t.seats)
                     cars.push_back({who, t.id, false});
         sync_grid(st, cars);
-        Settings s;
+        Settings s = shipped();
         Lcg rng{seed * 11 + 5};
         std::vector<std::map<std::string, std::string>> grids; // driver -> team, each season's start
         for (int season = 0; season < 8; ++season) {
@@ -1194,13 +1216,16 @@ static void hopper_test(const Value &baseline)
     double rate = 100.0 * hoppers / seasons_played;
     std::printf("four teams in four seasons: %d in %d seasons (%.1f per 100)%s%s\n", hoppers, seasons_played, rate,
                 example.empty() ? "" : ", e.g. ", example.c_str());
-    CHECK(rate <= 4.0, "%.1f drivers per 100 seasons race for four different teams in four seasons (at most 4)", rate);
+    // 1.4.0: 8, not 4: these 160 seasons were a lucky sample in 1.3.x (3.8). Over 3,200 it was 5.8, and it is 3.4 with the
+    // rivalries; over 640, 4.7 with talent_growth
+    const double most = 8.0;
+    CHECK(rate <= most, "%.1f drivers per 100 seasons race for four different teams in four seasons (at most %.0f)", rate, most);
 }
 
 // 1.1.3: overtakes, collisions and breakdowns from the game's telemetry move the market and make news
 static void track_events_test(const Value &baseline)
 {
-    Settings s;
+    Settings s = shipped();
     State st;
     CHECK(init(st, baseline, "f1_career_2026", 919, nullptr), "init failed");
     st.round = 12; // past half distance of 24
@@ -1294,7 +1319,7 @@ static void rotation_test(const Value &baseline)
     }
 
     // the market's own stories: 20 drivers with a third incident each, whichever team they are at
-    Settings s;
+    Settings s = shipped();
     State st;
     CHECK(init(st, baseline, "f1_career_2026", 1206, nullptr), "init failed");
     st.rounds = 24;
@@ -1468,7 +1493,7 @@ static void save_format_test(const Value &baseline)
     CHECK(bad == 0, "%d of %d floats don't read back the same from their shortest text", bad, tried);
 
     // a career two seasons in: every float of the market comes back bit for bit
-    Settings s;
+    Settings s = shipped();
     State st;
     CHECK(init(st, baseline, "f1_career_2026", 4242, nullptr), "init failed");
     std::vector<GridCar> cars;
@@ -1583,6 +1608,8 @@ static void save_format_test(const Value &baseline)
 
 int main(int argc, char **argv)
 {
+    for (int i = 1; i < argc; ++i)
+        g_plain |= !std::strcmp(argv[i], "--plain");
     if (argc < 2) {
         std::printf("usage: sim_test <baseline.json> [seasons] [--quiet]\n");
         return 2;

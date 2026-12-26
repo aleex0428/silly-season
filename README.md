@@ -4,13 +4,22 @@
 
 A living driver market for F1 25's **Career mode**. Through the season rumours appear; some turn into talks and official
 signings, others are denied. Veterans announce their retirement, impatient teams sack underperforming drivers and the
-academies promote their F2 youngsters. When a new season starts, the game's grid really changes.
+academies promote their F2 youngsters. When a new season starts, the game's grid really changes. And you are part of it:
+teams make you offers, your boss judges you and the paddock remembers.
 
-- **Addon:** `alexs.silly-season` 1.3.3
+- **Addon:** `alexs.silly-season` 1.4.0
 - **Requires:** Swofty Launcher 1.13.8 or later and F1 25 on Steam
 - **Careers:** Driver Career and My Team (where the game makes the moves: see Known limits) for 2026 (`f1_career_2026`) and 2025 (`f1_career_2025`), and Progressive
   Career on the Swofty Seasons (`swofty.swofty-seasons-progressive`) in history mode. Careers from other addons keep
   their own market.
+
+## New in 1.4.0
+
+- **Contract offers:** in your contract's last season teams make you real offers, and you accept, bargain or use them with
+  your own team. You sign in the game's own contract menu.
+- **Your boss** sets a goal for the season, trusts you more or less, answers what you ask for and remembers what you say.
+- **New generations:** the invented drivers keep developing in F1, and a few become champions.
+- **A paddock with a memory:** each driver's card has a Story page with his milestones and rivalries.
 
 ## New in 1.3.0
 
@@ -75,13 +84,15 @@ The news comes to you without opening any menu:
   while a session is paused. It fills the screen and has six sections:
   - **Home:** the story of the moment, your situation, what is new since your last visit and the contracts that end.
   - **Market:** every move with its state (rumour, talks, agreed, confirmed), the season's timeline and the news.
-  - **Your future:** who wants you and how much, the press and your career. You can follow teams here.
+  - **Your future:** who wants you and how much, your boss, the offers, the press and your career. You can follow teams
+    here.
   - **Grid:** the drivers and their value, the teams, next season's line-ups, the contracts and the championship. **G**
     plays next season's grid again and **V** checks every seat against the game's.
   - **Scouting:** who fits your team, Formula 2 and the free drivers.
   - **Archive:** past moves, records and awards.
   - **The bell** (N, or Y on a controller): every notification, with filters, and what you haven't read.
-  - **Driver and team cards** open from almost anywhere, and two of them can be compared (C).
+  - **Driver and team cards** open from almost anywhere, and two of them can be compared (C). A driver's card has a
+    second page, **Story** (Tab, LT or RT).
   - Q/E or LB/RB change section, Tab or LT/RT its pages, the arrows or the d-pad pick, Enter or A opens and / or X
     searches. F7, Esc or B closes it. The mouse works everywhere.
 - **The Team HQ tab shows unread news:** `SILLY SEASON (3)`.
@@ -101,6 +112,7 @@ The news comes to you without opening any menu:
 | From race 2 | Rumours, few at first and more as the season goes on; some true, some false |
 | 15 % – 70 % | Drivers **under pressure** when their team-mate clearly beats them |
 | From 30 % | **Your future:** teams watching you, or your team wanting to renew you |
+| From 35 % | **Contract offers**, when yours ends this season: up to two from other teams, and your own team's new deal |
 | Any race | **Stand-ins:** a driver misses a race and the team's reserve steps in, then gives the seat back |
 | From 20 % | Some rumours become talks; others cool off |
 | 40 % – 65 % | Sacking window: a driver on a bad run can lose his seat straight away |
@@ -126,6 +138,45 @@ The news comes to you without opening any menu:
 - **The grid comes from your save:** at every Team HQ Silly Season reads who sits in each seat, so transfers made with
   the Career Mode Editor, other addons' line-ups and a season already under way are part of the market. In My Team your
   own team shows in the panel and your team-mate is never signed by another team.
+
+### Your offers
+
+They come in your contract's last season, or after you break it in the game, once Silly Season has read it at Team HQ
+(F7 > Your future > Offers).
+
+- **What an offer says:** your role (number one, equal or number two), who would drive beside you as things stand, and
+  the place in the standings they expect. The years and the money are the game's.
+- **What you can do:** accept, turn it down, ask once for a better role or an easier goal (they answer after the next
+  race, and may walk away), or use it with your own team, which bids more or takes it badly. You have three races, two
+  near the end of the season.
+- **If you accept,** the team keeps a seat for you and yours goes on the market. **Sign in the game's contract menu** when
+  your contract ends. The game lists two or three teams of its own choice; with **Any Team Transfers** on, all of them.
+- **At the new season** the market looks at where you are. At the team you agreed with, you kept your word, and at the
+  end of that year they judge whether you did what they expected. If you are still at your old team because
+  the game didn't offer you the move, nobody minds. If you signed for a third team, the one that waited won't call you for
+  three seasons.
+
+### Your boss
+
+- Your team principal sets a goal for the season (the team's place, and beating your team-mate when that is fair).
+- **Trust**, from 0 to 100, moves with your results against what the car can do, with the duel against your team-mate, with
+  what you tell the press and with the promises you keep. 40 to 60 is the ordinary.
+- With 40 or more your team offers you a new deal between 35 % and 60 % of the season; with less, it tells you there won't
+  be one.
+- Ask for a team-mate or for reinforcements and you get an answer in a race or two: they try, or they say why not.
+- Say that you stay and leave, and that team holds it against you for three seasons.
+
+Offers and your boss are for Driver Career, and for Progressive after its real seasons. My Team, real seasons and Single
+season careers don't have them. Each has its own setting, and with it off that part plays as in 1.3 (an offer you had
+already accepted still counts until the new season).
+
+### Generations and memory
+
+- **Invented drivers** each get a career when they are born, and nobody tells you which: early, steady, late or a promise
+  that never comes true. They improve every winter, racing helps, and from 33 they fade. Their ratings are written into the
+  game at each new season. The game's own drivers are left to the game.
+- **Milestones** (debut, first win, title, sacking, farewell...) and **rivalries** (their cause and how bad they are) stay
+  on each driver's card. A rivalry grows with new reasons, cools down without them and can end in peace.
 
 ### History mode: Progressive Career on the Swofty Seasons
 
@@ -155,7 +206,7 @@ panel keeps it under Your future, and the question stays open for two races. Fou
 - **Rumours about your team-mate:** say "he should go now" and a feud starts; he will look for a way out even under
   contract.
 - **Your ideal team-mate:** pick one of three available drivers and the team will consider him for the seat.
-- **Other drivers' moves:** criticise a driver and a feud starts; he will never want to be your team-mate.
+- **Other drivers' moves:** criticise a driver and a rivalry starts; he will be less keen on being your team-mate.
 
 Answer on that card, in the F7 panel (1, 2, 3, click or controller) or on the **Press conference** row of the Team HQ tab, after reading
 the question in the "Press conference" report. F1 25's own press conferences only exist in Braking Point and the My
@@ -178,8 +229,8 @@ Team intro, so this one is Silly Season's own.
 - **Drivers with sponsors:** some fictional drivers bring money, and teams with a small budget value them more.
 - **Exit clauses:** some signings of top drivers include a clause tied to the team's position in the constructors'
   championship. If the team misses it, the driver is free even under contract.
-- **Feuds:** team-mates of similar level can clash. If they still are at the end of the year, the slower one asks to
-  leave, and two rivals never share a garage again.
+- **Feuds:** team-mates of similar level can clash. The worse the rivalry, the less likely that they share a garage again,
+  and at its worst the slower one asks to leave.
 
 ### Outlets, money and the review
 
@@ -355,11 +406,11 @@ and say which game version you tried it in.
   **Stand-ins** if you prefer.
 - **New talents:** the new name is a live text change, applied only while the career is loaded. The age the game shows
   is still its row's, and the initials don't change.
-- **Your future** is flavour: your own seat stays with the game's contract system, because Swofty doesn't move the
-  player.
+- **Your seat and your signature are the game's.** Silly Season's offers change the market around you, but it never moves
+  you: you sign in the game's contract menu, and it can't add a team to that menu.
 - The current Swofty core doesn't announce the end of each weekend or season: everything is worked out at Team HQ from
   the current round.
 - **Ratings:** Silly Season reads each driver's ratings from the career with the game's own functions (Swofty's
   experimental game headers), so cards show the game's **Rating** next to the **Market value**. If a game update moves
   them, it keeps its own numbers and says so in the log (`game ratings: not read`).
-- **Your contract's end year** is Silly Season's estimate: the game doesn't give its contracts an end date it can read.
+- **Your contract's end year** is the game's own, read at Team HQ in Driver Career. The other drivers' are Silly Season's.

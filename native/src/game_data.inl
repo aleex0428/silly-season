@@ -138,6 +138,7 @@ void *contracts_manager()
 struct Contract {
     uint32_t team = 0; // the stat id
     int seasons = 0, end_season = 0;
+    bool broken = false; // 1.4.0: he broke it in the contract hub (the removed reason, +0x12, is 10): it ends this season
 };
 bool read_contract(uint32_t driver_key, Contract &out)
 {
@@ -151,7 +152,7 @@ bool read_contract(uint32_t driver_key, Contract &out)
         uintptr_t k = ptr(b + i * 0x10 + 8);
         if (!k || !u8(k + 0x2c) || u32(k + 0x50) != driver_key)
             continue;
-        out = {u32(k) >> 16, i32(k + 0x20), i32(k + 0x24)};
+        out = {u32(k) >> 16, i32(k + 0x20), i32(k + 0x24), u8(k + 0x12) == 10};
         return true;
     }
     return false;

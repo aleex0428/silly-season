@@ -93,9 +93,67 @@ bool interest(ov::Paint *p)
     return true;
 }
 
-// a story about him
-bool yours(ov::Paint *p)
+// 1.4.0: his offers and his boss: what happened, and two buttons. The keys stay the game's: 1 and 2, which its menus don't
+// use, or the panel's own. false: its time is over, or he sent it away
+bool call(ov::Paint *p, const ov::Input &keys)
 {
+    constexpr float hold = 10.0f, w = kPanelW - 100;
+    const float t = place::secs(ovl::at);
+    float in = 0;
+    if (!place::time(t, hold, in))
+        return false;
+    const Stage s(p);
+    const v13::UiCall &c = ovl::told;
+    Block title = fit_block(s, head(76, kBlack), c.title, w, 1, 56); // a line, a size smaller, before two
+    if (title.cut)
+        title = fit_block(s, head(60, kBlack), c.title, w, 2, 42);
+    const Block text = fit_block(s, body(26, 0x2A2B2EFF), c.text, w, 4, 21);
+    const float h = 28 + title.h + 14 + text.h + 26 + kButtonH + 34;
+    const Corner corner = place::corner();
+    const Box box(s, kPanelW, h, false, corner);
+    ov::push_translate(p, (corner.right ? 1 : -1) * (1 - in) * (kPanelW + 120), 0);
+    const float x = box.x, y = box.y, tx = x + 54;
+    ui::shadow(p, x, y, kPanelW, h, 1, 1.8f);
+    ov::rect(p, x, y, kPanelW, h, kWhite);
+    ov::rect(p, x, y, 18, h, c.col ? ui::rgb(c.col) : kRed);
+    float at = y + 28;
+    put_block(s, tx, at, title);
+    at += title.h + 14;
+    put_block(s, tx, at, text);
+    at += text.h + 26;
+    // each button with its key; the second has none on a pad, whose buttons are all the game's: it goes by itself
+    device_input(keys);
+    const bool pad = ui4::pad_mode;
+    float bx = tx + 4;
+    int used = 0;
+    const std::pair<const std::string *, const char *> buttons[] = {{&c.button, pad ? "Back + Y" : "1"}, {&c.later, "2"}};
+    for (int i = 0; i < (pad ? 1 : 2); ++i) {
+        const auto &[label, k] = buttons[i];
+        const float kw = std::max(29.0f, ui::text_w(p, body(21, kWhite, kCenter, true), k) + 18), bw = kw + 14 + std::min(330.0f, ui::text_w(p, head(35), *label)) + 52;
+        const uint32_t ink = i ? kBlack : kWhite;
+        para(s, bx, at, bw, kButtonH, i ? 0xE4E5E7FF : kRed);
+        ov::rect(p, bx + 24, at + kButtonH / 2 - 14, kw, 28, ink);
+        put(s, bx + 24 + kw / 2, at + kButtonH / 2, body(21, i ? kWhite : kBlack, kCenter, true), k);
+        put(s, bx + 24 + kw + 14, at + kButtonH / 2, head(35, ink), *label, 330, 24);
+        // the mouse: the box as it is on the screen, scaled from its corner
+        const float ax = corner.right ? s.right() - kMargin : s.left() + kMargin, ay = corner.top ? place::kTopLine : place::kFootLine;
+        const float mx = ax + (s.mouse_x(keys) - ax) / corner.size, my = ay + (s.mouse_y(keys) - ay) / corner.size;
+        if (t > 0.4f && (keys.key_pressed('1' + i) || keys.key_pressed(VK_NUMPAD1 + i) || (keys.clicked() && mx >= bx && mx < bx + bw && my >= at && my < at + kButtonH)) && !pad)
+            used = i + 1;
+        bx += bw + 14;
+    }
+    time_left(s, x + 18, y + h - 5, kPanelW - 18, 1 - (t - place::kIn) / hold, c.col ? ui::rgb(c.col) : kRed);
+    ov::pop_transform(p);
+    if (used == 1)
+        g_open_request = true; // paint() opens the panel on its page at the next frame
+    return used != 2;
+}
+
+// a story about him
+bool yours(ov::Paint *p, const ov::Input &keys)
+{
+    if (ovl::told.on())
+        return call(p, keys);
     constexpr float hold = 7.0f;
     const float t = place::secs(ovl::at);
     float in = 0;
@@ -285,7 +343,11 @@ bool report(ov::Paint *p)
         for (const UiSuitor &x : d.future.suitors)
             if (x.status == "keen" && (!keen || x.interest > keen->interest))
                 keen = &x;
-        if (keen)
+        if (d.offers.deal) // 1.4.0: agreed with one, or with offers in front of him, that is what counts
+            lines.push_back({true, d.offers.deal_status, "", 0, home13::words(d.offers.deal_own ? T("You stay at %1") : T("You go to %1"), d.offers.deal_team), std::to_string(d.year + 1)});
+        else if (d.offers.waiting > 0)
+            lines.push_back({true, Status::negotiating, "", 0, T("Offers waiting for your answer"), std::to_string(d.offers.waiting)});
+        else if (keen)
             lines.push_back({false, Status::confirmed, keen->code, keen->col, T("Interest in you"), strf("%d%%", keen->interest)});
         if (!r.lead_title.empty()) {
             Line n;

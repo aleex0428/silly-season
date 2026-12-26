@@ -99,12 +99,12 @@ struct Spot {
 };
 // from, to: the heights it can be seen between, for the row of a list
 // lean: the box leans as the logo does, around its middle height
-Spot spot(const Frame &f, int id, float x, float y, float w, float h, float from = -1e6f, float to = 1e6f, bool lean = false)
+Spot spot(const Frame &f, int id, float x, float y, float w, float h, float from = -1e6f, float to = 1e6f, bool lean = false, bool hover = true)
 {
     items.push_back({id, x, y, w, h});
     const bool over = f.over(lean ? x - (f.my - y - h / 2) * kLean : x, y, w, h) && f.my >= from && f.my < to;
     const bool moved = mouse_known && (std::fabs(f.mx - mouse_x) > 0.5f || std::fabs(f.my - mouse_y) > 0.5f);
-    if (over && (moved || f.in.clicked()))
+    if (over && ((moved && hover) || f.in.clicked()))
         focus = id;
     return {focus == id, (over && f.in.clicked()) || (enter && focus == id)};
 }
@@ -207,7 +207,8 @@ void nav(const Frame &f)
     put(s, right, 60, body(22, 0xFFFFFFD0, kRight), line2, 460);
     // the sections, a size smaller in the languages that need it
     const float x0 = 136, room = right - std::min(line_w, 460.0f) - 30 - x0;
-    const int count[kCount] = {0, unread - unread_you, unread_you, 0, 0, 0};
+    // his own: what is unread and the offers that wait for his answer, each once
+    const int count[kCount] = {0, unread - unread_you, unread_you - f.d.notices.unread_offers + f.d.offers.waiting, 0, 0, 0};
     float size = 38;
     auto width = [&](int i, float z) { return ui::text_w(s.p, head(z), f.T(section_en[i])) + 40 + (count[i] > 0 ? 9 + std::max(30.0f, ui::text_w(s.p, body(23, kWhite, kCenter, true), count[i] > 99 ? "99+" : std::to_string(count[i])) + 16) : 0); };
     for (; size > 26; size -= 2) {
@@ -245,7 +246,9 @@ void nav(const Frame &f)
 #include "pages.inl"
 #include "home.inl"
 #include "market.inl"
+#include "story.inl"
 #include "future.inl"
+#include "offers.inl"
 #include "grid.inl"
 #include "scouting.inl"
 #include "cards.inl"
@@ -260,6 +263,7 @@ void forget()
     wanted_story = 0;
     forget_notices();
     against_game = false;
+    answering = {};
 }
 
 void controls(const Frame &f)
@@ -267,7 +271,8 @@ void controls(const Frame &f)
     const bool pad = ui4::pad_mode, card = ui4::modal != 0;
     static std::vector<Control> all; // paint thread: kept to spare an allocation a frame
     all.clear();
-    all.push_back({"A", "Enter", f.T("board|Open")});
+    const bool offers_here = !card && section == 2 && page_key() == kOffers; // buttons there, more than pages
+    all.push_back({"A", "Enter", offers_here ? f.T("Choose") : f.T("board|Open")});
     for (Control &c : extra)
         all.push_back(std::move(c));
     if (!card) {
@@ -314,6 +319,7 @@ void page(const Frame &f)
     case kTimeline: timeline(f); break;
     case kStories: stories(f); break;
     case kOverview: overview(f); break;
+    case kOffers: offers(f); break;
     case kPress: press(f); break;
     case kCareer: career(f); break;
     case kDrivers: drivers(f); break;
@@ -339,6 +345,8 @@ void draw(ov::Paint *p, const ov::Input &in, float dt)
     const bool was_card = ui4::modal != 0;
     const bool stepping = ui4::browse_index() >= 0;
     const std::string card_was = ui4::modal_id;
+    if (choosing_improvement() && (in.key_pressed(VK_ESCAPE) || in.pad_hit(ov::pad::b))) // back to the offer (paint() leaves the panel open)
+        leave_improvement();
     card_input(in); // Esc closes the card, the arrows step through its list
     const bool card = ui4::modal != 0, stepped = card && card_was != ui4::modal_id;
     if (stepped)
@@ -382,7 +390,7 @@ void draw(ov::Paint *p, const ov::Input &in, float dt)
                 step_group(tab);
                 enter = false;
             } else if (tab && section != 0) {
-                const int n = kTabs[section].count;
+                const int n = tabs_in(section).count;
                 go(section, (tab_of[static_cast<size_t>(section)] + tab + n) % n);
                 enter = false;
             }
@@ -397,6 +405,10 @@ void draw(ov::Paint *p, const ov::Input &in, float dt)
                 focus = prefer = kNothing;
                 enter = false;
             }
+        }
+        if (card && was_card && (ui4::modal == ui4::K_DRIVER || story_open()) && (rt_hit || lt_hit || in.key_pressed(VK_TAB))) {
+            other_card_page(); // 1.4.0: the card's two pages
+            enter = false;
         }
         const bool sideways = !(stepping && card) && ui4::modal != kCompareDrivers && ui4::modal != kCompareTeams;
         int dx = 0, dy = 0;
@@ -414,6 +426,8 @@ void draw(ov::Paint *p, const ov::Input &in, float dt)
             focus = next_to(items_last, focus, dx, dy);
             if (from_side && dx < 0 && section == kBell && !card)
                 focus = picked_notice();
+            else if (from_side && dx < 0 && section == 2 && !card && page_key() == kOffers)
+                focus = kRows + lists[kOffers].cur;
             else if (from_side && dx < 0 && section != 0 && !card && focus >= kRows && focus < kRows2)
                 focus = kRows + lists[page_key()].cur; // back to the row the side is about
             by_keys = true;

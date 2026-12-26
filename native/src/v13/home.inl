@@ -4,6 +4,7 @@
 namespace board {
 
 extern int wanted_story; // market.inl: the story News opens on
+void open_offer(int offer); // offers.inl
 
 constexpr float kFrontH = 650, kSeam = 1168, kFoot = 1016;
 constexpr uint32_t kNeutral = 0x34363B; // the side of a team that isn't there
@@ -103,13 +104,15 @@ void you(const Frame &f)
     if (here.on) // picked: a black line under it
         para(s, kMargin + 8 - 10, at + kButtonH + 8, bw, 8, kBlack);
     if (here.open)
-        go(2, y.go == Go::press ? 1 : 0);
+        y.go == Go::press ? go_page(kPress) : y.go == Go::offers ? open_offer(y.offer) : go_page(kOverview);
 }
 
 // what a story is, for its mark; false: none of the nine (an award, an engineer)
-bool state_of(const std::string &kind, Status &out)
+bool state_of(const std::string &kind, Status &out, const std::string &topic = {})
 {
-    if (kind == "rumour") out = Status::rumour;
+    if (const home13::Topic *t = topic.empty() ? nullptr : home13::topic_of(topic)) // 1.4.0
+        out = t->status;
+    else if (kind == "rumour") out = Status::rumour;
     else if (kind == "talks") out = Status::negotiating;
     else if (kind == "official" || kind == "standin" || kind == "swap") out = Status::confirmed;
     else if (kind == "retirement" || kind == "farewell" || kind == "sacking") out = Status::completed;
@@ -151,7 +154,7 @@ void news(const Frame &f)
         else
             rule(s, kNewsX, y, kNewsW);
         Status st;
-        if (state_of(n.kind, st))
+        if (state_of(n.kind, st, n.topic))
             status_mark(s, kNewsX + 12, cy, 12, st, here.on ? status_on_white(st) : status_colour(st), ground);
         else
             para(s, kNewsX + 5, cy - 11, 13, 22, here.on ? kSoftOnWhite : kSoft);

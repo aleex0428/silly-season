@@ -567,6 +567,7 @@ static void race(ss::State &st, uint64_t &seed)
 }
 
 #include "samples.inl"
+#include "player_samples.inl"
 #include "look_sheet.inl"
 
 // 1.1.4: everything the addon draws, again and again: its time per frame and the draw calls it makes (the game's own cost
@@ -628,11 +629,11 @@ static int run_bench(SwoftyApi &api)
     }
     g_ov.home.front = own_front;
     for (int s = 1; s < 6; ++s)
-        for (int i = 0; i < board::kTabs[s].count; ++i) {
+        for (int i = 0; i < board::tabs_in(s).count; ++i) {
             board::reset();
             board::opened();
             board::go(s, i);
-            measure(std::string("") + board::kTabs[s].tabs[i].en);
+            measure(std::string("") + board::tabs_in(s).tabs[i].en);
         }
     // the bell with 500 notifications, and the most that can wait for the screen
     {
@@ -663,6 +664,49 @@ static int run_bench(SwoftyApi &api)
     ui4::open_search();
     measure("search");
     ui4::modal = 0;
+    // 1.4.0: his offers, his boss and the stories
+    {
+        using namespace player_samples;
+        const std::string lang = g_ov.lang.code;
+        const ss::State was = g_state;
+        auto with = [&](Offers which) {
+            g_state = was;
+            put(g_state, which);
+            put_story(g_state, g_state.player, true);
+            put_story(g_state, "charles_leclerc", true);
+            update_overlay(settings_in(lang));
+            board::reset();
+            board::opened();
+        };
+        with(Offers::three);
+        board::go_page(board::kOffers);
+        measure("Offers");
+        board::focus = board::kAsk;
+        board::answering.asking = true;
+        measure("Offers, an improvement");
+        board::reset();
+        board::go_page(board::kOverview);
+        measure("Overview, the boss");
+        board::reset();
+        board::go_page(board::kCareer);
+        measure("Career, the story");
+        board::reset();
+        board::open_driver("charles_leclerc");
+        board::other_card_page();
+        measure("driver card, Story");
+        ui4::modal = 0;
+        with(Offers::agreed);
+        board::go_page(board::kOffers);
+        measure("Offers, agreed");
+        with(Offers::closed);
+        board::go_page(board::kOffers);
+        measure("Offers, all closed");
+        const auto t0 = Clock::now();
+        for (int i = 0; i < 50; ++i)
+            update_overlay(settings_in(lang));
+        std::printf("  the panel's data, built: %.2f ms\n", std::chrono::duration<double, std::milli>(Clock::now() - t0).count() / 50);
+        g_state = was;
+    }
     std::printf("\nthe panel: mean %.3f ms, worst %.3f ms over %d frames\n", all_n ? all_sum / all_n : 0, all_worst, all_n);
     return 0;
 }
@@ -869,6 +913,10 @@ int main(int argc, char **argv)
     std::printf("news %zu, rumours %zu, deals %zu, press %s\n", g_ov.news.size(), g_ov.rumours.size(), g_ov.deals.size(),
                 g_ov.press_pending ? "yes" : "no");
 
+    if (std::string(argv[2]) == "player") { // 1.4.0: overlay_preview.exe <baseline> player <lang> <rounds> <dir>
+        sheet::player_pages(argc > 5 ? argv[5] : "v13", lang);
+        return 0;
+    }
     if (std::string(argv[2]) == "home") {
         sheet::pages(argc > 5 ? argv[5] : "v13", lang);
         return 0;

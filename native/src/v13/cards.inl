@@ -3,12 +3,6 @@
 
 namespace board {
 
-const char *country(const Frame &f, const std::string &nat, std::string &keep)
-{
-    keep = nat.empty() ? std::string() : ss::text::nationality(f.d.lang, nat);
-    return keep.c_str();
-}
-
 void small_title(const Stage &s, float x, float &y, float w, std::string_view t)
 {
     put(s, x, y + 22, head(42), t, w, 28);
@@ -19,15 +13,6 @@ void small_line(const Stage &s, float x, float &y, float w, std::string_view t, 
     const Block b = fit_block(s, body(24, col, kLeft, bold), t, w, 2);
     put_block(s, x, y, b);
     y += b.h + 12;
-}
-
-// how many the card was opened from, and where he is among them
-void place_in_list(const Frame &f)
-{
-    if (const int i = ui4::browse_index(); i >= 0) {
-        extra.push_back({"LB RB", "< >", strf("%d / %d", i + 1, static_cast<int>(ui4::browse.size()))});
-    }
-    extra.push_back({"B", "Esc", f.T("Back")});
 }
 
 void driver_card(const Frame &f, const UiDriverCard &c)
@@ -46,14 +31,7 @@ void driver_card(const Frame &f, const UiDriverCard &c)
         letters(s, kW - 40, accent ? 284.0f : 262.0f, full > 620 ? std::min(most, 400 * 620 / full) : most, word, kWhite, true, kBlack, kRight);
     }
     // who he is
-    put(s, kMargin, 156, head(104), c.name, 1130, 60);
-    std::string keep, line = place_of(f, c);
-    line += ", " + age_line(f, c.age);
-    if (*country(f, c.nat, keep))
-        line += ", " + keep;
-    if (c.number > 0)
-        line += ", " + std::to_string(c.number);
-    put(s, kMargin, 226, body(28), line, 1130);
+    card_head(f, c);
     // what is going on: his next team, then his flags
     float x = kMargin;
     if (const auto deal = d.pages.deals.find(c.id); deal != d.pages.deals.end()) {
@@ -203,6 +181,7 @@ void driver_card(const Frame &f, const UiDriverCard &c)
         for (size_t i = 0; i < c.awards.size() && y + 34 <= kListEnd; ++i)
             small_line(s, x4, y, w4, c.awards[c.awards.size() - 1 - i], kWhite);
     }
+    extra.push_back({"LT RT", "Tab", f.T("Card or story")});
     place_in_list(f);
     extra.push_back({"", "C", f.T("Compare")});
 }
@@ -583,6 +562,13 @@ bool card_page(const Frame &f)
             return modal != 0;
         }
         driver_card(f, *c);
+    } else if (modal == K_STORY) {
+        const UiDriverCard *c = f.d.card(id);
+        if (!c) {
+            close_card();
+            return modal != 0;
+        }
+        story_card(f, *c);
     } else if (modal == K_TEAM) {
         const UiTeamCard *c = f.d.team_card(id);
         if (!c) {

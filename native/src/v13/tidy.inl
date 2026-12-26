@@ -232,7 +232,7 @@ struct Tidy {
             name(x.name), name(x.coming), name(x.seat[0].name), name(x.seat[1].name), name(x.seat[0].to), name(x.seat[1].to);
         for (UiNews &n : f.stories)
             news(n);
-        name(o.player_team), name(o.teammate);
+        name(o.player_team), name(o.teammate), name(o.scout_team);
         text(o.report.lead_title), text(o.report.lead_text);
         for (std::string &x : o.report.headlines)
             text(x);

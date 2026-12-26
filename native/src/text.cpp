@@ -327,6 +327,10 @@ std::string h_clause(Lang l, int pick, const std::string &driver)
 
 std::string h_press(Lang l, int pick, const std::string &topic, const std::string &about, bool reply)
 {
+    if (topic == "leaving")
+        return h_leaving(l, pick, reply);
+    if (topic == "promise") // HOOK memory
+        return h_promise(l, pick, reply);
     if (topic == "future") {
         static const char *const en_reply[] = {"YOU ON YOUR FUTURE", "YOUR FUTURE IN YOUR OWN WORDS",
                                                "YOUR ANSWER ABOUT THE FUTURE", "YOU ANSWER ON YOUR PLANS"};
@@ -890,15 +894,15 @@ std::string a_signing(Lang l, int i, int pick)
 std::string a_none(Lang l) { return tr(l, "\"It's not my decision.\""); }
 std::string r_future(Lang l, int i, int pick, const std::string &team)
 {
-    static const char *const en_first[] = {"Fully committed: %1's driver rules out any move. The team's management is delighted.",
-                                           "No doubts: %1's driver is staying put, and says so.",
-                                           "%1's driver closes the door on the market, just what his bosses wanted to hear."};
-    static const char *const en_second[] = {"%1's driver leaves the door open: \"I'll listen to offers\". The paddock takes note.",
-                                            "%1's driver won't rule anything out: \"I'll listen to offers\". Rival teams have heard him.",
-                                            "\"I'll listen to offers\": %1's driver puts himself on the market."};
-    static const char *const en_third[] = {"%1's driver sidesteps questions about his future.",
-                                           "%1's driver keeps his plans to himself.",
-                                           "No headline today: %1's driver won't be drawn on his future."};
+    static const char *const en_first[] = {"Fully committed: you rule out leaving %1. The team's management is delighted.",
+                                           "No doubts: you're staying at %1, and you say so.",
+                                           "You close the door on the market, just what your bosses at %1 wanted to hear."};
+    static const char *const en_second[] = {"You leave the door open: \"I'll listen to offers\". The paddock takes note, and so do %1.",
+                                            "You won't rule anything out: \"I'll listen to offers\". %1's rivals have heard you.",
+                                            "\"I'll listen to offers\": you put yourself on the market, and %1 have heard it."};
+    static const char *const en_third[] = {"You sidestep the questions about your future at %1.",
+                                           "You keep your plans for next season to yourself. %1 would like to know them too.",
+                                           "No headline today: you won't be drawn on your future at %1."};
     const char *text_en = i % 3 == 0   ? choose(en_first, pick)
                           : i % 3 == 1 ? choose(en_second, pick)
                                        : choose(en_third, pick);
@@ -910,7 +914,7 @@ std::string r_mate(Lang l, int i, int pick, const std::string &mate)
                                            "Nothing but respect for %1, stay or go."};
     static const char *const en_second[] = {"Open war in the garage: \"if he wants to go, he should go now\". %1 was quick to reply.",
                                             "\"If he wants to go, he should go now\": the words about %1 won't go down well in the garage."};
-    static const char *const en_third[] = {"Silence on %1's future.", "He won't get into %1's future."};
+    static const char *const en_third[] = {"Silence on %1's future.", "You won't get into %1's future."};
     const char *text_en = i % 3 == 0   ? choose(en_first, pick)
                           : i % 3 == 1 ? choose(en_second, pick)
                                        : choose(en_third, pick);
@@ -918,25 +922,25 @@ std::string r_mate(Lang l, int i, int pick, const std::string &mate)
 }
 std::string r_wish(Lang l, int pick, const std::string &driver)
 {
-    static const char *const en[] = {"A public request: he wants %1 as his team-mate. The team will bear it in mind.",
-                                     "He has a name for the other side of the garage: %1. The bosses have heard it.",
-                                     "If it were up to him, %1 would be his next team-mate."};
+    static const char *const en[] = {"A public request: you want %1 as your team-mate. The team will bear it in mind.",
+                                     "You have a name for the other side of the garage: %1. The bosses have heard it.",
+                                     "If it were up to you, %1 would be your next team-mate."};
     return fmt(tr(l, choose(en, pick)), driver);
 }
 std::string r_signing(Lang l, int i, int pick, const std::string &driver)
 {
-    static const char *const en_first[] = {"Praise for %1 in the press conference.",
-                                           "Kind words for %1 and his new team."};
-    static const char *const en_third[] = {"Indifference towards %1's move.", "A shrug, and nothing more, about %1's move."};
+    static const char *const en_first[] = {"You praise %1 in the press conference.",
+                                           "You have kind words for %1 and the new team."};
+    static const char *const en_third[] = {"%1's move leaves you cold.", "A shrug, and nothing more, about %1's move."};
     const char *text_en = i % 3 == 0   ? choose(en_first, pick)
-                          : i % 3 == 1 ? "r_signing|Controversy: he calls %1 \"overrated\", and %1 hit back."
+                          : i % 3 == 1 ? "r_signing|Controversy: you call %1 \"overrated\", and %1 hit back."
                                        : choose(en_third, pick);
     return fmt(tr(l, text_en), driver);
 }
 std::string r_silence(Lang l, int pick)
 {
-    static const char *const en[] = {"He refused to answer the press about the market. The journalists didn't like it.",
-                                     "He left the press room without a word about the market.",
+    static const char *const en[] = {"You refused to answer the press about the market. The journalists didn't like it.",
+                                     "You left the press room without a word about the market.",
                                      "The question about the market went unanswered."};
     return tr(l, choose(en, pick));
 }
@@ -978,6 +982,19 @@ std::string player_renewal(Lang l, int pick, const std::string &team)
                                      "%1 are preparing an offer to keep you for longer.",
                                      "The bosses at %1 see you in next year's car."};
     return fmt(tr(l, choose(en, pick)), team);
+}
+
+std::string h_player_moved(Lang l, int pick, const std::string &team)
+{
+    static const char *const en[] = {"YOU JOIN %1", "YOUR NEW TEAM: %1"};
+    return fmt(tr(l, choose(en, pick)), where(team));
+}
+
+std::string player_moved(Lang l, int pick, const std::string &from, const std::string &to)
+{
+    static const char *const en[] = {"You leave %1 and drive for %2 from now on. A new garage, a new boss, and everything to prove.",
+                                     "Your time at %1 is over. %2 is your team now, and nobody there owes you anything yet."};
+    return fmt(tr(l, choose(en, pick)), from, to);
 }
 
 std::string preseason(Lang l, int year, int count, const std::string &list)
@@ -1702,5 +1719,11 @@ int Telling::take(const std::string &list, int count, int wanted)
     taken_.push_back({list, v});
     return v;
 }
+
+#include "text_boss.inl" // 1.4.0, HOOK boss
+#include "text_growth.inl" // HOOK growth
+#include "text_offers.inl" // HOOK offers
+// 1.4.0: what the paddock remembers
+#include "text_memory.inl" // HOOK memory
 
 } // namespace ss::text

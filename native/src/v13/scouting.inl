@@ -44,7 +44,7 @@ void shortlist(const Frame &f)
         return;
     }
     const float hy = 276;
-    put(s, kMargin, hy, body(22, kSoft), d.scout_own ? f.T("For your second seat; you sign them in My Team") : f.T("For your team's seat next season"), 440);
+    put(s, kMargin, hy, body(22, kSoft), d.scout_own ? std::string(f.T("For your second seat; you sign them in My Team")) : !d.scout_team.empty() ? home13::words(f.T("Beside you at %1"), d.scout_team) : std::string(f.T("For your team's seat next season")), 440);
     put(s, 640, hy, body(22, kSoft, kRight), f.T("Age"), 90);
     put(s, 780, hy, body(22, kSoft, kRight), f.T("Value"), 120);
     put(s, 940, hy, body(22, kSoft, kRight), f.T("Potential"), 150);

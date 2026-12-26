@@ -1610,6 +1610,182 @@ void player_contract(::fake::Game &g, const json::Value &baseline)
     end();
 }
 
+// 1.4.0: what the market knows of the contract he signs in the game's own menu, and of one he breaks
+void contract_signed(::fake::Game &g, const json::Value &baseline)
+{
+    for (const bool created : {false, true}) {
+        begin(created ? "a created driver signs in the game: the market knows where and when" : "the player signs in the game: the market knows where and when");
+        Career c(g, baseline, "f1_career_2026", created ? "f1_career_2026.driver_career:{signs-b}" : "f1_career_2026.driver_career:{signs-a}", "oscar_piastri");
+        uint32_t key = 0, team = 0, other = 0;
+        for (const Career::Seat &s : c.seats())
+            if (s.human) {
+                key = s.driver << 16;
+                team = s.team;
+            }
+        for (const Career::Seat &s : c.seats())
+            if (!s.human && s.team != team)
+                other = s.driver;
+        if (created) {
+            key = (7u << 16) | 1u;
+            ::fake::put32(::fake::rows, human_row() + 0x50, key);
+        }
+        c.load();
+        c.enter_hub();
+        g.frames(2.5);
+        check(g_state.me.contract_read == -1, "(set up: the game's contract can't be read)");
+        ::fake::set_contract(key, team, 3, 2);
+        visit(c, g);
+        const ss::Driver *me = g_state.driver(g_state.player);
+        check(g_state.me.contract_read == 0 && !g_state.me.contract_broken && me && me->contract == g_state.year + 2,
+              "his contract is the game's, and the market knows it read it: " + std::to_string(g_state.me.contract_read));
+        c.weekend(false);
+        c.weekend(false);
+        auto signs = [&](uint32_t driver, uint32_t to) {
+            career::events::ContractSign e{};
+            e.size = sizeof e;
+            e.payload_version = career::events::ContractSign::version;
+            e.driver = driver;
+            e.replaced = career::events::ContractSign::work_out_replaced;
+            e.team = to << 16;
+            e.type = 11;
+            g.hook(career::events::ContractSign::point, &e);
+        };
+        const uint32_t ferrari = static_cast<uint32_t>(g_state.team("ferrari_26")->stat);
+        signs(other << 16, ferrari);
+        if (created)
+            signs(7u << 16, ferrari); // the game's own driver with his number
+        check(g_state.me.signed_team.empty(), "somebody else's signing isn't his");
+        signs(key, team);
+        check(g_state.me.signed_team.empty() && g_state.me.promises.empty(), "nor the contract he already has, which runs on");
+        const int round = g_state.round;
+        signs(key, ferrari);
+        check(g_state.me.signed_team == "ferrari_26" && g_state.me.signed_year == g_state.year && g_state.me.signed_round == round,
+              "his is: " + g_state.me.signed_team);
+        check(::fake::Game::last_line("the player signed for").find("ferrari_26") != std::string::npos, "and the log says when");
+        signs(key, 9999);
+        check(g_state.me.signed_team == "ferrari_26", "a team the market doesn't know changes nothing");
+        // he breaks the contract in the game: it ends with this season
+        ::fake::clear_contracts();
+        ::fake::set_contract(key, team, 3, 2);
+        ::fake::contracts.back()[0x12] = 10;
+        visit(c, g);
+        me = g_state.driver(g_state.player);
+        check(g_state.me.contract_broken && me && me->contract == g_state.year, "a broken contract ends this season");
+        // it can't be read any more: what was known stays
+        ::fake::clear_contracts();
+        visit(c, g);
+        check(g_state.me.contract_read == 0 && g_state.me.contract_broken, "a read that fails says nothing new");
+        c.unload();
+        end();
+    }
+    for (const int ending : {0, 1, 2}) { // he signs what he agreed; he stays; the visit that turns the season can't read the grid
+        begin(ending == 0 ? "a season with offers: he accepts one, signs it in the game and drives there"
+              : ending == 1 ? "the same, but he is still at his old team: nobody is to blame"
+                            : "the same as the first, with the game's grid unread when the season turns: judged a visit later");
+        Career c(g, baseline, "f1_career_2026", "f1_career_2026.driver_career:{offers-" + std::to_string(ending) + "}", "pierre_gasly");
+        const size_t row = human_row();
+        uint32_t key = 0, team = 0;
+        std::memcpy(&key, ::fake::rows.data() + row + 0x50, 4);
+        std::memcpy(&team, ::fake::rows.data() + row + 0x58, 4);
+        ::fake::clear_contracts();
+        ::fake::set_contract(key, team >> 16, 1, 0); // to the end of this season
+        c.load();
+        c.enter_hub();
+        g.frames(2.5);
+        const std::string old_team = g_state.player_team;
+        std::string deal;
+        for (int i = 0; i < 40 && !g_state.finalised; ++i) {
+            c.weekend(false);
+            const ss::Settings s = settings();
+            for (const ss::Offer &o : g_state.me.offers)
+                if (deal.empty() && !o.own && ss::can_answer(g_state, s, o.id, ss::OfferAct::accept)) {
+                    const std::string to = o.team;
+                    if (ss::answer_offer(g_state, s, o.id, ss::OfferAct::accept))
+                        deal = to;
+                    break;
+                }
+        }
+        check(g_state.finalised && !deal.empty(), "(set up: a team called and he said yes: " + deal + ")");
+        if (deal.empty()) {
+            c.unload();
+            end();
+            continue;
+        }
+        const auto &grid = g_state.next_grid[deal];
+        check(grid[0] == g_state.player || grid[1] == g_state.player, "next season's grid has him at " + deal);
+        if (ending != 1) {
+            career::events::ContractSign e{};
+            e.size = sizeof e;
+            e.payload_version = career::events::ContractSign::version;
+            e.driver = key;
+            e.team = static_cast<uint32_t>(g_state.team(deal)->stat) << 16;
+            g.hook(career::events::ContractSign::point, &e);
+            check(std::any_of(g_state.me.offers.begin(), g_state.me.offers.end(), [&](const ss::Offer &o) { return o.team == deal && o.state == "signed"; }),
+                  "the offer is signed as soon as the game says so");
+        }
+        c.leave_hub();
+        if (ending != 1) { // the game moves him, and the driver of that car to his
+            const uint32_t to = static_cast<uint32_t>(g_state.team(deal)->stat) << 16;
+            size_t other = SIZE_MAX;
+            for (size_t off = 0; off + 0x88 <= ::fake::rows.size() && other == SIZE_MAX; off += 0x88) {
+                uint32_t t = 0, vehicle = 0;
+                std::memcpy(&t, ::fake::rows.data() + off + 0x58, 4);
+                std::memcpy(&vehicle, ::fake::rows.data() + off + 0x5c, 4);
+                if (t == to && (vehicle >> 16) != 0x3fff)
+                    other = off;
+            }
+            std::array<uint8_t, 0x88> a{}, b{};
+            std::memcpy(a.data(), ::fake::rows.data() + row, a.size());
+            std::memcpy(b.data(), ::fake::rows.data() + other, b.size());
+            for (size_t f : {size_t(0x58), size_t(0x5c), size_t(0x80)}) {
+                std::memcpy(::fake::rows.data() + row + f, b.data() + f, 4);
+                std::memcpy(::fake::rows.data() + other + f, a.data() + f, 4);
+            }
+        }
+        c.next_season();
+        if (ending == 2) {
+            ::fake::entity[0x2f8] = 1;
+            c.enter_hub();
+            g.frames(2.5);
+            check(g_state.me.grudges.empty() && std::any_of(g_state.me.promises.begin(), g_state.me.promises.end(),
+                                                            [](const ss::Promise &p) { return p.kind == "deal" && p.state == "open"; }),
+                  "without the grid nothing is judged");
+            c.leave_hub();
+            ::fake::entity[0x2f8] = 0;
+        }
+        c.enter_hub();
+        g.frames(2.5);
+        const bool kept = std::any_of(g_state.me.promises.begin(), g_state.me.promises.end(),
+                                      [&](const ss::Promise &p) { return p.kind == "deal" && p.team == deal && p.state == "kept"; });
+        check(g_state.me.grudges.empty(), "no grudge");
+        if (ending == 1)
+            check(!kept && g_state.player_team == old_team, "he is still at " + old_team);
+        else
+            check(kept && g_state.player_team == deal, "the deal is done: he drives for " + g_state.player_team);
+        check(grid_difference(c).empty(), "the market and the game tell the same grid: " + grid_difference(c));
+        ::fake::clear_contracts();
+        c.unload();
+        end();
+    }
+    begin("the calendar's contract event is written in the log");
+    {
+        Career c(g, baseline, "f1_career_2026", "f1_career_2026.driver_career:{signs-c}", "oscar_piastri");
+        c.load();
+        c.enter_hub();
+        g.frames(2.5);
+        career::events::AddActivity a{};
+        a.size = sizeof a;
+        a.payload_version = career::events::AddActivity::version;
+        a.day = 212;
+        a.type = career::events::AddActivity::contract_event;
+        a.player = true;
+        g.hook(career::events::AddActivity::point, &a);
+        check(::fake::Game::last_line("contract event on day 212").find("round") != std::string::npos, "with its day and the round");
+        c.unload();
+    }
+    end();
+}
+
 // 1.2.7: a driver's card says the game's points (its sprints and fastest laps included), as the standings page does
 void card_points(::fake::Game &g, const json::Value &baseline)
 {
@@ -1789,6 +1965,8 @@ void progressive_single_season(::fake::Game &g, const json::Value &baseline)
         check(g_state.year == 2013 && g_state.real == !told, how + "the first season is 2013's grid");
         if (told)
             check(minors().empty(), how + "nobody who wasn't 18 yet:" + minors());
+        if (told) // 1.4.0
+            check(g_ov.offers.list.empty() && g_ov.offers.why == "No offers in this career", how + "the Offers page explains itself: " + g_ov.offers.why);
         for (int r = 0; r < 19; ++r)
             c.weekend(false);
         if (told)
@@ -2325,6 +2503,7 @@ void progressive_career(::fake::Game &g, const json::Value &baseline)
         }
         if (left == 2)
             new_look_test::walk_here(g, "Progressive");
+            check(g_ov.offers.tab && g_ov.offers.list.empty() && g_ov.offers.why == "No offers in history mode" && !g_ov.boss.on, "the Offers page explains itself: " + g_ov.offers.why); // 1.4.0
         c.weekend(false);
         c.weekend(false);
         c.weekend(false);
@@ -3989,6 +4168,91 @@ void track_attempts(::fake::Game &g, const json::Value &baseline)
     g_feed_retry_seconds = 10;
     c.finish_race();
     c.enter_hub();
+    c.unload();
+    end();
+}
+
+// 1.4.0 (a player's report on SWITCHBOARD, the same cause here): the game ends the race's session as a restart when the
+// player opens the highlights, and plays it back in a new one: what happened in the race was thrown away
+void track_highlights(::fake::Game &g, const json::Value &baseline)
+{
+    begin("on track: the highlights after a race are not a restart");
+    Career c(g, baseline, "f1_career_2025", "f1_career_2025.driver_career:{highlights}", "lando_norris");
+    c.load();
+    c.enter_hub();
+    g.frames(2.5);
+    const uint32_t ver = c.car_of("max_verstappen"), lec = c.car_of("charles_leclerc"), ham = c.car_of("lewis_hamilton"),
+                   rus = c.car_of("george_russell");
+    auto passes = [](const char *id) {
+        const ss::Driver *d = g_state.driver(id);
+        return d ? static_cast<int>(d->s_overtakes) : -1;
+    };
+    auto race = [&](uint32_t a, uint32_t b) {
+        g_screen_test = 0;
+        c.session_start();
+        g_screen_test = 2; // a few hundredths of a second of the replay state while it loads
+        g.frames(0.04);
+        g_screen_test = 0;
+        g.frames(1);
+        check(!g_playback.on(), "a session that loads isn't a playback");
+        g_screen_test = 1;
+        c.lights_out();
+        g.frames(0.5);
+        c.overtake(a, b, 10);
+        g_screen_test = 2; // a flashback's replay
+        g.frames(2);
+        check(!g_playback.on(), "nor is a flashback");
+        g_screen_test = 1;
+        g.frames(0.5);
+        g_screen_test = 0;
+    };
+    auto next = [&](int screen) { // the game's restart: the session ends and another starts
+        g.fire("session.end", 1);
+        g.hook("session.end");
+        c.session_start();
+        g_screen_test = screen;
+        g.frames(1);
+    };
+    // the highlights, twice, with the start in them, and out
+    int rounds = g_state.track_rounds;
+    race(ver, lec);
+    for (int times = 0; times < 2; ++times) {
+        next(2);
+        check(g_playback.on(), "the highlights are a playback");
+        c.lights_out();
+        c.overtake(ham, rus, 12);
+    }
+    g_screen_test = 0;
+    g.fire("session.end", 0);
+    c.session_end();
+    c.finish_race();
+    c.enter_hub();
+    g.frames(2.5);
+    check(passes("max_verstappen") == 1 && passes("lewis_hamilton") == 0,
+          "the race's overtake counts once, the playback's never: " + std::to_string(passes("max_verstappen")) + ", " + std::to_string(passes("lewis_hamilton")));
+    check(g_state.track_rounds == rounds + 1, "and it is a race with data");
+    // the highlights and then the race again: only the second one happened
+    race(ver, lec);
+    next(2);
+    next(1);
+    c.lights_out();
+    c.overtake(ham, rus, 20);
+    g_screen_test = 0;
+    g.fire("session.end", 0);
+    c.session_end();
+    c.finish_race();
+    c.enter_hub();
+    g.frames(2.5);
+    check(passes("max_verstappen") == 1 && passes("lewis_hamilton") == 1,
+          "a race run again after its highlights: " + std::to_string(passes("max_verstappen")) + ", " + std::to_string(passes("lewis_hamilton")));
+    // a restart left before driving: nothing of it counts
+    race(ver, lec);
+    next(0);
+    c.session_end();
+    c.enter_hub();
+    g.frames(2.5);
+    check(passes("max_verstappen") == 1, "a restarted race nobody drove again doesn't count: " + std::to_string(passes("max_verstappen")));
+    g_screen_test = -1;
     c.unload();
     end();
 }
@@ -5819,7 +6083,7 @@ void walk(const std::string &where)
         }
     };
     for (int s = 0; s <= board::kBell; ++s)
-        for (int i = 0; i < (s == board::kBell ? 1 : std::max(1, board::kTabs[s].count)); ++i) {
+        for (int i = 0; i < (s == board::kBell ? 1 : std::max(1, board::tabs_in(s).count)); ++i) {
             board::go(s, i);
             if (s == board::kBell) {
                 board::open_bell(0);
@@ -5854,7 +6118,7 @@ void walk(const std::string &where)
         }
     for (const std::string &b : bad)
         std::printf("       %s\n", b.c_str());
-    check(bad.empty() && pages == 19 && texts > 300, where + ": " + std::to_string(pages) + " pages walked, " + std::to_string(texts) + " texts, none broken");
+    check(bad.empty() && pages == 20 && texts > 300, where + ": " + std::to_string(pages) + " pages walked, " + std::to_string(texts) + " texts, none broken");
     check(stuck == 0 && hidden == 0, where + ": something is always picked, and in sight (" + std::to_string(stuck) + ", " + std::to_string(hidden) + ")");
 }
 
@@ -6835,6 +7099,8 @@ void game_texts(::fake::Game &g, const json::Value &baseline)
     end();
 }
 
+#include "player_panel_test.inl"
+
 } // namespace
 
 int main(int argc, char **argv)
@@ -6893,6 +7159,14 @@ int main(int argc, char **argv)
         std::printf("\n%s\n", failures ? "plugin_test: FAILURES" : "the history checks passed");
         return failures ? 1 : 0;
     }
+    if (mode == "mine") { // 1.4.0: only the player's pages
+        player_panel_test::offers_page(g, baseline);
+        player_panel_test::where_there_are_none(g, baseline);
+        player_panel_test::calls(g, baseline);
+        player_panel_test::story(g, baseline);
+        std::printf("\n%s\n", failures ? "plugin_test: FAILURES" : "the player's pages pass");
+        return failures ? 1 : 0;
+    }
     if (mode == "look") { // 1.3.0: only the new look's scenarios (the loop while working)
         panel_over_a_paused_session(g, baseline);
         game_statistics();
@@ -6937,6 +7211,7 @@ int main(int argc, char **argv)
     created_driver_next_grid(g, baseline);
     race_before_a_restart(g, baseline);
     player_contract(g, baseline);
+    contract_signed(g, baseline); // 1.4.0
     card_points(g, baseline);
     created_driver_results(g, baseline); // 1.2.9
     progressive_not_todays_market(g, baseline);
@@ -6972,6 +7247,7 @@ int main(int argc, char **argv)
     standings_from_the_launcher(g);
     lights_out_counts_the_round(g, baseline);
     track_attempts(g, baseline);
+    track_highlights(g, baseline);
     press_key(g, baseline);
     hq_tab_rows(g, baseline);
     // 1.1.4: the F7 panel and the overlays
@@ -7024,6 +7300,10 @@ int main(int argc, char **argv)
     new_look_test::what_home_says(g, baseline);
     new_look_test::panel(g, baseline);
     new_look_test::season(g, baseline);
+    player_panel_test::offers_page(g, baseline); // 1.4.0
+    player_panel_test::where_there_are_none(g, baseline);
+    player_panel_test::calls(g, baseline);
+    player_panel_test::story(g, baseline);
 
     std::printf("\n%s\n", failures ? "plugin_test: FAILURES" : "all plugin checks passed");
     return failures ? 1 : 0;
