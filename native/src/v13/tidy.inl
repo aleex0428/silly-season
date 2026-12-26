@@ -77,7 +77,7 @@ std::string short_team(const std::string &name)
 {
     static const char *const known[] = {"Toro Rosso", "AlphaTauri", "Racing Bulls", "Red Bull", "McLaren", "Force India", "Racing Point", "Williams", "Haas",
                                         "Alfa Romeo", "BMW Sauber", "Sauber", "Audi", "Cadillac", "Aston Martin", "Alpine", "Lotus", "Caterham", "Marussia", "Manor",
-                                        "Virgin", "Brawn", "Super Aguri", "Spyker", "Jordan", "Minardi", "Jaguar", "Renault", "Toyota", "HRT", "Konnersport",
+                                        "Virgin", "Brawn", "Super Aguri", "Spyker", "Jordan", "Minardi", "Jaguar", "Renault", "Toyota", "HRT", "Konnersport", "APXGP",
                                         "Ferrari", "Honda", "Mercedes"};
     const std::string low = [&] {
         std::string s = name;

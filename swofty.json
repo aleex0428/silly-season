@@ -2,7 +2,7 @@
   "schema_version": 1,
   "id": "alexs.silly-season",
   "name": "Silly Season",
-  "version": "1.4.0",
+  "version": "1.4.1",
   "author": "Alex Sánchez",
   "description": "A living driver market for Career mode: contract offers and a boss for you, rumours, signings, retirements, press conferences, invented drivers who grow, F2 and a paddock that remembers, with inbox mails and a market panel (F7).",
   "license": "MIT",

@@ -207,6 +207,10 @@
     "konnersport": [
      "aiden_jackson",
      "callie_mayer"
+    ],
+    "zenith_25": [
+     "zenith_driverfirst",
+     "zenith_driversecond"
     ]
    },
    "pool": [
@@ -265,6 +269,8 @@
    "contracts": {
     "aiden_jackson": 2026,
     "callie_mayer": 2026,
+    "zenith_driverfirst": 2025,
+    "zenith_driversecond": 2026,
     "max_verstappen": 2028,
     "yuki_tsunoda": 2025,
     "lando_norris": 2027,
@@ -552,6 +558,18 @@
    "patience": 0.45,
    "junior": false,
    "colour": 16187136,
+   "optional": true
+  },
+  "zenith_25": {
+   "name": "APXGP",
+   "code": "APX",
+   "stat": 104,
+   "prestige": 53,
+   "performance": 62,
+   "family": "apxgp",
+   "patience": 0.45,
+   "junior": false,
+   "colour": 12558176,
    "optional": true
   }
  },
@@ -2347,6 +2365,46 @@
    "awareness_peak": 78.0,
    "experience": 80.0,
    "experience_peak": 80.0
+  },
+  "zenith_driverfirst": {
+   "home": "zenith_25",
+   "kind": "f1",
+   "name": "Sonny Hayes",
+   "nat": "usa",
+   "stat": 170,
+   "born": 1971,
+   "seasons": 3,
+   "academy": "",
+   "initials": "HYS",
+   "female": false,
+   "pace": 84.0,
+   "pace_peak": 84.0,
+   "racecraft": 93.0,
+   "racecraft_peak": 93.0,
+   "awareness": 88.0,
+   "awareness_peak": 88.0,
+   "experience": 94.0,
+   "experience_peak": 94.0
+  },
+  "zenith_driversecond": {
+   "home": "zenith_25",
+   "kind": "f1",
+   "name": "Joshua Pearce",
+   "nat": "britain",
+   "stat": 171,
+   "born": 1999,
+   "seasons": 0,
+   "academy": "",
+   "initials": "PRC",
+   "female": false,
+   "pace": 85.0,
+   "pace_peak": 85.0,
+   "racecraft": 80.0,
+   "racecraft_peak": 80.0,
+   "awareness": 79.0,
+   "awareness_peak": 79.0,
+   "experience": 75.0,
+   "experience_peak": 75.0
   },
   "yuki_tsunoda": {
    "kind": "f1",

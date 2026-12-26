@@ -195,6 +195,33 @@ struct Career {
         pause(false);
     }
 
+    // the player, a created driver, drives for the eleventh team of a 2025 career: the slot it races in and his team-mate
+    void drives_for_eleventh(uint32_t slot, uint32_t team_mate)
+    {
+        for (size_t off = 0; off + 0x88 <= ::fake::rows.size();) { // one row a driver; My Team's own cars give way
+            uint32_t d = 0, t = 0;
+            std::memcpy(&d, ::fake::rows.data() + off + 0x50, 4);
+            std::memcpy(&t, ::fake::rows.data() + off + 0x58, 4);
+            if (d >> 16 == team_mate || t >> 16 == 104)
+                ::fake::rows.erase(::fake::rows.begin() + static_cast<std::ptrdiff_t>(off), ::fake::rows.begin() + static_cast<std::ptrdiff_t>(off + 0x88));
+            else
+                off += 0x88;
+        }
+        ::fake::add_row(9000, slot, 1, true);
+        ::fake::add_row(team_mate, slot, 0, false);
+        ::fake::publish();
+        g.team_stats["zenith_25"] = 154;
+        for (const char *who : {"zenith_driverfirst", "zenith_driversecond"}) {
+            const uint32_t stat = static_cast<uint32_t>(baseline["drivers"][who]["stat"].as_int());
+            g.driver_stats[who] = stat;
+            by_stat[stat] = who;
+        }
+        ::fake::career_state.has_player = 1;
+        ::fake::career_state.player_driver = 9000 << 16;
+        ::fake::career_state.player_team = slot << 16;
+        std::snprintf(::fake::career_state.key, sizeof ::fake::career_state.key, "dc-%08x", 9000u << 16);
+    }
+
     struct Seat {
         uint32_t driver = 0, team = 0;
         int seat = 0;
@@ -3044,7 +3071,120 @@ void restored_backup(::fake::Game &g, const json::Value &baseline)
     from = ::fake::log_lines.size();
     back_to(1); // further back than the eight kept
     check(::fake::Game::logged("a new market starts", from) == 1, "a GP no snapshot covers any more: a new market, as before");
+    {
+        // a snapshot of 1.4.0, which took the career's APXGP for Konnersport
+        std::lock_guard lock(g_lock);
+        ss::State old = g_state;
+        std::erase_if(old.teams, [](const ss::Team &t) { return t.id == "zenith_25"; });
+        for (ss::Team &t : old.teams)
+            if (t.id == "konnersport") {
+                t.active = true;
+                t.seats = {"zenith_driverfirst", "zenith_driversecond"};
+            }
+        for (int k = 0; k < 2; ++k) {
+            const std::string id = k ? "zenith_driversecond" : "zenith_driverfirst";
+            ss::Driver *d = &old.drivers[id];
+            d->id = d->name = id;
+            d->home.clear();
+            d->team = "konnersport";
+            d->seat = k;
+        }
+        old.slot_team.clear();
+        old.season_index = 0;
+        const Snapshot snap{0, 1, "careers/snap/old-apxgp.json"};
+        storage::write(snap.path, ss::dump_save(ss::to_json(old)));
+        write_snapshots(g_state.career, {snap});
+        const ss::State kept = g_state;
+        const bool back = restore_snapshot(0, 1);
+        const ss::Team *apx = g_state.team("zenith_25"), *kon = g_state.team("konnersport");
+        check(back && apx && apx->active && apx->seats[0] == "zenith_driverfirst" && kon && !kon->active,
+              "a snapshot from before APXGP had its own name is put right too");
+        g_state = kept;
+    }
     c.unload();
+    end();
+}
+
+// A player's report (26 Dec): a driver career at APXGP, the player in Pearce's car. 1.4.0 didn't know the team and showed
+// "My Team", with no market for him. APXGP races in its own slot there (154), Hayes beside him
+void drives_for_apxgp(::fake::Game &g, const json::Value &baseline)
+{
+    begin("a driver career at APXGP: the player's team is APXGP, not a team of his own");
+    auto at = [](const char *team, const char *mate) {
+        std::lock_guard lock(g_lock);
+        update_overlay(settings());
+        const ss::Team *t = g_state.team(team);
+        const bool shown = std::any_of(g_ov.grid.begin(), g_ov.grid.end(), [&](const UiTeam &x) { return t && x.name == t->name; });
+        const bool own = std::any_of(g_ov.grid.begin(), g_ov.grid.end(), [](const UiTeam &x) { return x.id == "#own"; });
+        return t && t->active && g_state.player_team == team && g_own_team_name.empty() && g_state.own_mate.empty() && shown && !own &&
+               g_state.driver(mate) && g_state.driver(mate)->team == team && g_ov.player_team == t->name;
+    };
+    Career c(g, baseline, "f1_career_2025", "f1_career_2025.driver_career:{apxgp}", "");
+    c.drives_for_eleventh(154, 170);
+    c.load();
+    c.enter_hub();
+    g.frames(2.5);
+    check(at("zenith_25", "zenith_driverfirst"), "he drives for APXGP with Hayes: " + g_state.player_team + " / " + g_own_team_name);
+    check(g_state.team("zenith_25") && g_state.team("zenith_25")->name == "APXGP" && g_state.driver("zenith_driverfirst")->name == "Sonny Hayes",
+          "with their own names");
+    check(!g_state.team("konnersport")->active && !g_state.observer, "Konnersport isn't there, and the market is a driver career's");
+    check(g_state.driver("zenith_driversecond") && g_state.driver("zenith_driversecond")->team.empty(), "Pearce, whose car he has, is without a seat");
+    int bad = 0;
+    std::string first;
+    for (int r = 1; r <= 5; ++r) {
+        c.weekend();
+        if (std::string d = grid_difference(c); !d.empty() && !bad++)
+            first = "round " + std::to_string(r) + ": " + d;
+    }
+    check(bad == 0 && at("zenith_25", "zenith_driverfirst"), "five GPs on, the market's grid is the game's" + (bad ? " (" + first + ")" : std::string()));
+    check(player_starts() == 5, "his five races count: " + std::to_string(player_starts()));
+    {
+        // the career as 1.4.0 left it: his own team, Hayes his protected team-mate, no APXGP
+        std::lock_guard lock(g_lock);
+        std::erase_if(g_state.teams, [](const ss::Team &t) { return t.id == "zenith_25"; });
+        g_state.drivers.erase("zenith_driversecond");
+        ss::Driver &hayes = g_state.drivers["zenith_driverfirst"];
+        hayes.team.clear();
+        hayes.home.clear();
+        hayes.seat = -1;
+        g_state.slot_team.clear();
+        g_state.player_team.clear();
+        g_state.own_mate = "zenith_driverfirst";
+    }
+    c.weekend(false);
+    check(at("zenith_25", "zenith_driverfirst"), "a career 1.4.0 took for a team of his own is put right at the next Team HQ");
+    c.game_save();
+    c.unload();
+    c.load();
+    c.enter_hub();
+    g.frames(2.5);
+    check(at("zenith_25", "zenith_driverfirst"), "and stays so after a load");
+    c.unload();
+
+    Career nobody(g, baseline, "f1_career_2025", "f1_career_2025.driver_career:{apxgp-later}", "");
+    nobody.drives_for_eleventh(154, static_cast<uint32_t>(baseline["drivers"]["jak_crawford"]["stat"].as_int()));
+    nobody.load();
+    nobody.enter_hub();
+    g.frames(2.5);
+    check(at("zenith_25", "jak_crawford"), "met with neither of its drivers: the game's own team id says it is APXGP");
+    nobody.unload();
+
+    Career shared(g, baseline, "f1_career_2025", "f1_career_2025.driver_career:{konnersport}", "");
+    shared.drives_for_eleventh(104, 102);
+    shared.load();
+    shared.enter_hub();
+    g.frames(2.5);
+    check(at("konnersport", "aiden_jackson"), "a driver career at Konnersport, in the custom team's slot: Konnersport too");
+    shared.unload();
+
+    Career own(g, baseline, "f1_career_2025", "f1_career_2025.my_team:{apxgp-icon}", "", SWOFTY_CAREER_MY_TEAM);
+    own.drives_for_eleventh(154, 170); // the game's own "APXGP" icon team
+    own.load();
+    own.enter_hub();
+    g.frames(2.5);
+    check(g_state.observer && g_state.player_team.empty() && g_own_team_name == "My Team" && !g_state.team("zenith_25"),
+          "My Team with the game's APXGP is still a team of his own");
+    own.unload();
     end();
 }
 
@@ -7261,6 +7401,7 @@ int main(int argc, char **argv)
     followed_teams(g, baseline);
     // 1.2.3
     restored_backup(g, baseline);
+    drives_for_apxgp(g, baseline);
     seat_audit(g, baseline);
     my_team_from_telemetry(g, baseline);
     roster_recovery(g, baseline);

@@ -1,3 +1,10 @@
+# 1.4.1
+
+Fixed
+- **Driving for APXGP, you were shown in "My Team".** Silly Season didn't know the team, so a driver career there had no market of its own: your team was called My Team. Now it is APXGP, with your team-mate, your boss and your contract offers. The same goes for a driver career at Konnersport.
+- **APXGP is part of the market** in 2025 careers that have it, as Konnersport is: its seats are planned, Sonny Hayes and Joshua Pearce can move, and other drivers can sign for it. Where it races in the same slot of the game as Konnersport, the two are told apart by their drivers.
+- **Careers already started are put right** at the next Team HQ. If Silly Season had called the team Konnersport, its season, its deals and its stories become APXGP's. Aiden Jackson and Callie Mayer, who were free agents there, stay on the market of those careers only.
+
 # 1.4.0
 
 Your career is part of the market now. Until this version teams could want you and nothing came of it.

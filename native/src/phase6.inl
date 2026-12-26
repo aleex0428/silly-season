@@ -11,7 +11,7 @@ std::vector<const Team *> academy_teams(const State &st)
 {
     std::vector<const Team *> out;
     for (const Team &t : st.teams)
-        if (t.active && !t.family.empty() && t.family != "konnersport" && lead_team(st, t) == &t &&
+        if (t.active && !t.family.empty() && t.family != "konnersport" && t.family != "apxgp" && lead_team(st, t) == &t &&
             std::none_of(out.begin(), out.end(), [&](const Team *x) { return x->family == t.family; }))
             out.push_back(&t);
     return out;

@@ -742,6 +742,8 @@ static Team team_from(const std::string &label, const Value &tv, uint64_t seed)
     return t;
 }
 
+static bool second_of_slot(const Value &baseline, const std::string &group, const std::string &id);
+
 bool init(State &st, const Value &baseline, std::string_view group, uint64_t seed, std::string *error)
 {
     const Value &career = baseline["careers"][group];
@@ -759,7 +761,7 @@ bool init(State &st, const Value &baseline, std::string_view group, uint64_t see
     std::set<std::string> wanted;
     if (const json::Object *grid = career["grid"].if_object())
         for (const auto &[team, pair] : *grid)
-            for (int k = 0; k < 2; ++k)
+            for (int k = 0; k < 2 && !second_of_slot(baseline, st.group, std::string(team)); ++k)
                 wanted.insert(std::string(pair[k].as_string()));
     if (const json::Array *pool = career["pool"].if_array())
         for (const Value &id : *pool)
@@ -770,6 +772,8 @@ bool init(State &st, const Value &baseline, std::string_view group, uint64_t see
 
     if (const json::Object *grid = career["grid"].if_object())
         for (const auto &[label, pair] : *grid) {
+            if (second_of_slot(baseline, st.group, std::string(label)))
+                continue; // it joins when the game shows it (meet_slot)
             st.teams.push_back(team_from(std::string(label), baseline["teams"][label], st.seed));
             Team &placed = st.teams.back();
             if (!placed.active)
@@ -809,8 +813,202 @@ bool init(State &st, const Value &baseline, std::string_view group, uint64_t see
     return true;
 }
 
+// ---------------------------------------------------------------------------------------------------
+// The slot Konnersport and APXGP share
+
+std::string slot_team(const State &st, int stat)
+{
+    const Team *first = nullptr, *now = nullptr;
+    for (const Team &t : st.teams) {
+        if (!t.optional || t.stat != stat)
+            continue;
+        if (t.id == st.slot_team)
+            return t.id;
+        if (!first)
+            first = &t;
+        if (!now && t.active)
+            now = &t;
+    }
+    return now ? now->id : first ? first->id : std::string();
+}
+
+// Two teams of the baseline can share a slot: the first (Konnersport) is in every 2025 market, waiting; the other (APXGP)
+// joins only when the game shows its drivers, so a career without it draws exactly what it drew before APXGP was known
+static bool second_of_slot(const Value &baseline, const std::string &group, const std::string &id)
+{
+    const Value &team = baseline["teams"][id];
+    if (!team["optional"].as_bool())
+        return false;
+    if (const json::Object *grid = baseline["careers"][group]["grid"].if_object())
+        for (const auto &[label, pair] : *grid) {
+            if (label == id)
+                return false;
+            const Value &other = baseline["teams"][label];
+            if (other["optional"].as_bool() && other["stat"].as_int(0) == team["stat"].as_int(-1))
+                return true;
+        }
+    return false;
+}
+
+// a team of the baseline this career doesn't have, with its drivers: it waits until the game shows it
+static void add_team(State &st, const Value &baseline, const std::string &id)
+{
+    const Value &pair = baseline["careers"][st.group]["grid"][id];
+    Team t = team_from(id, baseline["teams"][id], st.seed);
+    t.active = false;
+    t.strategy = pick_strategy(st, t);
+    st.teams.push_back(t);
+    for (int k = 0; k < 2; ++k) {
+        std::string who(pair[k].as_string());
+        if (!st.driver(who) && !who.empty())
+            st.drivers.emplace(who, driver_from(who, baseline["drivers"][who]));
+    }
+}
+
+void meet_slot(State &st, const Value &baseline, const std::vector<int> &shown, const std::string &named)
+{
+    const json::Object *grid = baseline["careers"][st.group]["grid"].if_object();
+    if (!grid)
+        return;
+    auto cars = [&](const Value &pair) { // of the cars shown, how many the team's own drivers race
+        int n = 0;
+        for (int k = 0; k < 2; ++k)
+            if (std::string who(pair[k].as_string()); !who.empty())
+                n += static_cast<int>(std::count(shown.begin(), shown.end(), static_cast<int>(baseline["drivers"][who]["stat"].as_int(-1))));
+        return n;
+    };
+    for (const auto &[label, pair] : *grid) {
+        const std::string id(label);
+        if (!second_of_slot(baseline, st.group, id))
+            continue;
+        std::string first; // whose slot it is
+        for (const auto &[other, x] : *grid)
+            if (first.empty() && baseline["teams"][other]["optional"].as_bool() &&
+                baseline["teams"][other]["stat"].as_int(0) == baseline["teams"][id]["stat"].as_int(-1))
+                first = std::string(other);
+        const int here = cars(pair), there = cars(baseline["careers"][st.group]["grid"][first]);
+        if (!st.team(id) && (here > 0 || named == id)) {
+            add_team(st, baseline, id);
+            ensure_principals(st);
+            for (int k = 0; k < 2; ++k)
+                if (Driver *d = st.driver(std::string(pair[k].as_string()))) {
+                    if (d->home.empty())
+                        d->home = id;
+                    d->contract = std::max(d->contract, static_cast<int>(baseline["careers"][st.group]["contracts"][d->id].as_int(st.year + 1)));
+                    draw_traits(st.seed, st.year, *d);
+                }
+        }
+        // once told it stays: a driver of the other team in one of its cars (an edited line-up) doesn't change it; both do
+        if (named == id || named == first)
+            st.slot_team = named;
+        else if (st.slot_team.empty() && here + there > 0)
+            st.slot_team = here > there ? id : first;
+        else if (st.slot_team == first && here >= 2 && there == 0)
+            st.slot_team = id;
+        else if (st.slot_team == id && there >= 2 && here == 0)
+            st.slot_team = first;
+    }
+}
+
+// `from` as a word of its own (a team's id is part of other ids: "arron_barnes_konnersport") or as plain text
+static std::string swapped(const std::string &s, const std::string &from, const std::string &to, bool word)
+{
+    auto part = [](char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_' || c == '-'; };
+    std::string out;
+    size_t at = 0;
+    for (size_t hit; !from.empty() && (hit = s.find(from, at)) != std::string::npos; at = hit + from.size()) {
+        const size_t end = hit + from.size();
+        const bool whole = (hit == 0 || !part(s[hit - 1])) && (end == s.size() || !part(s[end]));
+        out.append(s, at, hit - at);
+        out += word && !whole ? from : to;
+    }
+    return out.append(s, at, std::string::npos);
+}
+
+static Value renamed(const Value &v, const std::function<std::string(const std::string &)> &fix)
+{
+    if (v.is_string())
+        return Value(fix(std::string(v.as_string())));
+    if (const json::Array *a = v.if_array()) {
+        Value out = Value::array();
+        for (const Value &x : *a)
+            out.push_back(renamed(x, fix));
+        return out;
+    }
+    if (const json::Object *o = v.if_object()) {
+        Value out = Value::object();
+        for (const auto &[key, x] : *o)
+            out[fix(std::string(key))] = renamed(x, fix);
+        return out;
+    }
+    return v;
+}
+
+// 1.4.0 and before knew Konnersport only: a career with APXGP, in the same slot of the game, had its season under
+// Konnersport's name. Its drivers say it: the team, all it did and every story about it are APXGP's.
+static void mend_slot(State &st, const Value &baseline)
+{
+    if (!st.slot_team.empty() || st.real)
+        return;
+    const json::Object *grid = baseline["careers"][st.group]["grid"].if_object();
+    if (!grid)
+        return;
+    auto races_for = [&](const Team &t, const Value &pair) {
+        return std::any_of(t.seats.begin(), t.seats.end(), [&](const std::string &who) {
+            return !who.empty() && (who == pair[0].as_string() || who == pair[1].as_string());
+        });
+    };
+    for (const Team &t : st.teams) {
+        const Value &pair = baseline["careers"][st.group]["grid"][t.id];
+        if (!t.optional || !t.active || !pair.is_array() || races_for(t, pair))
+            continue;
+        for (const auto &[label, other] : *grid) {
+            const std::string id(label);
+            const Value &row = baseline["teams"][id];
+            if (id == t.id || !row["optional"].as_bool() || static_cast<int>(row["stat"].as_int(0)) != t.stat || !races_for(t, other))
+                continue;
+            const std::string was = t.id, name(row["name"].as_string()), first(baseline["teams"][was]["name"].as_string());
+            const std::string shown = t.name; // the game's own text for it, when it was read
+            State kept = st; // `t` belongs to st: nothing of it is used from here on
+            std::erase_if(kept.teams, [&](const Team &x) { return x.id == id; });
+            const Value v = renamed(to_json(kept), [&](const std::string &s) {
+                std::string out = swapped(s, was, id, true);
+                for (const std::string &n : {shown, first}) {
+                    out = swapped(out, n, name, false);
+                    out = swapped(out, text::upper(n), text::upper(name), false);
+                }
+                return out;
+            });
+            State out;
+            if (!from_json(out, v))
+                return;
+            // what a save doesn't hold
+            out.legacy_news = st.legacy_news;
+            out.view_lang = st.view_lang;
+            out.local_lang = st.local_lang;
+            out.player_name = st.player_name;
+            out.protected_ids = st.protected_ids;
+            for (Team &x : out.teams)
+                if (x.id == id) {
+                    x.name = name;
+                    x.code = std::string(row["code"].as_string());
+                    x.family = std::string(row["family"].as_string(id));
+                    x.colour = static_cast<uint32_t>(row["colour"].as_int(0x808080));
+                }
+            for (auto &[who, d] : out.drivers)
+                if (d.home == id) // Konnersport's own drivers, free agents of this career until now: they stay so
+                    d.home = std::string(baseline["drivers"][who]["home"].as_string()) == id ? id : std::string();
+            out.slot_team = id;
+            out.slot_mended = true;
+            st = std::move(out);
+            return;
+        }
+    }
+}
+
 void refresh_from_baseline(State &st, const Value &baseline)
 {
+    mend_slot(st, baseline);
     const Value &career = baseline["careers"][st.group];
     if (const json::Array *pool = career["pool"].if_array())
         for (const Value &v : *pool) {
@@ -821,21 +1019,13 @@ void refresh_from_baseline(State &st, const Value &baseline)
     // a team the baseline added after the career began (Konnersport): it waits until the game shows it
     if (const json::Object *grid = career["grid"].if_object())
         for (const auto &[label, pair] : *grid)
-            if (!st.team(label)) {
-                Team t = team_from(std::string(label), baseline["teams"][label], st.seed);
-                t.active = false;
-                t.strategy = pick_strategy(st, t);
-                st.teams.push_back(t);
-                for (int k = 0; k < 2; ++k) {
-                    std::string id(pair[k].as_string());
-                    if (!st.driver(id) && !id.empty())
-                        st.drivers.emplace(id, driver_from(id, baseline["drivers"][id]));
-                }
-            }
+            if (!st.team(label) && !second_of_slot(baseline, st.group, std::string(label)))
+                add_team(st, baseline, std::string(label));
     for (auto &[id, d] : st.drivers) {
         const Value &b = baseline["drivers"][id];
         if (d.home.empty() && !d.regen)
-            d.home = std::string(b["home"].as_string());
+            if (std::string home(b["home"].as_string()); !st.slot_mended || home == st.slot_team)
+                d.home = std::move(home);
         draw_traits(st.seed, st.year, d);
         if (d.reserve_of.empty() && !d.regen)
             d.reserve_of = std::string(career["reserves"][id].as_string());
@@ -4267,6 +4457,8 @@ Value to_json(const State &st)
     v["rng"] = std::to_string(st.rng);
     v["player"] = st.player;
     v["player_team"] = st.player_team;
+    put(v, "slot_team", st.slot_team);
+    put(v, "slot_mended", st.slot_mended);
     v["retirements_drawn"] = st.retirements_drawn;
     v["midseason_moves"] = st.midseason_moves;
     v["midseason_done"] = st.midseason_done;
@@ -4644,6 +4836,8 @@ bool from_json(State &st, const Value &v)
         out.counted[out.season_index] = marks;
     }
     out.track_rounds = static_cast<int>(v["track_rounds"].as_int(0));
+    out.slot_team = std::string(v["slot_team"].as_string());
+    out.slot_mended = v["slot_mended"].as_bool();
     out.last_meeting = static_cast<uint32_t>(v["last_meeting"].as_int(0));
     out.seed = u64_of(v["seed"], 1);
     if (!out.seed)

@@ -1172,7 +1172,11 @@ void begin_market(const std::string &group, const std::string &id, bool fresh)
         log("[silly-season] career %s (%s): new market for %d, %zu drivers, %zu teams", id.c_str(), group.c_str(),
             g_state.year, g_state.drivers.size(), g_state.teams.size());
     } else {
+        const bool mended = g_state.slot_mended;
         ss::refresh_from_baseline(g_state, g_baseline);
+        if (g_state.slot_mended && !mended)
+            log("[silly-season] career %s: the team the market took for Konnersport is %s; its season and stories are its own now",
+                id.c_str(), g_state.slot_team.c_str());
     }
     g_state.career = id;
     g_state.group = group;
@@ -1530,13 +1534,36 @@ std::string team_by_stat(uint32_t stat)
             if (ops->team_stat(("game/" + t.id).c_str(), &live) == SWOFTY_ASSET_OK)
                 s = live;
         }
-        // an optional team (Konnersport) races in the custom team's slot: its rows carry the baseline's stat
-        if (s == stat || (t.optional && static_cast<uint32_t>(t.stat) == stat))
+        // an optional team (Konnersport, APXGP) races in the custom team's slot: its rows carry the baseline's stat
+        if (t.optional && static_cast<uint32_t>(t.stat) == stat)
+            return ss::slot_team(g_state, t.stat);
+        if (s == stat)
             return t.id;
     }
     return {};
 }
 
+
+// a team of the baseline that this career's market may not have yet (APXGP), by the game's own stat id for it
+std::string baseline_team_of(uint32_t stat)
+{
+    const SwoftyCareerOps *ops = career::ops();
+    const json::Object *grid = std::as_const(g_baseline)["careers"][g_state.group]["grid"].if_object();
+    if (!grid || !ops || ops->version < 7 || !ops->team_stat)
+        return {};
+    for (const auto &[label, pair] : *grid)
+        if (uint32_t live = 0; std::as_const(g_baseline)["teams"][label]["optional"].as_bool() &&
+                               ops->team_stat(("game/" + label).c_str(), &live) == SWOFTY_ASSET_OK && live == stat)
+            return label;
+    return {};
+}
+
+// a driver career, as the game says it: the player drives for a team of the game, never for one of his own (My Team)
+bool driver_career()
+{
+    career::State cs{};
+    return !g_state.observer && career::state(&cs) == career::Result::ok && cs.loaded && cs.mode == SWOFTY_CAREER_DRIVER;
+}
 
 std::string known_driver(uint32_t stat); // the real grid's lookup (below)
 uint32_t g_player_stat = 0;               // the human's driver stat id, from the rows or the career state (0: not known)
@@ -1556,7 +1583,7 @@ void sync_player()
     std::string team = team_by_stat(team_stat);
     if (team.empty())
         team = team_by_stat(cs.player_team);
-    if (const ss::Team *x = g_state.team(team); x && x->optional)
+    if (const ss::Team *x = g_state.team(team); x && x->optional && cs.mode != SWOFTY_CAREER_DRIVER)
         team.clear(); // the player's own My Team team sits in the custom slot, as Konnersport does
     std::string driver = kind ? std::string() : known_driver(driver_stat); // a created driver is no stock driver
     g_player_stat = driver_stat;
@@ -1939,7 +1966,8 @@ std::string driver_for_stat(uint32_t stat)
         if (!g_state.driver(id)) {
             ss::Driver d;
             d.id = id;
-            d.name = label.empty() ? "Driver " + std::to_string(stat) : name_from_label(label);
+            const std::string known(std::as_const(g_baseline)["drivers"][id]["name"].as_string()); // APXGP's, in a career without it
+            d.name = label.empty() ? "Driver " + std::to_string(stat) : !known.empty() ? known : name_from_label(label);
             d.kind = "f1";
             d.stat = static_cast<int>(stat);
             d.born = g_state.year - 27;
@@ -2079,8 +2107,32 @@ bool sync_real_grid()
         for (const RealSeat &s : seats)
             if (!own_team && g_my_team_cars.count(s.driver))
                 own_team = s.team;
+    // the eleventh team: its drivers say whether it is Konnersport or APXGP (the player's own team can use that slot too)
+    // In a driver career he can drive for that team himself (a player's report, 26 Dec: APXGP shown as "My Team")
+    if (!g_real_career) {
+        const bool hired = have_human && driver_career();
+        std::vector<int> eleventh;
+        std::string named;
+        for (const RealSeat &s : seats)
+            if (hired || (!s.human && (!own_team || s.team != own_team)))
+                if (const ss::Team *t = g_state.team(team_by_stat(s.team)); !t || t->optional) {
+                    if (!s.human)
+                        eleventh.push_back(static_cast<int>(s.driver));
+                    if (named.empty())
+                        named = baseline_team_of(s.team);
+                }
+        const std::string was = g_state.slot_team;
+        if (!eleventh.empty() || !named.empty())
+            ss::meet_slot(g_state, g_baseline, eleventh, named);
+        if (const ss::Team *t = hired ? g_state.team(team_by_stat(human_team)) : nullptr; t && t->optional)
+            own_team = 0; // a team of the game he drives for
+        if (g_state.slot_team != was) {
+            g_identity_language.reset(); // its names as the game writes them
+            log("[silly-season] real grid: the eleventh team is %s, as its drivers say", g_state.slot_team.c_str());
+        }
+    }
     std::string own_mate;
-    std::vector<std::string> elsewhere; // drivers of teams Silly Season doesn't know (Konnersport, another addon's)
+    std::vector<std::string> elsewhere; // drivers of teams Silly Season doesn't know (another addon's)
     std::vector<ss::GridCar> cars;
     std::vector<std::string> moved;
     size_t unknown_teams = 0;
@@ -4998,6 +5050,8 @@ bool restore_snapshot(int season, int round_done)
     g_state.career = id;
     g_state.group = group;
     g_state.observer = observer;
+    if (!g_real_career) // a copy an older version wrote: what a load mends (APXGP taken for Konnersport)
+        ss::refresh_from_baseline(g_state, g_baseline);
     for (auto it = list.begin(); it != list.end();) {
         if (it->season > season || (it->season == season && it->round > kept_round)) {
             storage::remove(it->path);

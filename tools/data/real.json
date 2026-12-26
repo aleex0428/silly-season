@@ -176,6 +176,13 @@
    "performance": 64,
    "family": "konnersport",
    "patience": 0.45
+  },
+  "zenith_25": {
+   "name": "APXGP",
+   "prestige": 53,
+   "performance": 62,
+   "family": "apxgp",
+   "patience": 0.45
   }
  },
  "optional_teams": {
@@ -184,16 +191,26 @@
    "konnersport": [
     "aiden_jackson",
     "callie_mayer"
+   ],
+   "zenith_25": [
+    "zenith_driverfirst",
+    "zenith_driversecond"
    ]
   }
  },
  "team_stat": {
-  "_note": "A team's stat id when the game races it under another one (Konnersport in the custom team's slot, 104).",
-  "konnersport": 104
+  "_note": "A team's stat id when the game races it under another one (Konnersport and APXGP in the custom team's slot, 104: a career has one of them, told by its drivers).",
+  "konnersport": 104,
+  "zenith_25": 104
  },
  "team_code": {
   "_note": "A team's three-letter code when the database has none.",
-  "konnersport": "KON"
+  "konnersport": "KON",
+  "zenith_25": "APX"
+ },
+ "seasons": {
+  "_note": "F1 seasons behind a driver when the database says none (Sonny Hayes raced in the nineties: he is no rookie).",
+  "zenith_driverfirst": 3
  },
  "academy": {
   "_note": "Junior academies, driver -> family. A family's teams prefer their own juniors.",
@@ -323,6 +340,8 @@
   "2025": {
    "aiden_jackson": 2026,
    "callie_mayer": 2026,
+   "zenith_driverfirst": 2025,
+   "zenith_driversecond": 2026,
    "max_verstappen": 2028,
    "yuki_tsunoda": 2025,
    "lando_norris": 2027,
@@ -353,7 +372,9 @@
   "alex_albon": "Alex Albon",
   "nico_hulkenberg": "Nico Hülkenberg",
   "sergio_perez": "Sergio Pérez",
-  "sami_meguetounif": "Sami Meguetounif"
+  "sami_meguetounif": "Sami Meguetounif",
+  "zenith_driverfirst": "Sonny Hayes",
+  "zenith_driversecond": "Joshua Pearce"
  },
  "entrant_fix": {
   "_note": "Entrant references of a grid that are entrant labels, not driver labels.",
@@ -361,7 +382,7 @@
   "jr": "carlos_sainz-jr"
  },
  "skip": {
-  "_note": "My Team and story drivers that never race in Driver Career (Konnersport's two come in through optional_teams).",
+  "_note": "My Team and story drivers that never race in Driver Career (Konnersport's and APXGP's two come in through optional_teams).",
   "drivers": [
    "aiden_jackson",
    "arron_barnes_konnersport",

@@ -32,6 +32,7 @@ def normalise(raw):
         "academy": body("academy"),
         "junior_teams": set(raw.get("junior_teams", {}).get("teams", [])),
         "born": body("born"),
+        "seasons": body("seasons"),
         "contracts": {int(y): d for y, d in body("contracts").items()},
         "name_fix": body("name_fix"),
         "entrant_fix": body("entrant_fix"),
@@ -161,7 +162,7 @@ def build(db, real):
         if born <= 1900:
             born = int(jitter(label + "born", 1999, 2006))
         d.update({"name": name_of(label), "nat": row.get("nationality") or "", "stat": int(row["stat_id"]),
-                  "born": born, "seasons": int(row.get("f1_seasons_completed") or 0),
+                  "born": born, "seasons": real["seasons"].get(label) or int(row.get("f1_seasons_completed") or 0),
                   "academy": real["academy"].get(label, ""), "initials": row.get("initials") or "",
                   "female": (row.get("head") or "").startswith("female")})
         first, last = row.get("first_name"), row.get("last_name")

@@ -297,6 +297,10 @@ struct State {
     uint64_t rng = 1;
     std::string player;     // the player's driver label, if known
     std::string player_team;
+    // Konnersport and APXGP race in one slot of the game, and a career has one of them: which, once its drivers said it.
+    // slot_mended: 1.4.0 and before took this career's APXGP for Konnersport; the other team's drivers stay on the market
+    std::string slot_team;
+    bool slot_mended = false;
     std::string player_name; // how texts name the player ("Tú", "You"); set by the plugin, not saved
     std::string view_lang = "en";  // the language news and press are shown in (localize); not saved
     // 1.2.6: the language stories are written in besides English (their *_es texts): the table text::lang_of finds
@@ -558,6 +562,14 @@ struct GridCar {
     int seat = -1;
 };
 void sync_grid(State &st, const std::vector<GridCar> &cars);
+
+// The eleventh team of a 2025 career: the teams that wait for the game to show them can share its slot (one stat id).
+// The one this career has: what its drivers said, else the one on the grid now, else the first; "" when none has it.
+std::string slot_team(const State &st, int stat);
+// The cars (drivers' stat ids) the game shows for that slot or for teams the market can't tell: a team's own drivers say
+// which of them it is, and that stays when they leave. APXGP joins the market here, the first time its drivers show.
+// named: the team whose own stat id the rows carry, "" when they carry the shared slot's: no driver is needed then
+void meet_slot(State &st, const Value &baseline, const std::vector<int> &shown, const std::string &named = {});
 
 // A rating the game reported for this career (0 experience, 1 racecraft, 2 awareness, 3 pace).
 void observe_rating(State &st, std::string_view driver, int stat, float value, bool growth = true); // growth: Settings::talent_growth

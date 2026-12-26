@@ -128,7 +128,8 @@ static void race(State &st, Lcg &rng)
 // refuse: the game takes only some drivers for a seat (race drivers and the pool's free agents, as the plugin reads the
 // career's rows), and turns down half the mid-season changes anyway: the market must undo them
 static int run(const Value &baseline, int seasons, Intensity in, bool legends, bool results, bool quiet, uint64_t seed,
-               const char *group = "f1_career_2026", bool konnersport = false, bool blocks_off = false, bool refuse = false)
+               const char *group = "f1_career_2026", bool konnersport = false, bool blocks_off = false, bool refuse = false,
+               bool apxgp = false)
 {
     Settings s = shipped();
     if (blocks_off) { // the options that turn phase 3's and phase 5's blocks off
@@ -157,6 +158,11 @@ static int run(const Value &baseline, int seasons, Intensity in, bool legends, b
     if (konnersport) // the game shows the eleventh team
         for (const char *who : {"aiden_jackson", "callie_mayer"})
             cars.push_back({who, "konnersport", false});
+    if (apxgp) // or the other one that can have its place
+        meet_slot(st, baseline, {170, 171});
+    if (apxgp)
+        for (const char *who : {"zenith_driverfirst", "zenith_driversecond"})
+            cars.push_back({who, "zenith_25", false});
     sync_grid(st, cars);
     // another addon's drivers in the career's lists (More Driver Models): free agents of the market
     std::vector<GameDriver> extra;
@@ -183,6 +189,9 @@ static int run(const Value &baseline, int seasons, Intensity in, bool legends, b
     CHECK(st.player == "player_custom" && st.player_team == aston, "player not seen");
     if (const Team *kon = st.team("konnersport"))
         CHECK(kon->active == konnersport, "Konnersport is %s but the game %s it", kon->active ? "in" : "out", konnersport ? "shows" : "doesn't show");
+    const Team *apx = st.team("zenith_25");
+    CHECK((apx && apx->active) == apxgp, "APXGP is %s but the game %s it", apx ? "in" : "out", apxgp ? "shows" : "doesn't show");
+    CHECK(apxgp || !st.driver("zenith_driverfirst"), "APXGP's drivers are in a market without the team");
     check_grid(st, "start");
 
     Lcg rng{seed * 7 + 3};
@@ -1684,6 +1693,10 @@ int main(int argc, char **argv)
     std::printf("1.2.0: mail rounds with a principal's letter %d, grid mails with the player's season %d\n", g_letters, g_season_mails);
     CHECK(g_letters > 0, "no team principal ever writes to the player");
     CHECK(g_season_mails > 0, "the grid mail never sums up the player's season");
+    // 2025 careers with APXGP as the eleventh team (last: the counts above are the same with and without it)
+    for (uint64_t seed = 1; seed <= 6; ++seed)
+        run(baseline, seasons, seed % 3 == 0 ? Intensity::chaos : Intensity::lively, false, true, true, seed * 13, "f1_career_2025", false, false,
+            seed == 4, true);
     std::printf(failures ? "\n%d check(s) FAILED\n" : "\nall checks passed\n", failures);
     return failures ? 1 : 0;
 }

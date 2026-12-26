@@ -105,6 +105,154 @@ int main(int argc, char **argv)
         check(shown, "the hub shows it");
     }
 
+    // the baseline grid with these two in the cars of a slot, as the game's rows would show them
+    auto with_eleventh = [](const char *first, const char *second, uint32_t slot) {
+        fake::rows.clear();
+        for (const ss::Team &t : g_state.teams)
+            for (int k = 0; k < 2 && !t.optional; ++k)
+                if (const ss::Driver *d = g_state.driver(t.seats[static_cast<size_t>(k)]))
+                    fake::add_row(static_cast<uint32_t>(d->stat), static_cast<uint32_t>(t.stat), k, d->id == "lewis_hamilton");
+        for (int k = 0; k < 2; ++k)
+            fake::add_row(static_cast<uint32_t>(std::as_const(g_baseline)["drivers"][k ? second : first]["stat"].as_int()), slot, k, false);
+        fake::publish();
+        return sync_real_grid();
+    };
+    auto in_hub = [](const char *team) {
+        ss::Settings s;
+        update_overlay(s);
+        return std::any_of(g_ov.grid.begin(), g_ov.grid.end(), [&](const UiTeam &t) { return t.name == team; });
+    };
+    {
+        const ss::State kept = g_state;
+        auto fresh = [&] {
+            g_state = ss::State{};
+            ss::init(g_state, baseline, "f1_career_2025", 42, nullptr);
+        };
+        std::printf("the eleventh team is APXGP: the same slot, told by its drivers\n");
+        fresh();
+        check(!g_state.team("zenith_25") && !g_state.driver("zenith_driverfirst"), "APXGP isn't in a market the game doesn't show it to");
+        check(!in_hub("APXGP"), "and isn't shown");
+        check(with_eleventh("zenith_driverfirst", "zenith_driversecond", 104), "the rows are read");
+        {
+            const ss::Team *apx = g_state.team("zenith_25");
+            check(apx && apx->active && apx->seats[0] == "zenith_driverfirst" && apx->seats[1] == "zenith_driversecond",
+                  "APXGP is in this career with Hayes and Pearce");
+            check(!g_state.team("konnersport")->active, "Konnersport isn't");
+            check(!g_state.shielded("zenith_driversecond") && g_state.shielded("aiden_jackson") && g_state.shielded("callie_mayer"),
+                  "Hayes and Pearce are in the market; Jackson and Mayer aren't");
+            check(g_row_team_stat["zenith_25"] == 104 && !g_row_team_stat.count("konnersport"), "its seats are written to slot 104");
+            check(in_hub("APXGP") && !in_hub("Konnersport"), "the hub shows APXGP, not Konnersport");
+        }
+        std::printf("APXGP keeps its name when its drivers leave, and in a save\n");
+        with_eleventh("jak_crawford", "zenith_driversecond", 104);
+        check(g_state.team("zenith_25")->active && g_state.team("zenith_25")->seats[0] == "jak_crawford", "a new team-mate for Pearce");
+        with_eleventh("jak_crawford", "victor_martins", 104);
+        check(g_state.team("zenith_25")->active && !g_state.team("konnersport")->active, "with neither of them it is still APXGP");
+        {
+            ss::State back;
+            check(ss::from_json(back, ss::to_json(g_state)), "the save reads back");
+            g_state = back;
+            ss::refresh_from_baseline(g_state, baseline);
+            with_eleventh("jak_crawford", "victor_martins", 104);
+            check(g_state.team("zenith_25")->active && !g_state.team("konnersport")->active, "and it is APXGP after loading it");
+        }
+        std::printf("Konnersport is still Konnersport\n");
+        fresh();
+        with_eleventh("aiden_jackson", "callie_mayer", 104);
+        check(g_state.team("konnersport")->active && !g_state.team("zenith_25"), "Jackson and Mayer: Konnersport");
+        with_eleventh("jak_crawford", "zenith_driverfirst", 104);
+        check(g_state.team("konnersport")->active && !g_state.team("zenith_25")->active, "Hayes put in one of its cars later: still Konnersport");
+        fresh();
+        with_eleventh("jak_crawford", "victor_martins", 104);
+        check(g_state.team("konnersport")->active && !g_state.team("zenith_25"), "nobody's drivers: Konnersport, as before");
+        std::printf("APXGP in a slot of its own\n");
+        fresh();
+        {
+            static SwoftyCareerOps own_slot{};
+            own_slot.version = SWOFTY_CAREER_OPS_VERSION;
+            own_slot.available = [] { return 1; };
+            own_slot.team_stat = [](const char *id, uint32_t *out) -> int {
+                if (std::string_view(id) != "game/zenith_25")
+                    return SWOFTY_ASSET_OK + 1;
+                *out = 154;
+                return SWOFTY_ASSET_OK;
+            };
+            swofty::career::detail::set_ops_table(&own_slot);
+            with_eleventh("zenith_driverfirst", "zenith_driversecond", 154);
+            swofty::career::detail::set_ops_table(nullptr);
+            check(g_state.team("zenith_25") && g_state.team("zenith_25")->active && !g_state.team("konnersport")->active &&
+                      g_row_team_stat["zenith_25"] == 154,
+                  "it is told from its drivers there too, and its seats are written there");
+        }
+
+        std::printf("a career 1.4.0 saved, with APXGP taken for Konnersport\n");
+        {
+            // what 1.4.0 left: Hayes and Pearce, whom it didn't know, in Konnersport's seats
+            ss::Value old_base = baseline;
+            old_base["careers"]["f1_career_2025"]["grid"].if_object()->erase("zenith_25");
+            old_base["teams"].if_object()->erase("zenith_25");
+            old_base["drivers"].if_object()->erase("zenith_driverfirst");
+            old_base["drivers"].if_object()->erase("zenith_driversecond");
+            ss::State old;
+            check(ss::init(old, old_base, "f1_career_2025", 42, nullptr) && !old.team("zenith_25"), "the old market doesn't know APXGP");
+            std::vector<ss::GridCar> cars;
+            for (const ss::Team &t : old.teams)
+                for (int k = 0; k < 2 && !t.optional; ++k)
+                    cars.push_back({t.seats[static_cast<size_t>(k)], t.id, t.seats[static_cast<size_t>(k)] == "lewis_hamilton", k});
+            for (int k = 0; k < 2; ++k) {
+                ss::Driver d;
+                d.id = k ? "zenith_driversecond" : "zenith_driverfirst";
+                d.name = k ? "Joshua Pearce" : "Sonny Hayes";
+                d.kind = "f1";
+                d.stat = k ? 171 : 170;
+                d.born = k ? 1999 : 1971;
+                old.drivers.emplace(d.id, d);
+                cars.push_back({d.id, "konnersport", false, k});
+            }
+            ss::sync_grid(old, cars);
+            ss::Settings s;
+            ss::season_preview(old, s);
+            for (int r = 1; r <= 12; ++r)
+                ss::complete_round(old, s, r, 24);
+            const int points = old.team("konnersport")->points;
+            const std::string before = ss::dump_save(ss::to_json(old));
+            check(before.find("Konnersport") != std::string::npos, "its news speak of Konnersport");
+            ss::from_json(g_state, ss::to_json(old));
+            ss::refresh_from_baseline(g_state, baseline);
+            const ss::Team *apx = g_state.team("zenith_25"), *kon = g_state.team("konnersport");
+            check(apx && apx->active && apx->name == "APXGP" && apx->family == "apxgp" && apx->points == points,
+                  "the team is APXGP now, with its season");
+            check(kon && !kon->active && kon->name == "Konnersport" && kon->seats[0].empty() && kon->seats[1].empty(), "Konnersport waits off the grid");
+            check(g_state.driver("zenith_driverfirst")->team == "zenith_25" && g_state.driver("zenith_driversecond")->team == "zenith_25",
+                  "Hayes and Pearce race for it");
+            bool told = false;
+            for (const ss::NewsItem &n : g_state.news)
+                for (const std::string &x : {n.title, n.body, n.title_en, n.body_en, n.title_es, n.body_es, n.from, n.to})
+                    told = told || x.find("onnersport") != std::string::npos || x.find("KONNERSPORT") != std::string::npos;
+            check(!told, "no news of this career names Konnersport");
+            check(!g_state.shielded("aiden_jackson"), "Jackson, on the market until now, stays on it");
+            const std::string once = ss::dump_save(ss::to_json(g_state));
+            ss::State again;
+            ss::from_json(again, ss::to_json(g_state));
+            ss::refresh_from_baseline(again, baseline);
+            check(ss::dump_save(ss::to_json(again)) == once, "a second load changes nothing");
+            check(with_eleventh("zenith_driverfirst", "zenith_driversecond", 104) && g_state.team("zenith_25")->active &&
+                      !g_state.team("konnersport")->active,
+                  "and the game's rows agree");
+            // a real Konnersport career is left alone
+            ss::State kon_old;
+            ss::init(kon_old, old_base, "f1_career_2025", 42, nullptr);
+            cars.pop_back();
+            cars.pop_back();
+            cars.push_back({"aiden_jackson", "konnersport", false, 0});
+            cars.push_back({"callie_mayer", "konnersport", false, 1});
+            ss::sync_grid(kon_old, cars);
+            ss::refresh_from_baseline(kon_old, baseline);
+            check(kon_old.team("konnersport")->active && !kon_old.team("zenith_25"), "a Konnersport career stays one");
+        }
+        g_state = kept;
+    }
+
     std::printf("My Team in the custom team's slot: the player's own team, not Konnersport\n");
     fake::rows.clear();
     for (const ss::Team &t : g_state.teams)
