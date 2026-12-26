@@ -4,7 +4,9 @@ Added
 - **Esports drivers on the market**, a new setting (Market, on by default). Off, Leigh, Opmeer, Rasmussen, Tonizza and Blakeley leave the free agents, the reserve seats and the rumours at your next Team HQ visit, unless they already race or have signed for next season.
 
 Fixed
-- **The driver whose seat you have, still in it.** In a Progressive career, the first Team HQ visit of each real season showed the real line-up without you: Ricciardo still at Red Bull in 2014 with you in his car. It was put right only on the next visit. Now you are in your seat from the first one.
+- **Esports drivers you couldn't take off the market.** Switched off in the game's own icon settings, they were still free agents in F7. Silly Season can't read those settings, so turn off the new one above.
+- **The driver whose seat you have, still in it.** In a Progressive career, the first Team HQ visit of each real season showed him in your car: Ricciardo still at Red Bull in 2014, for example. It was put right only on the next visit.
+- **You, missing from the grid** on that same visit. Now you are in your seat from the first one.
 
 # 1.3.2
 
