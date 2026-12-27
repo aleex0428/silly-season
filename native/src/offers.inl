@@ -47,15 +47,20 @@ std::vector<std::string> settled_there(const State &st, const Team &t, bool agre
     std::vector<std::string> out;
     for (const std::string &who : t.seats) {
         const Driver *d = st.driver(who);
-        if (!d || who == st.player || d->contract <= st.year || d->retiring || d->retired || d->released || d->wants_out)
+        if (!d || who == st.player || d->contract <= st.year || d->retiring || d->retired || d->released || d->wants_out ||
+            pushed_out(st, who, t.id) || picked_elsewhere(st, who, t.id)) // HOOK manual
             continue;
         if (std::none_of(st.deals.begin(), st.deals.end(), [&](const Deal &x) { return x.driver == who && x.team != t.id && settles(x); }))
             out.push_back(who);
     }
     for (const Deal &x : st.deals)
         if (const Driver *d = st.driver(x.driver); d && x.team == t.id && settles(x) && !d->retiring && !d->retired && !d->released &&
+                                                   !pushed_out(st, x.driver, t.id) && !picked_elsewhere(st, x.driver, t.id) &&
                                                    x.driver != st.player && std::find(out.begin(), out.end(), x.driver) == out.end())
             out.push_back(x.driver);
+    for (const Pick &p : st.picks) // HOOK manual
+        if (p.team == t.id && std::find(out.begin(), out.end(), p.driver) == out.end())
+            out.push_back(p.driver);
     return out;
 }
 
@@ -100,6 +105,7 @@ float suitor_mood(const State &st, const Settings &s, const std::string &team)
     for (const Offer &o : st.me.offers)
         if (o.team == team && !o.own && o.state == "expired")
             mood -= 20.0f;
+    mood += agent_interest(st, s, team); // HOOK agent
     return mood;
 }
 
@@ -435,7 +441,7 @@ void offers_round(State &st, const Settings &s, int round, double progress, int 
         const double late = st.round_base > 0 ? static_cast<double>(st.round_base + 5) / std::max(1, st.rounds) : 0.0;
         const double to = std::max({kRenewalTo, late, caught_up ? progress : 0.0}), told = to + kNoRenewalAt - kRenewalTo;
         const bool window_ends = static_cast<double>(round + 1) / std::max(1, st.rounds) > to;
-        if (progress <= to && confidence(st, s) >= 40.0f) {
+        if (progress <= to && confidence(st, s) >= 40.0f - agent_patience(st, s)) { // HOOK agent
             Rng r = side_rng(st, 0x0ffe20fbull);
             if (window_ends || r.chance(0.28)) {
                 st.me.offers.push_back(make_offer(st, s, own, true));

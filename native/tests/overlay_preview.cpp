@@ -917,6 +917,10 @@ int main(int argc, char **argv)
         sheet::player_pages(argc > 5 ? argv[5] : "v13", lang);
         return 0;
     }
+    if (std::string(argv[2]) == "next") { // 1.4.2
+        sheet::next_pages(argc > 5 ? argv[5] : "v13", lang);
+        return 0;
+    }
     if (std::string(argv[2]) == "home") {
         sheet::pages(argc > 5 ? argv[5] : "v13", lang);
         return 0;

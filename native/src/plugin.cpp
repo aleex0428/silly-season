@@ -58,6 +58,7 @@
 #include "v13/notices_data.hpp"
 #include "v13/pages_data.hpp"
 #include "v13/player_data.hpp"
+#include "v13/next_data.hpp"
 #include "v13/queue.hpp"
 #include "v13/status.hpp"
 
@@ -131,6 +132,9 @@ int panel_key_vk() { return kPanelKeys[g_panel_key.load(std::memory_order_relaxe
 SWOFTY_SETTING(bool, offers, true);        // 1.4.0: contract offers for the player
 SWOFTY_SETTING(bool, boss, true);          // 1.4.0: his team principal: trust, goals, answers
 SWOFTY_SETTING(bool, talent_growth, true); // 1.4.0: Silly Season's own drivers develop
+SWOFTY_SETTING(bool, manual, true);        // 1.4.2: the player can say who takes a seat next season
+SWOFTY_SETTING(bool, agent, true);         // 1.4.2: his agent
+SWOFTY_SETTING(bool, yearbook, true);      // 1.4.2: the season in one picture
 SWOFTY_SETTING(bool, press_popup, true);   // a press question on screen at Team HQ, answered with 1-3
 SWOFTY_SETTING(bool, race_report, true);   // a report after each race at Team HQ
 SWOFTY_SETTING(bool, awards_show, true);   // the awards ceremony when the season closes
@@ -177,6 +181,9 @@ static ss::Settings settings()
     s.offers = offers;
     s.boss = boss;
     s.talent_growth = talent_growth;
+    s.manual = manual;
+    s.agent = agent;
+    s.yearbook = yearbook;
     s.lang = g_lang_code.load(std::memory_order_relaxed);
     if (g_real_career) {
         s.standins = false;
@@ -3512,6 +3519,10 @@ struct OverlayData {
     v13::UiPages pages;
     v13::UiOffers offers; // 1.4.0
     v13::UiBoss boss;
+    v13::UiHand hand;   // 1.4.2
+    v13::UiAgent agent;
+    std::vector<v13::UiBook> books; // the newest first
+    int book_pending = 0;           // the season whose yearbook waits (0: none)
     bool no_market = false; // a career Silly Season doesn't work with: the panel says so
     v13::UiNotices notices;   // the bell
     std::deque<UiShow> shows; // what waits to be shown
@@ -3647,6 +3658,17 @@ struct OfferRequest {
 };
 std::mutex g_offer_lock;
 OfferRequest g_offer_request;
+// 1.4.2: a seat he gives or gives back, a young driver's academy, and what he asks his agent for: asked and done the same way
+struct HandRequest {
+    enum class What { none, pick, unpick, unpick_all, academy, agent };
+    int career = -1;
+    What what = What::none;
+    std::string team, who; // who: the driver, or what the agent has to do ("leak" too)
+    int seat = 0;
+};
+std::mutex g_hand_lock;
+std::vector<HandRequest> g_hand_requests; // in the order he asked
+std::atomic<int> g_book_done{0}; // the season whose yearbook he just closed
 // 1.2.3: Roster Recovery, from F7's Seat Audit page (R, twice within 15 s): the render thread asks, the flow thread
 // rebuilds at Team HQ. (Team HQ's tab takes six rows at most, all in use.)
 std::atomic<bool> g_rebuild_request{false}, g_rebuild_armed{false};
@@ -3712,6 +3734,7 @@ GameTables game_tables(const ss::State &st, bool own_team)
 #include "v13/home_data.inl"
 #include "v13/pages_data.inl"
 #include "v13/player_data.inl"
+#include "v13/next_data.inl"
 #include "v13/notices_data.inl"
 
 int unread_shown(const ss::State &st) { return home13::unread_notices(st); }
@@ -4725,6 +4748,7 @@ void update_overlay(const ss::Settings &s) // flow thread, g_lock held
     if (o.career) {
         o.home = home13::build_home(st, s, o);
         o.pages = home13::build_pages(st, s, o);
+        home13::put_next(st, s, o); // 1.4.2
         o.before = home13::build_before(st, s, o);
         if (o.before.id == st.notices.before)
             o.before = {}; // already shown
@@ -5615,6 +5639,8 @@ void on_hub()
     s.grid_known = rows_read && g_grid_valid_now; // 1.4.0: a deal is only judged once the game says where he is
     tm.mark("session grid");
     adopt_game_pool("team hq"); // the drivers other addons put in the career's lists
+    if (!s.manual) // 1.4.2: turned off: the market decides those seats again
+        ss::drop_picks(g_state, s);
     if (int n = ss::drop_left_out(g_state, s))
         log("[silly-season] esports drivers off: %d reserve seat(s) and talk(s) of theirs dropped", n);
     refresh_game_identities();
@@ -5991,6 +6017,64 @@ void take_offer_request()
     g_notices_dirty = true; // the tab title waits for the panel to close
 }
 
+// 1.4.2: next season's seats by hand, the academies and his agent
+void do_hand_request(const HandRequest &r)
+{
+    std::lock_guard lock(g_lock);
+    if (!g_loaded || r.career != g_ov_generation.load())
+        return;
+    const ss::Settings s = settings();
+    ss::localize(g_state, s.lang);
+    const int next = g_state.next_news_id;
+    bool done = false;
+    const char *what = "";
+    switch (r.what) {
+    case HandRequest::What::pick:
+        what = "seat given";
+        done = ss::pick_seat(g_state, s, r.team, r.seat, r.who);
+        break;
+    case HandRequest::What::unpick:
+        what = "seat back to the market";
+        done = ss::unpick_seat(g_state, s, r.team, r.seat);
+        break;
+    case HandRequest::What::unpick_all:
+        what = "every seat back to the market";
+        for (const ss::Pick &p : std::vector<ss::Pick>(g_state.picks))
+            done = ss::unpick_seat(g_state, s, p.team, p.seat) || done;
+        break;
+    case HandRequest::What::academy:
+        what = "academy";
+        done = ss::move_academy(g_state, s, r.who, r.team);
+        break;
+    case HandRequest::What::agent:
+        what = "agent";
+        done = r.who == "leak" ? ss::agent_leak(g_state, s) : ss::ask_agent(g_state, s, r.who, r.team);
+        break;
+    case HandRequest::What::none: break;
+    }
+    log("[silly-season] %s: %s %d %s: %s", what, r.team.c_str(), r.seat, r.who.c_str(), done ? "done" : "not possible any more");
+    for (const ss::NewsItem &n : g_state.news) // his own doing: he knows
+        if (n.id >= next)
+            ss::notice_mark(g_state, n.id, true);
+    if (done)
+        ss::refresh_mails(g_state, s);
+    update_overlay(s); // also after a no: the page showed it as done
+    if (done) {
+        save_state("next season by hand");
+        g_notices_dirty = true;
+    }
+}
+void take_hand_request()
+{
+    std::vector<HandRequest> asked;
+    {
+        std::lock_guard hl(g_hand_lock);
+        asked.swap(g_hand_requests);
+    }
+    for (const HandRequest &r : asked)
+        do_hand_request(r);
+}
+
 // 1.3.0: what the render thread says was read or shown
 void take_notice_requests()
 {
@@ -6109,6 +6193,8 @@ void frame_tick(double dt, void *)
     }
     take_offer_request();
     tm.mark("offer answer");
+    take_hand_request();
+    tm.mark("seats, academies and agent");
     // 1.2.2: a team followed or no longer followed from Your Future
     {
         std::string team;
@@ -6133,7 +6219,7 @@ void frame_tick(double dt, void *)
         }
     }
     // the awards ceremony and the season's cover were watched: once a season each
-    for (auto [flag, field] : {std::pair{&g_awards_done, &ss::State::awards_shown}, std::pair{&g_cover_done, &ss::State::cover_shown}})
+    for (auto [flag, field] : {std::pair{&g_awards_done, &ss::State::awards_shown}, std::pair{&g_book_done, &ss::State::book_shown}, std::pair{&g_cover_done, &ss::State::cover_shown}})
         if (int year = flag->exchange(0); year > 0) {
             std::lock_guard lock(g_lock);
             if (g_loaded && g_state.*field != year) {

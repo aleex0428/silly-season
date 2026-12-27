@@ -117,10 +117,20 @@ void prospects(const Frame &f, bool f2)
     std::vector<std::string> sorts = {f.T("Potential"), f.T("Value"), f.T("Age"), f.T("Name")};
     if (f2)
         sorts.insert(sorts.begin(), f.T("Position"));
-    toolbar(f, key, 234, sorts, f2 ? std::vector<std::string>{} : std::vector<std::string>{f.T("filter|All"), f.T("Reserves"), f.T("Academies"), f.T("In other series"), f.T("Without a role")}, n, 1168);
+    const float after = toolbar(f, key, 234, sorts, f2 ? std::vector<std::string>{} : std::vector<std::string>{f.T("filter|All"), f.T("Reserves"), f.T("Academies"), f.T("In other series"), f.T("Without a role")}, n, 1168);
     if (!n) {
         nothing(f, f.T("Nothing here"), f.T("Try another filter."));
         return;
+    }
+    // 1.4.2: a young driver, to another academy
+    if (const std::string &who = rows[static_cast<size_t>(std::clamp(focus >= kRows && focus < kRows + n ? focus - kRows : l.cur, 0, n - 1))].second->id; d.hand.young.count(who)) {
+        bool hit = f.live && f.in.key_pressed('M');
+        chip(f, kChipA, after, 234, "M", f.T("Move to an academy"), hit);
+        if (hit) {
+            open_list(Choosing::academy);
+            choosing.driver_id = who;
+            return;
+        }
     }
     const float hy = 276;
     put(s, 116, hy, body(22, kSoft), f.T("Driver"), 380);
@@ -174,8 +184,21 @@ void season(const Frame &f)
     l.filter = std::clamp(l.filter, 0, static_cast<int>(years.size()) - 1);
     const int year = years[static_cast<size_t>(l.filter)];
     title(f, strf(f.T("Season %d"), year), kW - kMargin);
+    float after = kMargin;
     if (years.size() > 1)
-        toolbar(f, kSeason, 232, {}, names, -1, 0);
+        after = toolbar(f, kSeason, 232, {}, names, -1, 0);
+    if (book_of(year)) { // 1.4.2
+        bool hit = f.live && f.in.key_pressed('J');
+        chip(f, kChipA, after, 232, "J", f.T("Open the yearbook"), hit);
+        if (hit) {
+            reading = {true};
+            for (size_t i = 0; i < d.books.size(); ++i)
+                if (d.books[i].year == year)
+                    reading.at = static_cast<int>(i);
+            jumped = true;
+            return;
+        }
+    }
     // the year in figures
     static std::vector<const v13::UiPastMove *> rows;
     rows.clear();

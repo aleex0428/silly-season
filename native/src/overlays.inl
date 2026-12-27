@@ -6,7 +6,7 @@ namespace ovl {
 using Clock = std::chrono::steady_clock;
 
 // what is on screen now
-enum class Show { none, awards, cover, summary, press, band, yours, story, strip, interest, report, before };
+enum class Show { none, awards, book, cover, summary, press, band, yours, story, strip, interest, report, before };
 Show current = Show::none;
 Clock::time_point at; // since when
 
@@ -19,12 +19,13 @@ int press_shown = 0;   // the press question already shown on screen (its id)
 int report_shown = 0;  // the race report already shown (its id)
 int awards_local = 0;  // the season whose ceremony this session showed (until the flow thread saves it)
 int cover_local = 0;
+int book_local = 0; // 1.4.2
 int press_answered = -1; // the answer just picked on screen (shown for a moment)
 Clock::time_point press_answered_at;
 int generation_seen = -1; // 1.1.3: the career generation (g_ov_generation) the remembered state belongs to
 
 // it covers the screen and has the keys
-bool full() { return current == Show::awards || current == Show::cover || current == Show::summary; }
+bool full() { return current == Show::awards || current == Show::book || current == Show::cover || current == Show::summary; }
 
 // the team of a story (by id), from this season's teams
 const UiTeam *team_by_id(const std::string &id)
@@ -148,7 +149,7 @@ void tick(const ov::Input &in)
 void reset_paint_state()
 {
     ovl::current = ovl::Show::none;
-    ovl::press_shown = ovl::report_shown = ovl::awards_local = ovl::cover_local = 0;
+    ovl::press_shown = ovl::report_shown = ovl::awards_local = ovl::cover_local = ovl::book_local = 0;
     ovl::press_answered = -1;
     ui4::reveal_on = ui4::reveal_manual = false;
     ui4::modal = 0;
@@ -208,7 +209,7 @@ void paint(ov::Paint *p, void *)
     if (g_open_request.exchange(false) && !open)
         toggle = true;
     // it closes the card or the search first, or leaves the choice of an improvement
-    const bool back = (in.key_pressed(VK_ESCAPE) || in.pad_hit(ov::pad::b)) && !ui4::modal && !(open && board::choosing_improvement());
+    const bool back = (in.key_pressed(VK_ESCAPE) || in.pad_hit(ov::pad::b)) && !ui4::modal && !(open && board::inside_page());
     if (open && (!panel_ok || toggle || back)) {
         open = false;
         paint_cost::report();
@@ -230,7 +231,14 @@ void paint(ov::Paint *p, void *)
         } else if (ovl::current == Show::yours && ovl::told.on()) { // 1.4.0: his offers and his boss
             const int offer = ovl::told.offer;
             board::mark_story(shows::now.id);
-            offer && g_ov.offers.with(offer) ? board::open_offer(offer) : board::go(2, 0);
+            if (offer && g_ov.offers.with(offer))
+                board::open_offer(offer);
+            else if (ovl::told.page == 1) // 1.4.2
+                board::go_page(board::kAgent);
+            else if (ovl::told.page == 2)
+                board::go_page(board::kNext);
+            else
+                board::go(2, 0);
         } else if (ovl::current == Show::press && g_ov.press_pending) {
             board::go_page(board::kPress);
         } else if (shows::telling()) {
@@ -265,6 +273,11 @@ void paint(ov::Paint *p, void *)
         alive = onscreen::awards(p, in);
         if (!alive)
             g_awards_done = ovl::awards_local;
+        break;
+    case Show::book:
+        alive = onscreen::book(p, in);
+        if (!alive)
+            g_book_done = ovl::book_local;
         break;
     case Show::cover:
         alive = onscreen::cover(p, in);

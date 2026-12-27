@@ -464,6 +464,33 @@ bool awards(ov::Paint *p, const ov::Input &in)
     return true;
 }
 
+// 1.4.2: the season's yearbook, once. It waits for him: it is there to be read, and photographed
+bool book(ov::Paint *p, const ov::Input &in)
+{
+    static bool clean = false;
+    static ovl::Clock::time_point mine;
+    if (mine != ovl::at) {
+        mine = ovl::at;
+        clean = false;
+    }
+    const float t = place::secs(ovl::at);
+    const v13::UiBook *b = board::book_of(ovl::book_local);
+    if (!b || (t > 0.8f && ovl::skip_pressed(in)) || t > 120.0f)
+        return false;
+    if (in.key_pressed('H') || in.pad_hit(ov::pad::x))
+        clean = !clean;
+    const Stage s(p);
+    board::book_page(s, g_ov.lang, *b, ui::g_lite ? 1.0f : ui::ease_out(t / 0.6f));
+    if (clean)
+        return true;
+    const char *next = T("Continue"), *hide = T("Hide the keys"), *k1 = ui4::pad_mode ? "A" : "Enter", *k2 = ui4::pad_mode ? "X" : "H";
+    auto wide = [&](const char *k, const char *what) { return std::max(29.0f, ui::text_w(p, body(21, kBlack, kCenter, true), k) + 18) + 9 + ui::text_w(p, body(21, kSoft), what); };
+    float x = 1864 - wide(k1, next);
+    key(s, x, s.bottom() - 31, k1, next);
+    key(s, x - 30 - wide(k2, hide), s.bottom() - 31, k2, hide);
+    return true;
+}
+
 bool cover(ov::Paint *p, const ov::Input &in)
 {
     const float t = place::secs(ovl::at);

@@ -1723,6 +1723,8 @@ int Telling::take(const std::string &list, int count, int wanted)
 #include "text_boss.inl" // 1.4.0, HOOK boss
 #include "text_growth.inl" // HOOK growth
 #include "text_offers.inl" // HOOK offers
+#include "text_manual.inl" // HOOK manual
+#include "text_agent.inl"  // HOOK agent
 // 1.4.0: what the paddock remembers
 #include "text_memory.inl" // HOOK memory
 

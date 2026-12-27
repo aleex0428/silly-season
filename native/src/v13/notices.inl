@@ -116,6 +116,10 @@ void follow(const v13::UiNotice &n)
         go_page(kPress);
     else if (const int offer = offer_of(n))
         open_offer(offer);
+    else if (n.topic.rfind("agent_", 0) == 0 && g_ov.agent.tab) // 1.4.2
+        go_page(kAgent);
+    else if (n.topic == "pick_off")
+        go_page(kNext);
     else if (to_his_page(n))
         go(2, 0);
     else if (g_ov.card(n.driver_id))

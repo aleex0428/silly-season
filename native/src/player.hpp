@@ -61,6 +61,64 @@ struct Promise {
 };
 inline constexpr size_t kPromises = 12;
 
+// 1.4.2: a seat of next season the player has given by hand (manual.inl)
+struct Pick {
+    std::string team;
+    int seat = 0;                 // 0 or 1, as next season's grid
+    std::string driver;
+    std::vector<std::string> out; // who has it otherwise (his contract, or a deal coming to it): worked out again each time
+    std::vector<std::string> dropped; // who lost it for good: chosen before and told, or let go once the signing was official
+    bool sealed = false;          // it is signed: nobody it touched has a contract to go back to
+    int round = 0;                // when he chose it
+    bool told = false;            // the paddock knows: what it breaks is broken. Until then nothing has happened
+    bool operator==(const Pick &) const = default;
+};
+
+// 1.4.2: his agent (agent.inl): what he asked for, and what it has brought so far
+struct AgentNote {
+    std::string kind, team; // times, lunch, call, visit, praise (a team's interest), boss, full, leak, caught
+    int round = 0, change = 0;
+    bool operator==(const AgentNote &) const = default;
+};
+struct Agent {
+    std::string aim = "listen";      // listen, team (this one), better (any step up), stay
+    std::string team;                // the team it works on: his choice, or the agent's when he wants something better
+    int since = 0;                   // the round he asked for it (0: before the season)
+    std::map<std::string, int> work; // team -> what the agent has added to its interest, kAgentMost at most
+    std::vector<AgentNote> log;      // this season's, the newest last (kAgentLog)
+    std::string leak_team;           // his team when it came out: its boss is the one who may find out
+    int leak_year = 0, leak_round = 0; // the season he had it leaked that he listens to offers
+    bool leak_judged = false;        // whether his boss found out is known
+    std::vector<std::string> told;   // this season's messages, each once
+    bool operator==(const Agent &) const = default;
+};
+inline constexpr int kAgentMost = 10;
+inline constexpr size_t kAgentLog = 6;
+
+// 1.4.2: a season in one page (yearbook.inl)
+struct BookMoment {
+    std::string kind, who, team; // who: a name; team: an id. kind: podium, win, best, title, first_win, sacked, bomb, torn, stop
+    int round = 0, value = 0;
+    bool operator==(const BookMoment &) const = default;
+};
+struct BookRow {
+    std::string who, team; // a name, a team id ("#own": his own team in My Team)
+    int value = 0;         // points; for a move, his seasons or his age
+    bool operator==(const BookRow &) const = default;
+};
+struct Yearbook {
+    int year = 0, season = 0;    // season: the career's, from 1
+    std::vector<BookRow> top;    // the first five of the championship
+    int wins = 0;                // the champion's
+    bool mine = false;           // he raced
+    std::string my_team, mate;
+    int place = 0, points = 0, podiums = 0, my_wins = 0, ahead = 0, behind = 0;
+    BookRow signing, surprise, goodbye, fresh; // who empty: there was none
+    std::vector<BookMoment> moments;
+    bool operator==(const Yearbook &) const = default;
+};
+inline constexpr size_t kBooks = 20;
+
 struct PlayerCareer {
     std::vector<Offer> offers; // this season's
     int next_offer = 1;
@@ -73,6 +131,7 @@ struct PlayerCareer {
     bool contract_broken = false; // he broke it in the game: it ends with that season
     std::string signed_team;      // the team he signed for in the game's menu, and when
     int signed_year = 0, signed_round = 0;
+    Agent agent; // 1.4.2
     bool operator==(const PlayerCareer &) const = default;
 };
 

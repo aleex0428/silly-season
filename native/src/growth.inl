@@ -215,6 +215,8 @@ void growth_exits(State &st, const Settings &s, int round)
         if (d.name_keys.size() != 2 || id == st.player || st.shielded(id) || !d.home.empty())
             continue;
         const Team *t = st.team(d.team);
+        if (t && pick_for(st, id)) // HOOK manual: he has a seat waiting
+            continue;
         if (!t || d.retiring) {
             if (d.regen && !d.retired && !d.retiring)
                 waiting += d.age(st.year + 1) >= 22;

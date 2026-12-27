@@ -16,6 +16,123 @@ int whole(const Value &v, int lo, int hi, int other = 0)
 }
 constexpr int kAnyYear = 9999, kAnyRound = 99;
 
+// 1.4.2: his agent
+Value save_agent(const Agent &a)
+{
+    Value o = Value::object({{"aim", a.aim}});
+    put(o, "team", a.team);
+    put(o, "since", a.since);
+    if (!a.work.empty()) {
+        Value w = Value::object();
+        for (const auto &[team, n] : a.work)
+            w[team] = n;
+        o["work"] = std::move(w);
+    }
+    Value log = Value::array(), told = Value::array();
+    for (const AgentNote &n : a.log) {
+        Value e = Value::object({{"kind", n.kind}, {"round", n.round}});
+        put(e, "team", n.team);
+        put(e, "change", n.change);
+        log.push_back(std::move(e));
+    }
+    for (const std::string &x : a.told)
+        told.push_back(x);
+    put(o, "log", std::move(log));
+    put(o, "told", std::move(told));
+    put(o, "leak_team", a.leak_team);
+    put(o, "leak_year", a.leak_year);
+    put(o, "leak_round", a.leak_round);
+    put(o, "leak_judged", a.leak_judged);
+    return o;
+}
+Agent load_agent(const State &st, const Value &o)
+{
+    Agent a;
+    a.aim = one_of(o["aim"], {"listen", "team", "better", "stay"}, "listen");
+    a.team = std::string(o["team"].as_string());
+    if (!st.team(a.team))
+        a.team.clear();
+    if (a.aim == "team" && a.team.empty())
+        a.aim = "listen";
+    a.since = whole(o["since"], 0, kAnyRound);
+    if (const json::Object *w = o["work"].if_object())
+        for (const auto &[team, n] : *w)
+            if (const int x = whole(n, 0, kAgentMost); x > 0 && st.team(team))
+                a.work[std::string(team)] = x;
+    if (const json::Array *l = o["log"].if_array())
+        for (const Value &e : *l)
+            if (a.log.size() < kAgentLog)
+                a.log.push_back({std::string(e["kind"].as_string()), std::string(e["team"].as_string()), whole(e["round"], 0, kAnyRound), whole(e["change"], -100, 100)});
+    if (const json::Array *l = o["told"].if_array())
+        for (const Value &e : *l)
+            if (a.told.size() < 40)
+                a.told.push_back(std::string(e.as_string()));
+    a.leak_team = std::string(o["leak_team"].as_string());
+    a.leak_year = whole(o["leak_year"], 0, kAnyYear);
+    a.leak_round = whole(o["leak_round"], 0, kAnyRound);
+    a.leak_judged = o["leak_judged"].as_bool();
+    return a;
+}
+
+// 1.4.2: the yearbook. Short keys: there is one of these a season
+Value save_row(const BookRow &r) { return Value::array({r.who, r.team, r.value}); }
+BookRow load_row(const Value &v)
+{
+    BookRow r;
+    if (const json::Array *a = v.if_array(); a && a->size() == 3)
+        r = {std::string((*a)[0].as_string()), std::string((*a)[1].as_string()), whole((*a)[2], 0, 100000)};
+    return r;
+}
+Value save_book(const Yearbook &b)
+{
+    Value o = Value::object({{"year", b.year}, {"season", b.season}, {"wins", b.wins}});
+    Value top = Value::array(), moments = Value::array();
+    for (const BookRow &r : b.top)
+        top.push_back(save_row(r));
+    o["top"] = std::move(top);
+    if (b.mine) {
+        o["me"] = Value::array({b.place, b.points, b.podiums, b.my_wins, b.ahead, b.behind});
+        o["my_team"] = b.my_team;
+        put(o, "mate", b.mate);
+    }
+    for (const auto &[key, row] : {std::pair{"signing", &b.signing}, std::pair{"surprise", &b.surprise}, std::pair{"goodbye", &b.goodbye}, std::pair{"fresh", &b.fresh}})
+        if (!row->who.empty())
+            o[key] = save_row(*row);
+    for (const BookMoment &m : b.moments)
+        moments.push_back(Value::array({m.kind, m.who, m.team, m.round, m.value}));
+    put(o, "moments", std::move(moments));
+    return o;
+}
+Yearbook load_book(const Value &o)
+{
+    Yearbook b;
+    b.year = whole(o["year"], 0, kAnyYear);
+    b.season = whole(o["season"], 0, 1000);
+    b.wins = whole(o["wins"], 0, 100);
+    if (const json::Array *a = o["top"].if_array())
+        for (const Value &e : *a)
+            if (b.top.size() < 5)
+                b.top.push_back(load_row(e));
+    if (const json::Array *a = o["me"].if_array(); a && a->size() == 6) {
+        b.mine = true;
+        int *const to[] = {&b.place, &b.points, &b.podiums, &b.my_wins, &b.ahead, &b.behind};
+        for (size_t i = 0; i < 6; ++i)
+            *to[i] = whole((*a)[i], 0, 100000);
+        b.my_team = std::string(o["my_team"].as_string());
+        b.mate = std::string(o["mate"].as_string());
+    }
+    b.signing = load_row(o["signing"]);
+    b.surprise = load_row(o["surprise"]);
+    b.goodbye = load_row(o["goodbye"]);
+    b.fresh = load_row(o["fresh"]);
+    if (const json::Array *a = o["moments"].if_array())
+        for (const Value &e : *a)
+            if (const json::Array *m = e.if_array(); m && m->size() == 5 && b.moments.size() < 3)
+                b.moments.push_back({std::string((*m)[0].as_string()), std::string((*m)[1].as_string()), std::string((*m)[2].as_string()), whole((*m)[3], 0, kAnyRound),
+                                     whole((*m)[4], 0, 100000)});
+    return b;
+}
+
 void save_player(const State &st, Value &v)
 {
     const PlayerCareer &me = st.me, fresh;
@@ -72,7 +189,29 @@ void save_player(const State &st, Value &v)
         put(o, "signed_team", me.signed_team);
         put(o, "signed_year", me.signed_year);
         put(o, "signed_round", me.signed_round);
+        if (!(me.agent == fresh.agent))
+            o["agent"] = save_agent(me.agent);
         v["me"] = std::move(o);
+    }
+    if (!st.books.empty()) {
+        Value a = Value::array();
+        for (const Yearbook &b : st.books)
+            a.push_back(save_book(b));
+        v["books"] = std::move(a);
+    }
+    put(v, "book_shown", st.book_shown);
+    if (!st.picks.empty()) {
+        Value a = Value::array();
+        for (const Pick &p : st.picks) {
+            Value out = Value::array();
+            for (const std::string &who : p.out)
+                out.push_back(who);
+            Value dropped = Value::array();
+            for (const std::string &who : p.dropped)
+                dropped.push_back(who);
+            a.push_back(Value::object({{"team", p.team}, {"seat", p.seat}, {"driver", p.driver}, {"out", std::move(out)}, {"dropped", std::move(dropped)}, {"round", p.round}, {"told", p.told}, {"sealed", p.sealed}}));
+        }
+        v["picks"] = std::move(a);
     }
     if (!st.rivalries.empty()) {
         Value a = Value::array();
@@ -155,7 +294,32 @@ void load_player(State &st, const Value &v)
         me.signed_team = std::string(o["signed_team"].as_string());
         me.signed_year = whole(o["signed_year"], 0, kAnyYear);
         me.signed_round = whole(o["signed_round"], 0, kAnyRound);
+        if (const Value &a = o["agent"]; a.is_object())
+            me.agent = load_agent(st, a);
     }
+    if (const json::Array *a = v["books"].if_array())
+        for (const Value &e : *a)
+            if (Yearbook b = load_book(e); b.year > 0 && !b.top.empty() && st.books.size() < kBooks)
+                st.books.push_back(std::move(b));
+    st.book_shown = whole(v["book_shown"], 0, kAnyYear);
+    if (const json::Array *a = v["picks"].if_array())
+        for (const Value &e : *a) {
+            Pick p;
+            p.team = std::string(e["team"].as_string());
+            p.seat = whole(e["seat"], 0, 1);
+            p.driver = std::string(e["driver"].as_string());
+            p.round = whole(e["round"], 0, kAnyRound);
+            p.told = e["told"].as_bool();
+            p.sealed = e["sealed"].as_bool();
+            for (const auto &[key, list] : {std::pair{"out", &p.out}, std::pair{"dropped", &p.dropped}})
+                if (const json::Array *o = e[key].if_array())
+                    for (const Value &who : *o)
+                        if (st.driver(std::string(who.as_string())) && list->size() < 24)
+                            list->push_back(std::string(who.as_string()));
+            const bool twice = std::any_of(st.picks.begin(), st.picks.end(), [&](const Pick &x) { return x.driver == p.driver || (x.team == p.team && x.seat == p.seat); });
+            if (!twice && st.team(p.team) && st.driver(p.driver) && p.driver != st.player)
+                st.picks.push_back(std::move(p));
+        }
     if (const json::Array *a = v["rivalries"].if_array())
         for (const Value &e : *a) {
             Rivalry x{std::string(e["a"].as_string()), std::string(e["b"].as_string()), std::string(e["cause"].as_string()),

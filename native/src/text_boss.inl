@@ -338,6 +338,8 @@ std::string trust_line(Lang l, const std::string &why, const std::string &about,
         const char *why, *en;
     };
     static const Plain plain[] = {
+        {"agent", "Your agent put in a good word for you."}, // 1.4.2
+        {"leak", "They read in the press that you may leave."},
         {"press_happy", "You backed the team in the press."},
         {"press_push", "You asked for reinforcements in the press."},
         {"press_brave", "You told the press you fear nobody."},

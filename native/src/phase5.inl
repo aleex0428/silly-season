@@ -352,7 +352,7 @@ std::vector<Suitor> player_suitors(const State &st, const Settings &s)
                 weakest = std::min(weakest, 60.0f);
                 continue;
             }
-            bool leaving = d->contract <= st.year || d->retiring || d->wants_out || d->released;
+            bool leaving = d->contract <= st.year || d->retiring || d->wants_out || d->released || pushed_out(st, who, t.id) || picked_elsewhere(st, who, t.id); // HOOK manual
             open = open || leaving;
             weakest = std::min(weakest, value(*d) + (leaving ? -3.0f : 3.0f));
         }
@@ -370,6 +370,10 @@ std::vector<Suitor> player_suitors(const State &st, const Settings &s)
         int promised = 0;
         for (const Deal &d : st.deals)
             if (d.team == t.id && !d.fake && d.kind != "renewal" && (d.stage == Stage::official || d.stage == Stage::agreed))
+                ++promised;
+        for (const Pick &p : st.picks) // HOOK manual
+            if (const Driver *d = st.driver(p.driver); p.team == t.id && d && d->team != t.id && std::none_of(st.deals.begin(), st.deals.end(), [&](const Deal &x) {
+                    return x.driver == p.driver && x.team == t.id && !x.fake && (x.stage == Stage::official || x.stage == Stage::agreed); }))
                 ++promised;
         score -= promised >= 2 ? 30.0f : promised == 1 && open ? 10.0f : 0.0f;
         score += suitor_mood(st, s, t.id); // HOOK offers: he never answered them, they hold a grudge, or they met him in secret

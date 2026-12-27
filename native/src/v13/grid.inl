@@ -195,7 +195,21 @@ void teams(const Frame &f)
 
 // ----- next season --------------------------------------------------------------------------------
 
+// 1.4.2: a seat is picked on its own when he can give it
+bool against_game_on();
+v13::UiHandSeat hand_seat_picked()
+{
+    const int i = focus - kRows;
+    if (against_game_on() || !g_ov.hand.on || i < 0 || i >= 2 * static_cast<int>(g_ov.grid.size()))
+        return {};
+    return g_ov.hand.seat(g_ov.grid[static_cast<size_t>(i / 2)].id, static_cast<size_t>(i % 2));
+}
+
 bool against_game = false; // the seats against what the game holds (it was the Seat Audit page)
+
+bool against_game_on() { return against_game; }
+std::pair<int, Clock::time_point> give_back{kNothing, {}}; // the official seat whose X waits for its second press, and since when
+bool give_back_waits() { return give_back.first == focus && std::chrono::duration<float>(Clock::now() - give_back.second).count() < 6; }
 
 void next_season(const Frame &f)
 {
@@ -220,6 +234,26 @@ void next_season(const Frame &f)
     }
     const bool hq = g_at_hq.load();
     float y0 = 226;
+    const bool hand = d.hand.on && !against_game;
+    int yours = 0;
+    for (const auto &[id, pair] : d.hand.seats)
+        yours += pair[0].yours + pair[1].yours;
+    if (!d.hand.why.empty() && !against_game)
+        put(s, 1290, 124, body(22, kSoft), d.hand.why, 580);
+    if (hand && yours) { // what he has decided, and the way back for all of it
+        pin(s, 1302, 124, kRed, 12);
+        const float w = put(s, 1322, 124, body(24, kWhite, kLeft, true), strf(f.T("Your call: %d"), yours), 200);
+        static Clock::time_point armed_at;
+        const bool armed = std::chrono::duration<float>(Clock::now() - armed_at).count() < 6;
+        bool all = f.live && f.in.key_pressed('Z');
+        chip(f, kChipC, 1322 + w + 26, 124, "Z", armed ? f.T("Press again") : f.T("Let the market decide all"), all);
+        if (all && armed) {
+            unpick({}, 0);
+            armed_at = {};
+        } else if (all) {
+            armed_at = Clock::now();
+        }
+    }
     const UiAudit &a = d.audit;
     if (against_game) {
         std::string line = strf(f.T("Same: %d. To confirm: %d. Different: %d. Not read: %d."), a.same, a.waiting, a.differ, a.unread);
@@ -249,9 +283,13 @@ void next_season(const Frame &f)
     for (int i = 0; i < n; ++i) {
         const UiTeam &t = d.grid[static_cast<size_t>(i)];
         const float tx = kMargin + static_cast<float>(i % 2) * (w + 40), y = y0 + static_cast<float>(i / 2) * (h + gap);
-        const Spot sp = spot(f, kRows + i, tx, y, w, h);
+        const Spot sp = hand ? Spot{} : spot(f, kRows + i, tx, y, w, h);
         const uint32_t ground = sp.on ? kWhite : kBar;
         ov::rect(s.p, tx, y, w, h, ground);
+        Spot on[2];
+        for (int k = 0; hand && k < 2; ++k)
+            if (on[k] = spot(f, kRows + 2 * i + k, tx + 180 - h * kLean, y + (k ? h / 2 : 0), w - 180 + h * kLean, h / 2); on[k].on)
+                ov::rect(s.p, tx + 180 - h * kLean, y + (k ? h / 2 : 0), w - 180 + h * kLean, h / 2, kWhite);
         const float pts[8] = {tx, y, tx + 180, y, tx + 180 - h * kLean, y + h, tx, y + h};
         ov::polygon(s.p, pts, 4, ui::rgb(t.col));
         put(s, tx + 18, y + h / 2, head(std::min(84.0f, h * 0.64f), ink_on(t.col)), t.code, 126, 30);
@@ -263,8 +301,9 @@ void next_season(const Frame &f)
             const UiSeat &seat = t.seat[k];
             const float cy = y + h * (k ? 0.74f : 0.26f);
             const v13::UiNextSeat q = static_cast<size_t>(i) < d.pages.next.size() ? d.pages.next[static_cast<size_t>(i)][k] : v13::UiNextSeat{};
-            const uint32_t ink = sp.on ? kBlack : kWhite, soft = sp.on ? kSoftOnWhite : kSoft;
-            if (k)
+            const bool lit = sp.on || on[k].on;
+            const uint32_t ink = lit ? kBlack : kWhite, soft = lit ? kSoftOnWhite : kSoft, under = lit ? kWhite : kBar;
+            if (k && !on[0].on && !on[1].on)
                 rule(s, tx + 192, y + h / 2, w - 212, sp.on ? 0xD5D6D8FF : kLine);
             std::string name = q.who, say;
             Status st = q.status;
@@ -283,22 +322,48 @@ void next_season(const Frame &f)
             } else if (!q.who.empty()) {
                 say = q.status == Status::completed ? f.T("In the game") : q.status == Status::confirmed && !seat.fresh ? f.T("Stays") : f.T(status_name(q.status));
             }
+            const v13::UiHandSeat his = hand ? d.hand.seat(t.id, k) : v13::UiHandSeat{};
             if (seat.renew && !against_game)
                 say = f.T("Contract to renew"), st = Status::projected, plain = false;
             float sw = 0;
-            if (!say.empty()) {
-                sw = put(s, tx + w - 22, cy, body(23, plain ? soft : sp.on ? kBlack : status_colour(st), kRight, !plain), say, 330);
+            if (his.yours) { // 1.4.2: he has decided it
+                sw = put(s, tx + w - 22, cy, body(23, ink, kRight, true), his.official ? f.T("Your call, official") : f.T("Your call"), 330);
+                pin(s, tx + w - 22 - sw - 20, cy, kRed);
+                sw += 34;
+            } else if (!say.empty()) {
+                sw = put(s, tx + w - 22, cy, body(23, plain ? soft : lit ? kBlack : status_colour(st), kRight, !plain), say, 330);
                 if (!plain) {
-                    status_mark(s, tx + w - 22 - sw - 20, cy, 11, st, sp.on ? status_on_white(st) : status_colour(st), ground);
+                    status_mark(s, tx + w - 22 - sw - 20, cy, 11, st, lit ? status_on_white(st) : status_colour(st), under);
                     sw += 34;
                 }
             }
-            const bool unsure = !against_game && !plain && !status_solid(q.status);
+            const bool unsure = !against_game && !plain && !his.yours && !status_solid(q.status);
             put(s, tx + 192, cy, head(42, name.empty() || unsure ? soft : ink), name.empty() ? std::string(f.T("to be decided")) : name, w - 192 - 22 - sw - 24, 26);
         }
-        if (sp.open)
+        for (int k = 0; hand && k < 2; ++k) {
+            const v13::UiHandSeat his = d.hand.seat(t.id, static_cast<size_t>(k));
+            const bool back = on[k].on && his.yours && f.live && (f.in.key_pressed('X') || f.in.pad_hit(ov::pad::x));
+            if (back) {
+                if (!his.official || give_back_waits())
+                    unpick(t.id, k), give_back = {};
+                else
+                    give_back = {focus, Clock::now()};
+            }
+            if (!on[k].open)
+                continue;
+            if (his.can) {
+                open_list(Choosing::driver);
+                choosing.team_id = t.id;
+                choosing.seat = k;
+                return;
+            }
+            open_from(ui4::K_TEAM, t.id, all);
+        }
+        if (sp.open || (hand && f.in.clicked() && f.over(tx, y, 180 - h * kLean, h))) // its letters: the team, as ever
             open_from(ui4::K_TEAM, t.id, all);
     }
+    if (hand && hand_seat_picked().yours)
+        extra.push_back({"X", "X", give_back_waits() ? f.T("Press again: it is official") : f.T("Let the market decide")});
     prefer = kRows;
     if (against_game && !hq)
         return;

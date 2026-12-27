@@ -350,6 +350,17 @@ struct PlayerBuilder {
             c.title = words(T("No new deal from %1"), who);
         } else if (t == "deal_kept") {
             c.title = words(T("You kept your word to %1"), who);
+        } else if (t == "agent_close") { // 1.4.2
+            c.title = words(T("%1 are close"), who);
+            c.page = 1;
+        } else if (t == "agent_warn") {
+            c.title = T("Your seat is in danger");
+            c.page = 1;
+        } else if (t == "agent_caught") {
+            c.title = T("Your boss found out");
+        } else if (t == "pick_off") {
+            c.title = words(T("Your plan for %1 falls through"), who);
+            c.page = 2;
         } else if (deals) {
             c.title = words(T("The deal with %1 is off"), who);
         } else if (boss) {
@@ -360,8 +371,8 @@ struct PlayerBuilder {
         b.names->text(c.text);
         c.col = b.colour(about);
         const bool answers = x && ss::can_answer(st, s, x->id, ss::OfferAct::accept);
-        c.offer = !boss && !deals && x && s.offers ? x->id : 0;
-        c.button = answers && c.offer ? T("See the offer") : T("Your future");
+        c.offer = !boss && !deals && !c.page && t != "agent_caught" && x && s.offers ? x->id : 0;
+        c.button = answers && c.offer ? T("See the offer") : c.page == 1 ? T("Your agent") : c.page == 2 ? T("Next season") : T("Your future");
         c.later = answers && c.offer && t != "offer_last" ? T("Later") : T("Close");
         return c;
     }

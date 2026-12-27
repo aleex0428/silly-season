@@ -43,6 +43,7 @@ struct Frame {
 };
 
 void forget(); // where every list was (below)
+void put_away(); // what was open over a page (below)
 void open_notices(); // notices.inl
 int generation = 0; // the career the panel shows (paint() tells it)
 
@@ -62,6 +63,7 @@ bool about_you(const UiNews &n) { return n.kind == "player" || n.kind == "press"
 // the panel opens: where it was left, or on Home when there is something new
 void opened()
 {
+    put_away();
     focus = kNothing;
     mouse_known = false;
     front_at = Clock::now();
@@ -249,6 +251,9 @@ void nav(const Frame &f)
 #include "story.inl"
 #include "future.inl"
 #include "offers.inl"
+#include "hand.inl"  // 1.4.2
+#include "agent.inl" // 1.4.2
+#include "book.inl"  // 1.4.2
 #include "grid.inl"
 #include "scouting.inl"
 #include "cards.inl"
@@ -264,26 +269,42 @@ void forget()
     forget_notices();
     against_game = false;
     answering = {};
+    choosing = {};
+    reading = {};
 }
+
+void put_away()
+{
+    choosing = {};
+    reading = {};
+    answering = {};
+}
+
+// Esc and B leave what is open over the page, and close nothing (paint() asks)
+bool inside_page() { return choosing_improvement() || choosing_from_list() || (reading.on && !ui4::modal); }
+// on next season's grid X gives a seat of his back to the market
+bool x_gives_back() { return section == 3 && page_key() == kNext && !choosing_from_list() && hand_seat_picked().yours; }
 
 void controls(const Frame &f)
 {
     const bool pad = ui4::pad_mode, card = ui4::modal != 0;
     static std::vector<Control> all; // paint thread: kept to spare an allocation a frame
     all.clear();
-    const bool offers_here = !card && section == 2 && page_key() == kOffers; // buttons there, more than pages
+    const bool lists_here = choosing_from_list();
+    bool leave_after = false;
+    const bool offers_here = !card && ((section == 2 && (page_key() == kOffers || page_key() == kAgent)) || lists_here || (section == 3 && page_key() == kNext && g_ov.hand.on)); // buttons there, more than pages
     all.push_back({"A", "Enter", offers_here ? f.T("Choose") : f.T("board|Open")});
     for (Control &c : extra)
         all.push_back(std::move(c));
-    if (!card) {
+    if (!card && !lists_here) {
         if (tabbed())
             all.push_back({"LT RT", "Tab", f.T("Page")});
         all.push_back({"LB RB", "Q E", f.T("Section")});
         if (section != kBell) // it says its own, before what may not fit
             all.push_back({"Y", "N", f.T("Notifications")});
-        all.push_back({section == kBell || (section == 2 && page_key() == kOverview && f.d.future.on) ? "" : "X", "/", f.T("Search")});
+        all.push_back({section == kBell || (section == 2 && page_key() == kOverview && f.d.future.on) || x_gives_back() ? "" : "X", "/", f.T("Search")});
     }
-    all.push_back({!card && ov::v7() ? "B" : panel_key_label(), panel_key_label(), f.T("Close")}); // where B is only ours
+    all.push_back({!card && !lists_here && ov::v7() ? "B" : panel_key_label(), panel_key_label(), f.T("Close")}); // where B is only ours
     // in a language that doesn't fit, the last ones but Close give way
     auto width = [&](const Control &c) {
         const char *k = pad ? c.pad : c.key;
@@ -300,12 +321,22 @@ void controls(const Frame &f)
         all.erase(all.end() - 2);
     float x = kMargin;
     for (const Control &c : all)
-        if (*(pad ? c.pad : c.key))
-            x += key(f.s, x, f.s.bottom() - 31, pad ? c.pad : c.key, c.what) + 30;
+        if (*(pad ? c.pad : c.key)) {
+            const float w = key(f.s, x, f.s.bottom() - 31, pad ? c.pad : c.key, c.what);
+            if (lists_here && f.in.clicked() && f.over(x - 6, f.s.bottom() - 54, w + 12, 46) && !std::strcmp(c.key, "Esc")) // the mouse's way back
+                leave_after = true;
+            x += w + 30;
+        }
+    if (leave_after)
+        leave_list();
 }
 
 void page(const Frame &f)
 {
+    if (choosing_from_list()) {
+        list_page(f);
+        return;
+    }
     if (section == 0) {
         home(f);
         return;
@@ -320,6 +351,7 @@ void page(const Frame &f)
     case kStories: stories(f); break;
     case kOverview: overview(f); break;
     case kOffers: offers(f); break;
+    case kAgent: agent(f); break;
     case kPress: press(f); break;
     case kCareer: career(f); break;
     case kDrivers: drivers(f); break;
@@ -347,6 +379,11 @@ void draw(ov::Paint *p, const ov::Input &in, float dt)
     const std::string card_was = ui4::modal_id;
     if (choosing_improvement() && (in.key_pressed(VK_ESCAPE) || in.pad_hit(ov::pad::b))) // back to the offer (paint() leaves the panel open)
         leave_improvement();
+    else if (choosing_from_list() && (in.key_pressed(VK_ESCAPE) || in.pad_hit(ov::pad::b)))
+        leave_list();
+    const bool was_reading = reading.on && !was_card; // its keys are its own, also the one that closes it
+    if (was_reading && (in.key_pressed(VK_ESCAPE) || in.pad_hit(ov::pad::b)))
+        reading = {};
     card_input(in); // Esc closes the card, the arrows step through its list
     const bool card = ui4::modal != 0, stepped = card && card_was != ui4::modal_id;
     if (stepped)
@@ -368,8 +405,14 @@ void draw(ov::Paint *p, const ov::Input &in, float dt)
     rt_was = rt;
     if (lt_hit || rt_hit)
         ui4::pad_mode = true;
-    if (live) {
-        if (!card && !blocked) {
+    if (live && was_reading) {
+        enter = false;
+    } else if (live) {
+        if (!card && !blocked && choosing_from_list()) { // LT, RT and Tab: whom it shows
+            const int step = rt_hit || (in.key_pressed(VK_TAB) && !in.key_down(VK_SHIFT)) ? 1 : lt_hit || in.key_pressed(VK_TAB) ? -1 : 0;
+            if (step && choosing.what == Choosing::driver)
+                next_group(step), enter = false;
+        } else if (!card && !blocked) {
             const bool answers = section == 2 && page_key() == kPress && g_ov.press_pending; // 1-3 are its answers
             int to = section, tab = 0;
             if (in.key_pressed('E') || in.pad_hit(ov::pad::rb))
@@ -398,7 +441,7 @@ void draw(ov::Paint *p, const ov::Input &in, float dt)
             if (in.key_pressed('N') || (in.pad_hit(ov::pad::y) && !in.pad_held(ov::pad::back)))
                 go_bell = true;
             // on Your future's first page X follows a team; on the bell's, it marks a story as read
-            const bool x_is_taken = section == kBell || (section == 2 && page_key() == kOverview && g_ov.future.on);
+            const bool x_is_taken = section == kBell || (section == 2 && page_key() == kOverview && g_ov.future.on) || x_gives_back();
             if (in.key_pressed(VK_OEM_2) || in.key_pressed(VK_DIVIDE) || (in.pad_hit(ov::pad::x) && !x_is_taken)) {
                 trail = {focus};
                 ui4::open_search();
@@ -426,6 +469,8 @@ void draw(ov::Paint *p, const ov::Input &in, float dt)
             focus = next_to(items_last, focus, dx, dy);
             if (from_side && dx < 0 && section == kBell && !card)
                 focus = picked_notice();
+            else if (from_side && dx < 0 && !card && choosing_from_list())
+                focus = kRows + lists[kPicker].cur;
             else if (from_side && dx < 0 && section == 2 && !card && page_key() == kOffers)
                 focus = kRows + lists[kOffers].cur;
             else if (from_side && dx < 0 && section != 0 && !card && focus >= kRows && focus < kRows2)
@@ -459,11 +504,15 @@ void draw(ov::Paint *p, const ov::Input &in, float dt)
         } else if (g_ov.waiting_year) {
             notice(s, kMargin, 300, 1100, Status::pending, f.T("Reading the real season"),
                    f.T("Silly Season tells the year at your next Team HQ visit, and the market opens then."));
+        } else if (reading.on && !card) {
+            read_book(f);
         } else if (!card_page(f)) {
             page(f);
         }
-        nav(f);
-        controls(f);
+        if (!reading.on || card) {
+            nav(f);
+            controls(f);
+        }
         mouse_known = live;
         mouse_x = f.mx;
         mouse_y = f.my;

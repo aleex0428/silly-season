@@ -172,6 +172,8 @@ struct PagesBuilder {
         for (const UiTeam &t : o.grid) {
             std::array<UiNextSeat, 2> seats;
             std::set<std::string> used{t.seat[0].id, t.seat[1].id};
+            for (const ss::Pick &p2 : st.picks) // 1.4.2: he has a seat already, whatever is said of him
+                used.insert(p2.driver);
             for (size_t k = 0; k < 2; ++k) {
                 const UiSeat &x = t.seat[k];
                 UiNextSeat &q = seats[k];

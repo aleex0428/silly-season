@@ -403,6 +403,24 @@ std::string h_offer(Lang l, int pick, const std::string &team, bool own);
 std::string offer(Lang l, int pick, const std::string &team, const std::string &role, const std::string &mate, int goal, int races, bool own);
 std::string h_offer_answer(Lang l, int pick, const std::string &team, const std::string &result);
 std::string offer_answer(Lang l, int pick, const std::string &team, const std::string &result, const std::string &ask, const std::string &role, int goal, int races);
+// 1.4.2: signings by hand (text_manual.inl)
+std::string h_torn_up(Lang l, int pick, const std::string &driver, const std::string &team, bool by_team);
+std::string torn_up(Lang l, int pick, const std::string &driver, const std::string &team, bool by_team, bool stayed); // stayed: he had renewed there
+std::string h_shown_out(Lang l, int pick, const std::string &driver, const std::string &team);
+std::string shown_out(Lang l, int pick, const std::string &driver, const std::string &team);
+std::string h_pick_off(Lang l, const std::string &team);
+std::string pick_off(Lang l, int pick, const std::string &driver, const std::string &team);
+// 1.4.2: his agent and the yearbook (text_agent.inl)
+std::string h_agent_close(Lang l, int pick, const std::string &team);
+std::string agent_close(Lang l, int pick, const std::string &agent, const std::string &team);
+std::string h_agent_warn(Lang l, int pick, const std::string &team);
+std::string agent_warn(Lang l, int pick, const std::string &agent, const std::string &team);
+std::string h_agent_leak(Lang l, int pick, const std::string &team);
+std::string agent_leak(Lang l, int pick, const std::string &team);
+std::string h_agent_caught(Lang l, int pick, const std::string &team);
+std::string agent_caught(Lang l, int pick, const std::string &team);
+std::pair<std::string, std::string> agent_line(Lang l, const std::string &kind, const std::string &team); // a title, and what came of it
+std::string book_moment(Lang l, const std::string &kind, const std::string &who, const std::string &team, int value);
 std::string h_offer_last(Lang l, int pick, const std::string &team);
 std::string offer_last(Lang l, int pick, const std::string &team);
 std::string h_offer_accepted(Lang l, int pick, const std::string &team, bool own);

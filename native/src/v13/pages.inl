@@ -5,7 +5,7 @@ namespace board {
 
 // every list remembers what was picked and where it was
 enum Key { kMoves, kTimeline, kStories, kOverview, kPress, kCareer, kDrivers, kTeams, kNext, kContracts, kStandings, kShortlist, kFormula2, kFree, kSeason, kRecords, kAwards,
-           kConstructors, kCard, kOffers, kKeys };
+           kConstructors, kCard, kOffers, kAgent, kPicker, kKeys }; // 1.4.2: his agent, and the list that opens over a page
 struct Listed {
     int cur = 0;
     float scroll = 0, target = 0;
@@ -13,6 +13,7 @@ struct Listed {
 };
 std::array<Listed, kKeys> lists;
 
+struct Frame;
 struct TabDef {
     const char *en;
     Key key;
@@ -22,21 +23,37 @@ struct SectionTabs {
     int count;
 };
 constexpr TabDef market_en[] = {{"Moves", kMoves}, {"Timeline", kTimeline}, {"News", kStories}};
-constexpr TabDef future_en[] = {{"Overview", kOverview}, {"Offers", kOffers}, {"Press", kPress}, {"Career", kCareer}};
+constexpr TabDef future_en[] = {{"Overview", kOverview}, {"Offers", kOffers}, {"Agent", kAgent}, {"Press", kPress}, {"Career", kCareer}};
+constexpr TabDef future_alone_en[] = {{"Overview", kOverview}, {"Offers", kOffers}, {"Press", kPress}, {"Career", kCareer}}; // 1.4.2: "Your agent" off
 constexpr TabDef future_less_en[] = {{"Overview", kOverview}, {"Press", kPress}, {"Career", kCareer}}; // 1.4.0: "Contract offers" off
 constexpr TabDef grid_en[] = {{"Drivers", kDrivers}, {"Teams", kTeams}, {"Next season", kNext}, {"Contracts", kContracts}, {"Standings", kStandings}};
 constexpr TabDef scouting_en[] = {{"Shortlist", kShortlist}, {"Formula 2", kFormula2}, {"Free agents", kFree}};
 constexpr TabDef archive_en[] = {{"Season", kSeason}, {"Records", kRecords}, {"Awards", kAwards}};
-constexpr SectionTabs kTabs[] = {{nullptr, 0}, {market_en, 3}, {future_en, 4}, {grid_en, 5}, {scouting_en, 3}, {archive_en, 3}};
+constexpr SectionTabs kTabs[] = {{nullptr, 0}, {market_en, 3}, {future_en, 5}, {grid_en, 5}, {scouting_en, 3}, {archive_en, 3}};
 std::array<int, kCount + 1> tab_of{};
 
 // a section's pages as they are now
-SectionTabs tabs_in(int s) { return s == 2 && !g_ov.offers.tab ? SectionTabs{future_less_en, 3} : kTabs[s]; }
+SectionTabs tabs_in(int s) { return s != 2 || g_ov.agent.tab ? kTabs[s] : g_ov.offers.tab ? SectionTabs{future_alone_en, 4} : SectionTabs{future_less_en, 3}; }
 Key page_key()
 {
     const SectionTabs t = tabs_in(section);
     return t.tabs[std::clamp(tab_of[static_cast<size_t>(section)], 0, t.count - 1)].key;
 }
+
+// 1.4.2: the list that is open over a page (hand.inl), and the yearbook (book.inl)
+struct Choosing {
+    enum What { nothing, driver, academy, team } what = nothing;
+    std::string team_id, driver_id; // the seat's team, or the young driver
+    int seat = 0, filter = 0;
+    int from = kNothing; // what was picked under it
+    bool sure = false, sure_back = false, leak_sure = false;
+} choosing;
+// opened from the archive
+struct Reading {
+    bool on = false, clean = false; // clean: without the keys, for the photograph
+    int at = 0;                     // in g_ov.books, the newest first
+    float since = 0;
+} reading;
 
 // a tab of a section, from anywhere
 void go(int to_section, int to_tab)
@@ -45,6 +62,8 @@ void go(int to_section, int to_tab)
     tab_of[static_cast<size_t>(to_section)] = to_tab;
     focus = kNothing;
     prefer = kNothing;
+    choosing = {};
+    reading = {};
     trail.clear();
     items_last.clear();
     jumped = true;
@@ -66,7 +85,7 @@ void go_page(Key key)
 }
 
 constexpr float kTitleY = 158, kListEnd = 1012, kSideAt = 1200, kTextX = 1384, kTextW = kW - kMargin - kTextX;
-constexpr int kChipSort = 30, kChipFilter = 31, kChipA = 32, kChipB = 33, kButton = 40, kRows = 1000, kRows2 = 2000;
+constexpr int kChipSort = 30, kChipFilter = 31, kChipA = 32, kChipB = 33, kChipC = 34, kButton = 40, kRows = 1000, kRows2 = 2000;
 
 // ----- the title and the tabs ---------------------------------------------------------------------
 
@@ -135,6 +154,33 @@ float chip(const Frame &f, int id, float x, float cy, const char *k, const std::
     return w + 10;
 }
 
+// 1.4.2: what he asks his agent for ("leak" too), and a seat he gives back to the market
+void send_agent(const std::string &aim, const std::string &team)
+{
+    std::lock_guard lock(g_hand_lock);
+    g_hand_requests.push_back({generation, HandRequest::What::agent, team, aim, 0});
+}
+void unpick(const std::string &team, int seat)
+{
+    {
+        std::lock_guard lock(g_hand_lock);
+        g_hand_requests.push_back({generation, team.empty() ? HandRequest::What::unpick_all : HandRequest::What::unpick, team, {}, seat});
+    }
+    for (auto &[id, pair] : g_ov.hand.seats) // until the flow thread hands the grid over again
+        for (int k = 0; k < 2; ++k)
+            if (team.empty() || (id == team && k == seat))
+                pair[static_cast<size_t>(k)].yours = false;
+}
+void next_group(int step)
+{
+    choosing.filter = (choosing.filter + step + 4) % 4;
+    choosing.sure = false;
+    lists[kPicker].cur = 0;
+    lists[kPicker].scroll = lists[kPicker].target = 0;
+    focus = kNothing;
+    items_last.clear();
+}
+
 // the line above a list: how it is sorted (S), what it shows (F) and how many. Changing either goes back to the top
 float toolbar(const Frame &f, Key key, float cy, const std::vector<std::string> &sorts, const std::vector<std::string> &filters, int count, float right)
 {
@@ -172,6 +218,9 @@ struct RowAt {
     bool open;       // Enter, A or a click on it
     uint32_t ink, soft, ground;
 };
+
+// the seat of next season's grid that is picked (grid.inl)
+v13::UiHandSeat hand_seat_picked();
 
 // a list that scrolls, whole rows at a time. Every row can be picked, also those out of sight: the arrows bring them in.
 // keep: what was picked stays on white while something else has the focus (the side shows its details)

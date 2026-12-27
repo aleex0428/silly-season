@@ -1402,6 +1402,19 @@ float beside_player_at_most(const State &st, const Team &t);                    
 bool seat_kept_for_player(const State &st, const std::string &team, const std::string &driver);   // blocker, market_round
 float suitor_mood(const State &st, const Settings &s, const std::string &team);                   // player_suitors
 std::vector<std::string> settled_there(const State &st, const Team &t, bool agreed);             // player_deal_seat
+// HOOK manual: manual.inl has these
+const Pick *pick_at(const State &st, const std::string &team, int seat);
+bool pushed_out(const State &st, const std::string &driver, const std::string &team);
+bool picked_elsewhere(const State &st, const std::string &driver, const std::string &team);
+struct Plan;
+void plan_picks(const State &st, const Settings &s, uint64_t seed, Plan &plan, std::set<std::string> &assigned);
+void tidy_picks(State &st, const Settings &s, bool tell);
+void manual_round(State &st, const Settings &s, int round, double progress);
+void manual_settled(State &st, const Settings &s);
+// HOOK agent: agent.inl has these
+float agent_interest(const State &st, const Settings &s, const std::string &team); // suitor_mood
+float agent_patience(const State &st, const Settings &s);                         // offers_round
+bool agent_soothes(const State &st);                                              // trust
 int place_of(const State &st, const Driver &d); // memory.inl: his place in the drivers' standings
 
 RecentMoves recent_moves(const State &st)
@@ -1433,6 +1446,8 @@ int player_deal_seat(const State &st, const Team &t)
 {
     const std::vector<std::string> in = settled_there(st, t, false); // a contract that runs on doesn't count when he has signed elsewhere
     auto stays = [&](int k) { // how hard its driver is to move: a free seat first, then one who leaves, then the weaker
+        if (pick_at(st, t.id, k)) // HOOK manual: given to somebody
+            return 5000.0f;
         const Driver *d = st.driver(t.seats[static_cast<size_t>(k)]);
         if (!d)
             return -1000.0f;
@@ -1464,11 +1479,13 @@ Plan plan_market(const State &st, const Settings &s, uint64_t seed)
         plan.grid[t.id][static_cast<size_t>(player_deal_seat(st, t))] = st.player;
         assigned.insert(st.player);
     }
+    if (!st.picks.empty())
+        plan_picks(st, s, seed, plan, assigned); // HOOK manual
 
     // 2. deals already agreed or official
     for (const Deal &deal : st.deals) {
         if (deal.fake || (deal.stage != Stage::agreed && deal.stage != Stage::official) || assigned.count(deal.driver) ||
-            recent.sacked_by(deal.driver, deal.team))
+            recent.sacked_by(deal.driver, deal.team) || pushed_out(st, deal.driver, deal.team)) // HOOK manual
             continue;
         const Team *t = st.team(deal.team);
         const Driver *d = st.driver(deal.driver);
@@ -1495,7 +1512,7 @@ Plan plan_market(const State &st, const Settings &s, uint64_t seed)
             const Driver *d = st.driver(who);
             if (!d || assigned.count(who) || !plan.grid[t.id][static_cast<size_t>(k)].empty())
                 continue;
-            if (d->retiring || d->retired || d->released || d->contract <= st.year || d->wants_out)
+            if (d->retiring || d->retired || d->released || d->contract <= st.year || d->wants_out || pushed_out(st, who, t.id)) // HOOK manual
                 continue; // wants_out: an exit clause or a feud lets him go despite the contract
             plan.grid[t.id][static_cast<size_t>(k)] = who;
             assigned.insert(who);
@@ -1540,7 +1557,7 @@ Plan plan_market(const State &st, const Settings &s, uint64_t seed)
         bool pick_poached = false;
         for (const auto &[id, d] : st.drivers) {
             // the game takes race drivers and free agents only: a reserve would be refused at the new season
-            if (!eligible(d, st, s) || declined.count({id, t.id}) || !st.seatable(id) || recent.sacked_by(id, t.id))
+            if (!eligible(d, st, s) || declined.count({id, t.id}) || !st.seatable(id) || recent.sacked_by(id, t.id) || pushed_out(st, id, t.id)) // HOOK manual
                 continue;
             if (value(d) > at_most) // HOOK offers
                 continue;
@@ -1569,7 +1586,7 @@ Plan plan_market(const State &st, const Settings &s, uint64_t seed)
         if (!pick) {
             // nobody meets the bar: take the best free driver at all
             for (const auto &[id, d] : st.drivers)
-                if (eligible(d, st, s) && !assigned.count(id) && st.seatable(id) && value(d) <= at_most) { // HOOK offers: at_most
+                if (eligible(d, st, s) && !assigned.count(id) && st.seatable(id) && !pushed_out(st, id, t.id) && value(d) <= at_most) { // HOOK offers: at_most
                     float sc = value(d);
                     if (sc > pick_score) {
                         pick = &d;
@@ -1897,6 +1914,8 @@ void market_round(State &st, const Settings &s, Rng &r, int round, double progre
     for (Deal &deal : st.deals) {
         if (deal.stage == Stage::official || deal.stage == Stage::collapsed)
             continue;
+        if (const Pick *p = pick_for(st, deal.driver); p && p->team == deal.team && deal.kind != "renewal" && !deal.fake)
+            continue; // HOOK manual: manual_round tells it
         // rumours live a few weekends: the board should never be empty mid-season
         if (deal.fake) {
             if (r.chance(dl ? 0.45 : round - deal.opened >= 2 ? 0.22 : 0.08)) {
@@ -2114,7 +2133,7 @@ void draw_retirements(State &st, const Settings &s, Rng &r, int round)
     for (Team &t : st.teams)
         for (int k = 0; k < 2; ++k) {
             Driver *d = st.driver(t.seats[static_cast<size_t>(k)]);
-            if (!d || d->id == st.player || d->retiring)
+            if (!d || d->id == st.player || d->retiring || pick_for(st, d->id)) // HOOK manual: he has a seat waiting
                 continue;
             if (Deal *deal = find_deal(st, d->id); deal && !deal->fake && deal->stage >= Stage::agreed)
                 continue; // he has just signed for next season
@@ -2153,7 +2172,7 @@ void top_retirement(State &st, const Settings &s, Rng &r)
                 if (!champ || d->points > champ->points)
                     champ = d;
     if (!champ || champ->id == st.player || champ->kind == "player" || champ->kind == "legend" || champ->retiring ||
-        champ->points <= 0 || champ->age(st.year) < 30 || st.shielded(champ->id))
+        champ->points <= 0 || champ->age(st.year) < 30 || st.shielded(champ->id) || pick_for(st, champ->id)) // HOOK manual
         return;
     for (Team &t : st.teams)
         for (int k = 0; k < 2; ++k)
@@ -2240,6 +2259,8 @@ void midseason(State &st, const Settings &s, Rng &r, int round)
             const Driver *mate = st.driver(t.seats[static_cast<size_t>(1 - k)]);
             if (!d || !mate || d->kind == "legend")
                 continue;
+            if (const Pick *p = pick_for(st, d->id); p && p->team == t.id)
+                continue; // HOOK manual: he keeps the seat next season
             bool covered = std::any_of(st.standins.begin(), st.standins.end(),
                                        [&](const State::Standin &sb) { return sb.team == t.id; });
             if (covered)
@@ -3478,6 +3499,8 @@ void trust(State &st, int change, const char *why, const std::string &about)
     Boss &b = st.me.boss;
     if (b.team != t->id) // his first here
         b = Boss{t->id, t->tp_name};
+    if (change < -1 && agent_soothes(st)) // HOOK agent: it puts in a word for him
+        change = -(-change * 3 + 2) / 4;
     const float was = b.trust;
     b.trust = clampf(b.trust + static_cast<float>(change), 0, 100);
     b.log.push_back({st.year, st.round, static_cast<int>(std::lround(b.trust - was)), why, about});
@@ -3542,8 +3565,11 @@ namespace {
 }
 #include "boss.inl"
 #include "offers.inl"
+#include "manual.inl"
 #include "growth.inl"
 #include "memory.inl"
+#include "agent.inl"
+#include "yearbook.inl"
 
 // round: this one; first, last: the rounds this visit takes
 void player_round(State &st, const Settings &s, int round, double progress, int first, int last)
@@ -3553,6 +3579,7 @@ void player_round(State &st, const Settings &s, int round, double progress, int 
             boss_round(st, s, round, progress);
         if (s.offers)
             offers_round(st, s, round, progress, first, last);
+        agent_round(st, s, round, progress, last); // HOOK agent
     }
     memory_round(st, s, round, progress);
 }
@@ -3564,6 +3591,7 @@ void season_closing(State &st, const Settings &s)
     boss_closing(st, s);   // the goal, and what he asked for
     growth_closing(st, s); // the first title of one of ours
     memory_closing(st, s); // the season's milestones, once everything else is told
+    yearbook_closing(st, s); // HOOK yearbook
 }
 
 // the new season is on: its year, its grid
@@ -3573,6 +3601,8 @@ void season_turned(State &st, const Settings &s, std::vector<RatingChange> *rati
     boss_turned(st, s);   // his word, before what he asked for is cleared
     growth_turned(st, s, ratings); // our own drivers' winter
     memory_turned(st, s); // what the winter leaves behind
+    agent_turned(st);     // HOOK agent
+    yearbook_turned(st);  // HOOK yearbook
     st.me.offers.clear();
     st.me.requests.clear();
     st.me.met.clear();
@@ -3633,6 +3663,7 @@ void complete_round(State &st, const Settings &s, int round, int rounds)
             academy_round(st, s, r, at, progress);
             ambition_round(st, s, r, at, progress);
             strategy_review(st, s, at, progress);
+            manual_round(st, s, at, progress); // HOOK manual
             market_round(st, s, r, at, progress);
             if (s.deadline && deadline_races_left(st) > 0 && !st.deadline_told)
                 deadline_news(st, s, at);
@@ -3737,6 +3768,7 @@ static void settle_season(State &st, const Settings &s)
                              (1.0 - t.patience * 0.6)))
                     d->contract = st.year; // out of contract at the season's end: the plan looks at his seat afresh
             }
+        manual_settled(st, s); // HOOK manual
         Plan plan = plan_market(st, s, plan_seed(st, true));
         st.next_grid = plan.grid;
         std::string renewals;
@@ -4143,6 +4175,7 @@ std::vector<SeatChange> start_new_season(State &st, const Settings &s, std::vect
     st.midseason_moves = 0;
     st.midseason_done = false;
     st.finalised = false;
+    st.picks.clear(); // HOOK manual
     st.next_grid.clear();
     st.f2_table.clear();
     st.f2_reported = 0;
@@ -4213,17 +4246,16 @@ std::vector<SeatChange> take_pending(State &st)
     return out;
 }
 
-std::map<std::string, std::array<std::string, 2>> projected_grid(const State &st, const Settings &s)
+// without: a team whose seats are looked at as if none had been given by hand ("": the grid as it is)
+std::map<std::string, std::array<std::string, 2>> grid_as(const State &st, const Settings &s, const std::string &without)
 {
-    if (st.finalised)
-        return st.next_grid;
     // only what is settled: locked seats, official and agreed deals, and contracts that run on
     std::map<std::string, std::array<std::string, 2>> g;
     for (const Team &t : st.teams) {
         g[t.id] = {"", ""};
         for (int k = 0; k < 2; ++k) {
             const Driver *d = st.driver(t.seats[static_cast<size_t>(k)]);
-            if (st.held(t, k, s) || (d && d->contract > st.year && !d->retiring && !d->released))
+            if (st.held(t, k, s) || (d && d->contract > st.year && !d->retiring && !d->released && (t.id == without || !pushed_out(st, d->id, t.id))))
                 g[t.id][static_cast<size_t>(k)] = t.seats[static_cast<size_t>(k)];
         }
     }
@@ -4237,6 +4269,8 @@ std::map<std::string, std::array<std::string, 2>> projected_grid(const State &st
         // an observer career's agreed deals aren't settled: the game's grid decides them
         if (deal.fake || (deal.stage != Stage::official && (deal.stage != Stage::agreed || st.observer)))
             continue;
+        if ((deal.team != without && pushed_out(st, deal.driver, deal.team)) || picked_elsewhere(st, deal.driver, deal.team)) // HOOK manual
+            continue;
         for (auto &[team, pair] : g)
             for (auto &who : pair)
                 if (who == deal.driver && team != deal.team)
@@ -4249,8 +4283,23 @@ std::map<std::string, std::array<std::string, 2>> projected_grid(const State &st
                 pair[1] = deal.driver;
         }
     }
+    for (const Pick &p : st.picks) { // HOOK manual
+        const Team *to = st.team(p.team);
+        if (p.team == without || !to || st.held(*to, p.seat, s) || put_there(st, s, p.driver))
+            continue;
+        for (auto &[team, pair] : g)
+            for (auto &who : pair)
+                if (who == p.driver)
+                    who.clear();
+        std::string &his = g[p.team][static_cast<size_t>(p.seat)], &other = g[p.team][static_cast<size_t>(1 - p.seat)];
+        if (!his.empty() && other.empty()) // a deal took this place in the list: it is for the other car
+            std::swap(his, other);
+        his = p.driver;
+    }
     return g;
 }
+
+std::map<std::string, std::array<std::string, 2>> projected_grid(const State &st, const Settings &s) { return st.finalised ? st.next_grid : grid_as(st, s, {}); }
 
 // ---------------------------------------------------------------------------------------------------
 // Languages

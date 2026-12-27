@@ -96,6 +96,7 @@ struct UiCall {
     std::string title, text, button, later;
     uint32_t col = 0;
     int offer = 0; // the one it is about; 0: his page
+    int page = 0;  // 1.4.2: 1 his agent's page, 2 next season's grid
     bool on() const { return !title.empty(); }
 };
 

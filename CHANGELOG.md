@@ -1,3 +1,22 @@
+# 1.4.2
+
+You have a hand in the market now.
+
+Added
+- **Signings by hand.** In Grid > Next season, pick a seat, choose a driver, and the rest of the market moves around it. The list tells you what each choice does before you make it: who loses the seat, which team needs somebody, which deal breaks. It works with drivers under contract, and even with one whose signing was official: that one is big news. A red pin marks the seats you have decided, and only you know: the paddock hears of them as of any other signing. You can change your mind until the last race.
+- **Academies by hand.** In Scouting (Formula 2 and Free agents), **M** moves a young driver to another academy, or to none.
+- **Your agent**, a new page in Your future. Ask for a team, for something better or to stay where you are, and your agent works at it race after race. It adds a little to a team's interest in you, 10 points out of 100 at most: your results still count for much more. Your agent also tells you which rumours are true and which are smoke (right nearly always), warns you when your seat is in danger, and can leak your future to the press once a season. Your boss may find out.
+- **The yearbook.** After the awards, the whole season on one page: the champion, your year, the signings and what will be remembered. **H** hides the keys, for a screenshot. Past seasons are in Archive > Season (**J**); the ones you finished before this version show what was kept of them: the champion and the signings.
+- **Three new settings**, all on: Signings by hand, Your agent and Season yearbook.
+
+Good to know
+- With no seat chosen and your agent only listening, the market works exactly as in 1.4.1.
+- Your own seat can't be given: you sign in the game, and the offers and your agent are the way to another team.
+- A driver the game keeps as a reserve can't get a race seat, so he can't be chosen.
+- Signings by hand and your agent are for Driver Career, and for Progressive once its real seasons are over. The yearbook is in every career.
+- Academies are Silly Season's own: the game's menus don't show the change.
+- If you go back to 1.4.1, your career loads as usual, without the seats you had given, your agent and the yearbooks.
+
 # 1.4.1
 
 Fixed

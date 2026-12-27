@@ -1,0 +1,304 @@
+// 1.4.2: the panel's part of the seats given by hand, the agent and the yearbook: the pages, their keys, and what reaches the
+// market. Included by plugin_test.cpp after player_panel_test.inl.
+namespace next_panel_test {
+using fake_overlay::frame;
+using player_panel_test::Mine;
+using player_panel_test::press;
+using player_panel_test::tap;
+using player_panel_test::trigger;
+using new_look_test::on_screen;
+
+const ss::Pick *pick_at(const std::string &team, int seat)
+{
+    for (const ss::Pick &p : g_state.picks)
+        if (p.team == team && p.seat == seat)
+            return &p;
+    return nullptr;
+}
+int spot_of(const std::string &team, int seat)
+{
+    for (size_t i = 0; i < g_ov.grid.size(); ++i)
+        if (g_ov.grid[i].id == team)
+            return board::kRows + 2 * static_cast<int>(i) + seat;
+    return board::kNothing;
+}
+// a driver as a row of the open list, by his state or himself; the driver of the other car isn't on it
+int row_of(const std::string &state, const std::string &id = {}, std::string *who = nullptr)
+{
+    const size_t team = static_cast<size_t>((spot_of(board::choosing.team_id, 0) - board::kRows) / 2);
+    const v13::UiNextSeat &beside = g_ov.pages.next[team][static_cast<size_t>(1 - board::choosing.seat)];
+    int at = 0;
+    for (const v13::UiHandDriver &u : g_ov.hand.drivers) {
+        if (u.id == beside.id && (beside.under_contract || v13::status_solid(beside.status)))
+            continue;
+        if (board::choosing.filter && u.group != board::choosing.filter - 1)
+            continue;
+        if (u.ok && (id.empty() ? u.state == state : u.id == id)) {
+            if (who)
+                *who = u.id;
+            return board::kRows + at;
+        }
+        ++at;
+    }
+    return board::kNothing;
+}
+
+// the panel's data as the market is now, with the panel open
+void again()
+{
+    audit::hand_over();
+    frame({});
+    g_ov.press_pending = false;
+    frame({});
+}
+
+void run(::fake::Game &game, const json::Value &baseline)
+{
+    std::printf("the panel: a seat by hand\n");
+    {
+        Mine m(game, baseline, "a5000001");
+        m.open(board::kNext);
+        check(g_ov.hand.on && g_ov.hand.drivers.size() > 40, "next season's grid can be decided by hand");
+        const std::string team = m.other;
+        board::focus = spot_of(team, 1);
+        frame({});
+        tap(VK_RETURN);
+        check(board::choosing_from_list() && board::choosing.team_id == team && board::choosing.seat == 1 && g_board_open, "Enter on a seat opens the list of drivers");
+        tap(VK_ESCAPE);
+        check(!board::choosing_from_list() && g_board_open && board::page_key() == board::kNext && board::focus == spot_of(team, 1), "Esc leaves the list, and not the panel");
+        tap(VK_RETURN);
+        std::string who;
+        board::focus = row_of("contract", {}, &who);
+        frame({});
+        tap(VK_RETURN);
+        check(board::focus == board::kButton && g_state.picks.empty(), "Enter on a driver goes to the button");
+        tap(VK_RETURN);
+        check(!board::choosing_from_list() && g_ov.hand.seat(team, 1).yours, "and the button gives him the seat: the page shows it at once");
+        m.apply();
+        check(pick_at(team, 1) && pick_at(team, 1)->driver == who, "the market has it");
+        check(g_ov.hand.seat(team, 1).yours && g_ov.hand.picks == 1 && g_ov.pages.next[static_cast<size_t>((spot_of(team, 1) - board::kRows) / 2)][1].id == who, "and the page too");
+        board::focus = spot_of(team, 1);
+        frame({});
+        tap('X');
+        m.apply();
+        check(g_state.picks.empty() && !g_ov.hand.seat(team, 1).yours, "X gives it back to the market");
+        // the pad: A, A, A; X on the pad doesn't open the search there
+        board::focus = spot_of(team, 1);
+        frame({});
+        press(ov::pad::a);
+        check(board::choosing_from_list(), "on the pad: A opens the list");
+        trigger(true);
+        check(board::choosing.filter == 1 && board::choosing_from_list(), "RT shows another group, and stays there");
+        trigger(false);
+        board::focus = row_of("contract");
+        frame({});
+        press(ov::pad::a);
+        press(ov::pad::a);
+        m.apply();
+        check(pick_at(team, 1) != nullptr, "A and A give the seat");
+        board::focus = spot_of(team, 1);
+        frame({});
+        press(ov::pad::x);
+        m.apply();
+        check(g_state.picks.empty() && !ui4::modal, "X on the pad gives it back, and searches nothing");
+        // several, and all of them back
+        {
+            std::lock_guard lock(g_lock);
+            ss::pick_seat(g_state, settings(), team, 1, who);
+            for (const ss::PickView &v : ss::pick_list(g_state, settings(), m.third, 1))
+                if (v.ok && v.driver != who && v.state == "contract") {
+                    ss::pick_seat(g_state, settings(), m.third, 1, v.driver);
+                    break;
+                }
+        }
+        again();
+        check(g_ov.hand.picks == 2, "two seats given");
+        tap('Z');
+        m.apply();
+        check(g_state.picks.size() == 2, "Z once asks");
+        tap('Z');
+        m.apply();
+        check(g_state.picks.empty(), "Z again gives them all back");
+        // his own seat: the team's card, never a list
+        const int own = spot_of(g_state.player_team, g_state.driver(g_state.player)->seat);
+        board::focus = own;
+        frame({});
+        tap(VK_RETURN);
+        check(!board::choosing_from_list() && ui4::modal == ui4::K_TEAM, "on his own seat, Enter opens his team");
+        tap(VK_ESCAPE);
+        // somebody whose signing was official: a second press
+        std::string signed_up;
+        {
+            std::lock_guard lock(g_lock);
+            for (const v13::UiHandDriver &u : g_ov.hand.drivers) // one of the best: on the first rows
+                if (const ss::Driver *d = g_state.driver(u.id); signed_up.empty() && u.state == "contract" && d->team != team && d->team != m.third)
+                    signed_up = u.id;
+            ss::Deal d;
+            d.id = g_state.next_deal_id++, d.driver = signed_up, d.team = m.third, d.kind = "transfer", d.year = g_state.year + 1, d.until = d.year, d.stage = ss::Stage::official;
+            g_state.deals.push_back(d);
+        }
+        again();
+        board::go_page(board::kNext);
+        frame({});
+        board::focus = spot_of(team, 1);
+        frame({});
+        tap(VK_RETURN);
+        board::focus = row_of("", signed_up);
+        frame({});
+        tap(VK_RETURN);
+        tap(VK_RETURN);
+        check(board::choosing_from_list() && board::choosing.sure, "a signing already official asks for a second press");
+        tap(VK_RETURN);
+        m.apply();
+        check(pick_at(team, 1) && pick_at(team, 1)->driver == signed_up, "and then it is done");
+        // what the review of 27 Dec found: his seat somewhere else says so, and an announced one asks twice from the list too
+        {
+            std::lock_guard lock(g_lock);
+            ss::Deal d;
+            d.id = g_state.next_deal_id++, d.driver = signed_up, d.team = team, d.kind = "transfer", d.year = g_state.year + 1, d.until = d.year, d.stage = ss::Stage::official;
+            std::erase_if(g_state.deals, [&](const ss::Deal &x) { return x.driver == signed_up; });
+            g_state.deals.push_back(d);
+        }
+        again();
+        board::focus = spot_of(m.third, 1);
+        frame({});
+        tap(VK_RETURN);
+        board::focus = row_of("", signed_up);
+        frame({});
+        frame({});
+        check(on_screen("That seat goes back to the market"), "a driver he had given to another team: the list says that seat goes back");
+        tap(VK_ESCAPE);
+        board::focus = spot_of(team, 1);
+        frame({});
+        tap(VK_RETURN);
+        board::focus = board::kButton + 1;
+        frame({});
+        tap(VK_RETURN);
+        m.apply();
+        check(pick_at(team, 1) && board::choosing_from_list() && board::choosing.sure_back, "giving back an announced signing asks once");
+        tap(VK_RETURN);
+        m.apply();
+        check(!pick_at(team, 1), "and is done at the second press");
+        // two things asked before the market looks: both are done
+        for (const std::string &x : {team, m.third}) {
+            const auto list = ss::pick_list(g_state, settings(), x, 1);
+            for (const ss::PickView &v : list)
+                if (v.ok && v.state == "contract" && std::none_of(g_hand_requests.begin(), g_hand_requests.end(), [&](const HandRequest &r) { return r.who == v.driver; })) {
+                    board::send_hand(HandRequest::What::pick, x, 1, v.driver);
+                    break;
+                }
+        }
+        m.apply();
+        check(g_state.picks.size() == 2, "two seats asked for at once: both given");
+        // F7 with the list open: the panel comes back on its page, without it
+        board::focus = spot_of(team, 1);
+        frame({});
+        tap(VK_RETURN);
+        check(board::choosing_from_list(), "the list open");
+        m.shut();
+        m.open(board::kNext);
+        check(!board::choosing_from_list() && !board::reading.on, "closed with F7 and opened again: no list left behind");
+        m.shut();
+        // the option off
+        g_state.picks.clear();
+        m.end();
+    }
+    std::printf("the panel: an academy, and the agent\n");
+    {
+        Mine m(game, baseline, "a5000002");
+        m.open(board::kFormula2);
+        std::string kid;
+        for (size_t i = 0; i < g_ov.f2.size() && kid.empty(); ++i)
+            if (g_ov.hand.young.count(g_ov.f2[i].id)) {
+                kid = g_ov.f2[i].id;
+                board::focus = board::kRows + static_cast<int>(i);
+            }
+        frame({});
+        tap('M');
+        check(!kid.empty() && board::choosing_from_list() && board::choosing.driver_id == kid, "M opens the academies for a young driver");
+        const std::string was = g_state.driver(kid)->academy;
+        size_t to = 0;
+        while (g_state.team(g_ov.hand.academies[to].team_id)->family == was)
+            ++to;
+        board::focus = board::kRows + static_cast<int>(to);
+        frame({});
+        tap(VK_RETURN);
+        m.apply();
+        check(g_state.driver(kid)->academy == g_state.team(g_ov.hand.academies[to].team_id)->family, "and Enter moves him");
+        board::go_page(board::kAgent);
+        frame({});
+        check(board::page_key() == board::kAgent && g_ov.agent.on && g_state.me.agent.aim == "listen", "he has an agent, who listens");
+        board::focus = board::kRows;
+        frame({});
+        tap(VK_RETURN);
+        check(board::choosing_from_list(), "a team: he says which");
+        int at = 0;
+        while (!g_ov.agent.teams[static_cast<size_t>(at)].ok)
+            ++at;
+        const std::string team = g_ov.agent.teams[static_cast<size_t>(at)].id;
+        board::focus = board::kRows + at;
+        frame({});
+        tap(VK_RETURN);
+        m.apply();
+        check(g_state.me.agent.aim == "team" && g_state.me.agent.team == team && g_ov.agent.team_id == team && g_ov.agent.facts.size() >= 2, "and the agent goes to work");
+        board::focus = board::kButton;
+        frame({});
+        tap(VK_RETURN);
+        m.apply();
+        check(g_state.me.agent.leak_year == 0, "the leak asks once");
+        tap(VK_RETURN);
+        m.apply();
+        check(g_state.me.agent.leak_year == g_state.year && !g_ov.agent.leak, "and is done at the second press, once a season");
+        board::focus = board::kRows + 2;
+        frame({});
+        tap(VK_RETURN);
+        m.apply();
+        check(g_state.me.agent.aim == "stay" && g_state.me.agent.team.empty(), "another thing: staying");
+        m.shut();
+        m.end();
+    }
+    std::printf("the panel: the yearbook\n");
+    {
+        Mine m(game, baseline, "a5000003");
+        while (g_state.round < g_state.rounds)
+            m.c.weekend(false);
+        visit(m.c, m.g);
+        m.show();
+        check(g_state.finalised && g_state.books.size() == 1 && g_ov.books.size() == 1, "the season has its yearbook");
+        check(g_ov.book_pending == g_state.year, "which waits to be shown");
+        // on screen, after the ceremony
+        g_ov.shows.clear();
+        g_ov.press_pending = false, g_ov.reveal_pending = false, g_ov.awards_pending = 0, g_ov.cover_pending = 0;
+        g_ov.report = {}, g_ov.before = {};
+        ovl::current = ovl::Show::none;
+        shows::next();
+        check(ovl::current == ovl::Show::book && ovl::full(), "it comes on screen by itself");
+        ovl::at = ovl::Clock::now() - std::chrono::seconds(3);
+        frame({'H'});
+        frame({});
+        check(ovl::current == ovl::Show::book, "H hides the keys, and closes nothing");
+        frame({VK_RETURN});
+        frame({});
+        check(ovl::current != ovl::Show::book, "Enter closes it");
+        m.apply();
+        check(g_state.book_shown == g_state.year && g_ov.book_pending == 0, "and it won't come again");
+        m.open(board::kSeason);
+        tap('J');
+        check(board::reading.on && g_board_open, "the archive opens it");
+        tap('H');
+        check(board::reading.clean, "without the keys, for the picture");
+        m.shut();
+        m.open(board::kAgent);
+        check(!board::reading.on, "closed with F7 and opened somewhere else: the yearbook is away");
+        board::go_page(board::kSeason);
+        frame({});
+        tap('J');
+        tap(VK_ESCAPE);
+        check(!board::reading.on && g_board_open && board::page_key() == board::kSeason, "Esc goes back to the archive");
+        press(ov::pad::b);
+        check(!g_board_open, "and B then closes the panel");
+        m.end();
+    }
+}
+
+} // namespace next_panel_test

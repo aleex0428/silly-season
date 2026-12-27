@@ -24,7 +24,7 @@ static Settings shipped()
 {
     Settings s;
     if (g_plain)
-        s.offers = s.boss = s.talent_growth = false;
+        s.offers = s.boss = s.talent_growth = s.manual = s.agent = s.yearbook = false;
     return s;
 }
 #define CHECK(cond, ...)                                                                                               \

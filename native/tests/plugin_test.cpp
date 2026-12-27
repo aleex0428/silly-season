@@ -6258,7 +6258,7 @@ void walk(const std::string &where)
         }
     for (const std::string &b : bad)
         std::printf("       %s\n", b.c_str());
-    check(bad.empty() && pages == 20 && texts > 300, where + ": " + std::to_string(pages) + " pages walked, " + std::to_string(texts) + " texts, none broken");
+    check(bad.empty() && pages == 21 && texts > 300, where + ": " + std::to_string(pages) + " pages walked, " + std::to_string(texts) + " texts, none broken");
     check(stuck == 0 && hidden == 0, where + ": something is always picked, and in sight (" + std::to_string(stuck) + ", " + std::to_string(hidden) + ")");
 }
 
@@ -7240,6 +7240,7 @@ void game_texts(::fake::Game &g, const json::Value &baseline)
 }
 
 #include "player_panel_test.inl"
+#include "next_panel_test.inl"
 
 } // namespace
 
@@ -7304,6 +7305,7 @@ int main(int argc, char **argv)
         player_panel_test::where_there_are_none(g, baseline);
         player_panel_test::calls(g, baseline);
         player_panel_test::story(g, baseline);
+    next_panel_test::run(g, baseline); // 1.4.2
         std::printf("\n%s\n", failures ? "plugin_test: FAILURES" : "the player's pages pass");
         return failures ? 1 : 0;
     }
@@ -7445,6 +7447,7 @@ int main(int argc, char **argv)
     player_panel_test::where_there_are_none(g, baseline);
     player_panel_test::calls(g, baseline);
     player_panel_test::story(g, baseline);
+    next_panel_test::run(g, baseline); // 1.4.2
 
     std::printf("\n%s\n", failures ? "plugin_test: FAILURES" : "all plugin checks passed");
     return failures ? 1 : 0;

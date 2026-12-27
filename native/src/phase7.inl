@@ -91,6 +91,7 @@ bool season_change_refused(State &st, const std::string &team, const std::string
                                                (m.kind == "transfer" || m.kind == "promotion" || m.kind == "comeback");
                                     }),
                      st.history.end());
+    unwrite_signing(st, driver, team); // 1.4.2
     refresh_grid_news(st);
     refresh_season_summary(st);
     return told;

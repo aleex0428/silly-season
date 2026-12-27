@@ -439,6 +439,8 @@ struct HomeBuilder {
             return false;
         if (const ss::Offer *x = me(who) ? settled() : nullptr)
             return x->team == team_id;
+        if (const ss::Pick *p = ss::pick_for(st, who)) // 1.4.2: given by hand
+            return p->team == team_id;
         for (const ss::Deal &x : st.deals)
             if (x.driver == who && x.stage == ss::Stage::official && !x.fake && x.year > st.year)
                 return x.team == team_id;

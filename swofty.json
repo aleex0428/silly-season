@@ -2,7 +2,7 @@
   "schema_version": 1,
   "id": "alexs.silly-season",
   "name": "Silly Season",
-  "version": "1.4.1",
+  "version": "1.4.2",
   "author": "Alex Sánchez",
   "description": "A living driver market for Career mode: contract offers and a boss for you, rumours, signings, retirements, press conferences, invented drivers who grow, F2 and a paddock that remembers, with inbox mails and a market panel (F7).",
   "license": "MIT",
@@ -332,6 +332,24 @@
       "binds": "native"
     },
     {
+      "id": "manual",
+      "type": "toggle",
+      "section": "Market",
+      "label": "Signings by hand",
+      "description": "In the F7 panel (Grid, Next season) you can say who takes a seat next season, and the market moves around it. You can also move young drivers to another academy. With nothing chosen, nothing changes.",
+      "default": true,
+      "binds": "native"
+    },
+    {
+      "id": "agent",
+      "type": "toggle",
+      "section": "Market",
+      "label": "Your agent",
+      "description": "Ask your agent for a team, something better or a new deal (F7, Your future). A little more interest in you, race after race; your results count for much more. It needs Contract offers.",
+      "default": true,
+      "binds": "native"
+    },
+    {
       "id": "game_market",
       "type": "choice",
       "section": "Market",
@@ -514,6 +532,15 @@
       "section": "Team HQ screens",
       "label": "Awards ceremony",
       "description": "When the season closes, the next Team HQ visit hands out the season awards one by one on a full screen.",
+      "default": true,
+      "binds": "native"
+    },
+    {
+      "id": "yearbook",
+      "type": "toggle",
+      "section": "Team HQ screens",
+      "label": "Season yearbook",
+      "description": "At the end of the season, after the awards, the whole year on one page: the champion, your season, the signings and what will be remembered. Made for a screenshot. Always in the F7 panel, Archive, Season.",
       "default": true,
       "binds": "native"
     },

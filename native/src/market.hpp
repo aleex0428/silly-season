@@ -50,6 +50,10 @@ struct Settings {
     bool offers = true;             // teams make the player offers, and his own team wants to renew him or not
     bool boss = true;               // his team principal's trust, goals and answers
     bool talent_growth = true;      // Silly Season's own drivers get better (and worse) once they race in F1
+    // 1.4.2: off, that part doesn't exist
+    bool manual = true;             // the player can say who takes a seat next season
+    bool agent = true;              // his agent
+    bool yearbook = true;           // the season in one picture
     // 1.4.0: what the plugin knows of the career, not options the player sees HOOK offers
     bool any_team = false;          // Any Team Transfers is on: the game's contract menu lists every team
     bool follows_real = false;      // a Progressive career that follows the real driver: no offers, and no grudges, ever
@@ -492,6 +496,9 @@ struct State {
     // 1.4.0
     PlayerCareer me;                      // the player's offers, boss, requests and promises
     std::vector<Rivalry> rivalries;
+    std::vector<Yearbook> books;          // 1.4.2: the seasons, the oldest first
+    int book_shown = 0;                   // the season whose yearbook came on screen
+    std::vector<Pick> picks;              // 1.4.2: next season's seats given by hand
     std::map<std::string, int> recalled;  // "what|who" -> the last season its story was told
 
     Team *team(std::string_view id);
@@ -677,6 +684,8 @@ void real_season(State &st, const RealSeason &now, const RealSeason *next, const
 // a stand-in the game refused: the regular driver races after all, and the news of it goes
 void cancel_standin(State &st, const std::string &team, int seat, const std::string &in);
 
+// that, with a team's seats as if none had been given by hand (1.4.2, manual.inl)
+std::map<std::string, std::array<std::string, 2>> grid_as(const State &st, const Settings &s, const std::string &without);
 // Next season's grid as planned right now (final, or a projection with the deals so far).
 std::map<std::string, std::array<std::string, 2>> projected_grid(const State &st, const Settings &s);
 
@@ -851,6 +860,48 @@ std::string clean_markup(const std::string &s);
 // 1.2.2: each team's interest kept once a GP (State::interest_now / interest_prev), and the followed teams
 void snapshot_interest(State &st, const Settings &s);
 bool toggle_follow(State &st, const std::string &team); // false: three are followed already
+
+// --- 1.4.2: signings by hand (manual.inl) ---------------------------------------------------------------
+
+const Pick *pick_for(const State &st, const std::string &driver); // the pick that names him, or null
+bool manual_on(const State &st, const Settings &s);               // seats can be given now in this career
+bool seat_pickable(const State &st, const Settings &s, const std::string &team, int seat); // not the player's, nor a protected team-mate's
+// what giving that seat to a driver means
+struct PickView {
+    std::string driver;
+    bool ok = false;
+    std::string state; // here, free, f2, ending, contract, talks, agreed, official; can't be: retiring, reserve; "": not on the list
+    std::string team;  // whose driver he is, or whom he talks to or has signed for
+    int until = 0;     // his contract
+};
+PickView pick_view(const State &st, const Settings &s, const std::string &team, int seat, const std::string &driver);
+std::vector<PickView> pick_pool(const State &st, const Settings &s); // the same for any seat ("here" is for the caller to see)
+std::vector<PickView> pick_list(const State &st, const Settings &s, const std::string &team, int seat); // the best drivers first
+bool pick_seat(State &st, const Settings &s, const std::string &team, int seat, const std::string &driver);
+bool unpick_seat(State &st, const Settings &s, const std::string &team, int seat); // the market decides again
+void drop_picks(State &st, const Settings &s);                                     // all of them (the option is off)
+std::vector<std::string> offers_lost(const State &st, const Settings &s, const std::string &team, int seat, const std::string &driver); // the teams whose offer to the player goes
+
+// --- 1.4.2: his agent (agent.inl) -------------------------------------------------------------------------
+
+bool agent_on(const State &st, const Settings &s); // he has one in this career
+std::string agent_name(const State &st);
+bool agent_can(const State &st, const Settings &s, const std::string &aim, const std::string &team); // he can ask for that now
+bool ask_agent(State &st, const Settings &s, const std::string &aim, const std::string &team = {});
+bool can_leak(const State &st, const Settings &s);
+bool agent_leak(State &st, const Settings &s);
+// what the agent says of a story that touches him: 1 true, -1 smoke, 0 nothing to say. Right nearly always
+int agent_word(const State &st, const Settings &s, const Deal &d);
+
+// --- 1.4.2: the yearbook (yearbook.inl) --------------------------------------------------------------------
+
+void unwrite_signing(State &st, const std::string &driver, const std::string &team); // season_change_refused
+std::vector<Yearbook> past_books(const State &st); // the seasons before there was a yearbook, with what was kept: the champion and the moves
+
+// young drivers and academies: "" for none
+bool can_join_academy(const State &st, const Settings &s, const std::string &driver);
+std::vector<std::string> academies(const State &st);
+bool move_academy(State &st, const Settings &s, const std::string &driver, const std::string &team);
 
 // a driver's career in this market, this season included
 struct CareerTotals {

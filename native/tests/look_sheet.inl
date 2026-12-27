@@ -152,6 +152,187 @@ void all(const std::filesystem::path &dir)
     std::printf("the new look: %d sheets\n", 18);
 }
 
+// 1.4.2: the seats given by hand, the agent and the yearbook
+void next_pages(const std::filesystem::path &dir, const std::string &lang)
+{
+    using namespace player_samples;
+    std::filesystem::create_directories(dir);
+    const auto past = std::chrono::steady_clock::now() - std::chrono::seconds(2);
+    ov::Paint *const p = reinterpret_cast<ov::Paint *>(1);
+    const ss::State was = g_state;
+    ss::Settings s = settings_in(lang);
+    std::string end;
+    auto shot = [&](const std::string &name) {
+        for (int i = 0; i < 2; ++i) {
+            preview::begin();
+            board::draw(p, ov::Input{}, 1.0f);
+        }
+        preview::save(dir / (lang + "_" + name + end + ".svg"));
+    };
+    auto fresh = [&] {
+        g_ov = OverlayData{};
+        update_overlay(s);
+        g_ov.press_pending = false;
+        board::reset();
+        board::opened();
+        board::front_at = past;
+        ui4::modal = 0;
+        ui4::modal_back.clear();
+    };
+    auto look = [&](board::Key key, int focus = board::kNothing) {
+        board::go_page(key);
+        preview::begin();
+        board::draw(p, ov::Input{}, 1.0f);
+        if (focus != board::kNothing)
+            board::focus = focus;
+    };
+    auto career = [&](Offers which) {
+        g_state = was;
+        g_state.press.reset();
+        g_state.game_rows_known = false;
+        put(g_state, which);
+        put_story(g_state, g_state.player, false);
+    };
+    auto seat_of = [&](const char *team) {
+        for (size_t i = 0; i < g_ov.grid.size(); ++i)
+            if (g_ov.grid[i].id == team)
+                return static_cast<int>(i);
+        return 0;
+    };
+    // on this row of the list: the first with that state
+    auto row = [&](const char *state) {
+        int at = 0;
+        for (const v13::UiHandDriver &u : g_ov.hand.drivers) {
+            if (u.id == "charles_leclerc") // he has the other car: not on Ferrari's list
+                continue;
+            if (u.state == state)
+                break;
+            ++at;
+        }
+        board::focus = board::kRows + std::min(at, static_cast<int>(g_ov.hand.drivers.size()) - 1);
+        board::by_keys = true;
+    };
+    auto open_list = [&](board::Choosing::What what, const char *team, int seat, const std::string &driver = {}) {
+        board::open_list(what);
+        board::choosing.team_id = team;
+        board::choosing.seat = seat;
+        board::choosing.driver_id = driver;
+        preview::begin();
+        board::draw(p, ov::Input{}, 1.0f);
+    };
+    auto all = [&] {
+        career(Offers::three);
+        fresh();
+        look(board::kNext);
+        shot("hand_empty");
+        ss::pick_seat(g_state, s, "ferrari", 1, "oliver_bearman");
+        ss::pick_seat(g_state, s, "haas", 1, "oscar_piastri");
+        fresh();
+        look(board::kNext, board::kRows + 2 * seat_of("ferrari") + 1);
+        shot("hand_grid");
+        open_list(board::Choosing::driver, "ferrari", 1);
+        shot("hand_list");
+        row("contract");
+        shot("hand_contract");
+        row("official");
+        shot("hand_official");
+        row("retiring");
+        shot("hand_retiring");
+        board::leave_list();
+        open_list(board::Choosing::driver, "forceindia", 1);
+        row("free");
+        board::choosing.filter = 2;
+        shot("hand_free");
+        std::string kid;
+        for (const auto &[id, team] : g_ov.hand.young)
+            if (kid.empty() || id < kid)
+                kid = id;
+        look(board::kFormula2);
+        shot("academy_page");
+        open_list(board::Choosing::academy, "", 0, kid);
+        shot("academy_list");
+        // his agent
+        career(Offers::none);
+        fresh();
+        look(board::kAgent);
+        shot("agent_new");
+        ss::ask_agent(g_state, s, "team", "forceindia");
+        g_state.me.agent.since = 4;
+        g_state.me.agent.work = {{"forceindia", 7}};
+        g_state.me.agent.log = {{"lunch", "forceindia", 6, 2}, {"times", "forceindia", 9, 3}, {"praise", "forceindia", 11, 2}};
+        g_state.deals.clear();
+        for (const char *team : {"williams", "forceindia"}) {
+            ss::Deal d;
+            d.id = 9001 + static_cast<int>(g_state.deals.size()), d.driver = "charles_leclerc", d.team = team, d.kind = "transfer", d.year = g_state.year + 1, d.stage = ss::Stage::rumour;
+            d.fake = team[0] == 'f';
+            g_state.deals.push_back(d);
+        }
+        fresh();
+        look(board::kAgent);
+        shot("agent_team");
+        board::focus = board::kButton;
+        board::choosing.leak_sure = true;
+        shot("agent_leak");
+        open_list(board::Choosing::team, "", 0);
+        shot("agent_teams");
+        ss::ask_agent(g_state, s, "stay");
+        g_state.me.agent.log.push_back({"boss", "williams", 12, 1});
+        fresh();
+        look(board::kAgent);
+        shot("agent_stay");
+        g_state.me.offers.clear();
+        put(g_state, Offers::agreed);
+        fresh();
+        look(board::kAgent);
+        shot("agent_settled");
+        // the yearbook
+        g_state = was;
+        ss::Settings quick = s;
+        uint64_t seed = 11;
+        while (!g_state.finalised) {
+            race(g_state, seed);
+            ss::complete_round(g_state, quick, g_state.round + 1, 24);
+        }
+        fresh();
+        look(board::kSeason);
+        shot("season");
+        board::reading = {true, false, 0, 2};
+        shot("book");
+        if (!g_ov.books.empty()) {
+            v13::UiBook &b = g_ov.books.front();
+            b.champion = "Andrea Kimi Antonelli";
+            b.letters = "ANT";
+            shot("book_long");
+            b.mine.clear();
+            b.market.resize(std::min<size_t>(1, b.market.size()));
+            b.moments.resize(std::min<size_t>(1, b.moments.size()));
+            board::reading.clean = true;
+            shot("book_bare");
+            ovl::book_local = g_ov.books.front().year;
+            ovl::at = past;
+            preview::begin();
+            onscreen::book(p, ov::Input{});
+            preview::save(dir / (lang + "_on_book" + end + ".svg"));
+        }
+        board::reading = {};
+    };
+    all();
+    career(Offers::none);
+    g_state.observer = true;
+    fresh();
+    look(board::kAgent);
+    shot("agent_not_here");
+    for (auto [w, h, name] : {std::tuple{1280.0f, 720.0f, "_720"}, {3440.0f, 1440.0f, "_219"}, {1280.0f, 1024.0f, "_54"}}) {
+        preview::W = w;
+        preview::H = h;
+        end = name;
+        all();
+    }
+    preview::W = 1920, preview::H = 1080;
+    g_state = was;
+    std::printf("next season, agent and yearbook: done\n");
+}
+
 // 1.4.0: his offers, his boss and the stories, on the pages and on screen
 void player_pages(const std::filesystem::path &dir, const std::string &lang)
 {

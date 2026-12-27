@@ -23,7 +23,7 @@ bool telling() { return now.id != 0 && (ovl::current == Show::band || ovl::curre
 
 void stop()
 {
-    if (ovl::current != Show::awards && ovl::current != Show::cover && ovl::current != Show::summary)
+    if (ovl::current != Show::awards && ovl::current != Show::book && ovl::current != Show::cover && ovl::current != Show::summary)
         ovl::current = Show::none;
     now = {};
 }
@@ -81,6 +81,11 @@ void start()
         ovl::awards_local = g_ov.awards_pending;
         keyboard::take();
         break;
+    case ShowKind::book:
+        current = Show::book;
+        ovl::book_local = g_ov.book_pending;
+        keyboard::take();
+        break;
     case ShowKind::cover:
         current = Show::cover;
         ovl::cover_local = g_ov.cover_pending;
@@ -119,6 +124,7 @@ void next()
         {g_ov.press_popup && g_ov.press_pending && ovl::press_shown != g_ov.press_id, {{0, ShowKind::press, 2, true}}},
         {matters && g_ov.reveal_pending && g_ov.grid_reveal, {{0, ShowKind::reveal, 4}}},
         {matters && g_ov.awards_pending && ovl::awards_local != g_ov.awards_pending, {{0, ShowKind::awards, 4}}},
+        {matters && g_ov.book_pending && ovl::book_local != g_ov.book_pending && board::book_of(g_ov.book_pending), {{0, ShowKind::book, 4}}},
         {matters && g_ov.cover_pending && ovl::cover_local != g_ov.cover_pending, {{0, ShowKind::cover, 4}}},
         {matters && g_ov.race_report && g_ov.report.id > ovl::report_shown, {{0, ShowKind::report, 7}}},
         {matters && g_ov.race_report && g_ov.before.id && g_ov.before.id != before_shown && !visit.reported, {{0, ShowKind::before, 8}}},

@@ -20,7 +20,10 @@ constexpr Topic kTopics[] = {
     {"offer_gone", Status::cancelled, 3},     {"no_renewal", Status::rejected, 4},     {"deal_kept", Status::completed, 4},
     {"deal_off", Status::cancelled, 4},       {"deal_broken", Status::cancelled, 4},   {"boss_trying", Status::negotiating, 4},
     {"boss_no", Status::rejected, 4},         {"boss_done", Status::confirmed, 4},     {"boss_failed", Status::rejected, 4},
+    {"agent_warn", Status::rejected, 2},      {"agent_close", Status::negotiating, 3},  {"agent_caught", Status::rejected, 4}, // 1.4.2
+    {"pick_off", Status::cancelled, 3},
     // what he has just done himself, and what can wait
+    {"agent_leak", Status::negotiating, 0},
     {"offer_accepted", Status::pending, 0},   {"offer_declined", Status::rejected, 0}, {"offer_expired", Status::cancelled, 0},
     {"offer_used", Status::negotiating, 0},   {"offer_refused", Status::rejected, 0},  {"offer_signed", Status::confirmed, 0},
     {"offer_elsewhere", Status::cancelled, 0}, {"word_kept", Status::completed, 0},    {"word_broken", Status::rejected, 0},

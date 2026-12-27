@@ -7,7 +7,7 @@
 
 namespace v13 {
 
-enum class ShowKind { band, strip, story, yours, interest, press, report, before, awards, cover, reveal, summary };
+enum class ShowKind { band, strip, story, yours, interest, press, report, before, awards, book, cover, reveal, summary };
 
 // the career (g_ov_generation), season and round something belongs to
 struct Stamp {
