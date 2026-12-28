@@ -234,6 +234,8 @@ void next_pages(const std::filesystem::path &dir, const std::string &lang)
         shot("hand_list");
         row("contract");
         shot("hand_contract");
+        board::focus = board::kButton + 2;
+        shot("hand_swap");
         row("official");
         shot("hand_official");
         row("retiring");
@@ -243,7 +245,54 @@ void next_pages(const std::filesystem::path &dir, const std::string &lang)
         row("free");
         board::choosing.filter = 2;
         shot("hand_free");
+        // 1.4.3: the grid after a swap, and the contracts
         std::string kid;
+        board::leave_list();
+        ss::swap_seats(g_state, s, "ferrari", 1, "max_verstappen");
+        fresh();
+        look(board::kNext, board::kRows + 2 * seat_of("ferrari") + 1);
+        shot("swap_grid");
+        ss::renew(g_state, s, "lando_norris", 1);
+        fresh();
+        look(board::kContracts);
+        auto on = [&](const char *who) {
+            for (size_t i = 0; i < board::contract_rows.size(); ++i)
+                if (board::contract_rows[i] == who)
+                    board::focus = board::kRows + static_cast<int>(i);
+            board::by_keys = true;
+        };
+        on("lance_stroll");
+        shot("contracts_hand");
+        open_list(board::Choosing::renew, "", 0, "lance_stroll");
+        board::focus = board::kRows + 1;
+        shot("renew");
+        board::leave_list();
+        open_list(board::Choosing::renew, "", 0, "lando_norris");
+        shot("renew_again");
+        board::leave_list();
+        open_list(board::Choosing::renew, "", 0, "max_verstappen");
+        shot("renew_no");
+        for (const auto &[id, r] : g_ov.hand.renew) // one whose contract ends, renewed and announced
+            if (r.state == "can" && r.from == g_state.year && id != "yuki_tsunoda") {
+                kid = id;
+                break;
+            }
+        board::leave_list();
+        if (!kid.empty() && ss::renew(g_state, s, kid, 2)) {
+            ss::Deal d;
+            d.id = 9100, d.driver = kid, d.team = g_state.driver(kid)->team, d.kind = "renewal", d.year = g_state.year + 1, d.until = g_state.year + 2, d.stage = ss::Stage::official;
+            g_state.deals.push_back(d);
+            g_state.picks.back().told = true;
+            fresh();
+            look(board::kContracts);
+            on(kid.c_str());
+            shot("contracts_done");
+            open_list(board::Choosing::renew, "", 0, kid);
+            shot("renew_done");
+            board::leave_list();
+        }
+        kid.clear();
+        board::leave_list();
         for (const auto &[id, team] : g_ov.hand.young)
             if (kid.empty() || id < kid)
                 kid = id;
@@ -575,11 +624,11 @@ void pages(const std::filesystem::path &dir, const std::string &lang)
         }
         shot(name);
     };
-    const char *names[7][5] = {{}, {"moves", "timeline", "news"}, {"overview", "offers", "press", "career"}, {"drivers", "teams", "next", "contracts", "standings"}, {"shortlist", "f2", "free"}, {"season", "records", "awards"}};
+    const char *names[7][5] = {{}, {"moves", "timeline", "news"}, {"overview", "offers", "agent", "press", "career"}, {"drivers", "teams", "next", "contracts", "standings"}, {"shortlist", "f2", "free"}, {"season", "records", "awards"}};
     auto every = [&](const std::string &before) {
         for (int s = 1; s < 6; ++s)
             for (int i = 0; i < board::tabs_in(s).count; ++i)
-                tab(before + names[s][i + (s == 2 && i && board::tabs_in(s).count == 3)], s, i, // without the option there are no Offers
+                tab(before + names[s][i + (s == 2 && i && board::tabs_in(s).count == 3 ? 2 : 0)], s, i, // without the option there are no Offers
                      (s == 3 && i < 2) || (s == 1 && i != 1) || s == 4 ? 3 : 0);
     };
     // the bell: all of it, one picked further down, by a group, nothing left to read, a filter with nothing

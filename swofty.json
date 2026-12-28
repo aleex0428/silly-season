@@ -336,7 +336,7 @@
       "type": "toggle",
       "section": "Market",
       "label": "Signings by hand",
-      "description": "In the F7 panel (Grid, Next season) you can say who takes a seat next season, and the market moves around it. You can also move young drivers to another academy. With nothing chosen, nothing changes.",
+      "description": "In the F7 panel you say who takes a seat next season and for how long, swap two drivers or renew a contract (Grid: Next season, Contracts), and move young drivers to another academy. The market moves around it. With nothing chosen, nothing changes.",
       "default": true,
       "binds": "native"
     },

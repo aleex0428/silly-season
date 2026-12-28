@@ -377,6 +377,7 @@ void adopt_game_pool(const char *where)
             it = g_state.drivers.erase(it);
         else
             ++it;
+    g_state.drop_lost_deals(); // and what they had signed
     int added = ss::adopt_game_drivers(g_state, list);
     if (added)
         g_identity_language.reset();

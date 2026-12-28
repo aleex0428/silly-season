@@ -284,6 +284,8 @@ void put_away()
 bool inside_page() { return choosing_improvement() || choosing_from_list() || (reading.on && !ui4::modal); }
 // on next season's grid X gives a seat of his back to the market
 bool x_gives_back() { return section == 3 && page_key() == kNext && !choosing_from_list() && hand_seat_picked().yours; }
+// 1.4.3: and in Contracts it renews the driver picked
+bool x_renews() { return section == 3 && page_key() == kContracts && !choosing_from_list() && !contract_picked().empty(); }
 
 void controls(const Frame &f)
 {
@@ -302,7 +304,7 @@ void controls(const Frame &f)
         all.push_back({"LB RB", "Q E", f.T("Section")});
         if (section != kBell) // it says its own, before what may not fit
             all.push_back({"Y", "N", f.T("Notifications")});
-        all.push_back({section == kBell || (section == 2 && page_key() == kOverview && f.d.future.on) || x_gives_back() ? "" : "X", "/", f.T("Search")});
+        all.push_back({section == kBell || (section == 2 && page_key() == kOverview && f.d.future.on) || x_gives_back() || x_renews() ? "" : "X", "/", f.T("Search")});
     }
     all.push_back({!card && !lists_here && ov::v7() ? "B" : panel_key_label(), panel_key_label(), f.T("Close")}); // where B is only ours
     // in a language that doesn't fit, the last ones but Close give way
@@ -441,7 +443,7 @@ void draw(ov::Paint *p, const ov::Input &in, float dt)
             if (in.key_pressed('N') || (in.pad_hit(ov::pad::y) && !in.pad_held(ov::pad::back)))
                 go_bell = true;
             // on Your future's first page X follows a team; on the bell's, it marks a story as read
-            const bool x_is_taken = section == kBell || (section == 2 && page_key() == kOverview && g_ov.future.on) || x_gives_back();
+            const bool x_is_taken = section == kBell || (section == 2 && page_key() == kOverview && g_ov.future.on) || x_gives_back() || x_renews();
             if (in.key_pressed(VK_OEM_2) || in.key_pressed(VK_DIVIDE) || (in.pad_hit(ov::pad::x) && !x_is_taken)) {
                 trail = {focus};
                 ui4::open_search();

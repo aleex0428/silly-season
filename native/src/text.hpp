@@ -410,6 +410,13 @@ std::string h_shown_out(Lang l, int pick, const std::string &driver, const std::
 std::string shown_out(Lang l, int pick, const std::string &driver, const std::string &team);
 std::string h_pick_off(Lang l, const std::string &team);
 std::string pick_off(Lang l, int pick, const std::string &driver, const std::string &team);
+// 1.4.3: two drivers change places, and a longer contract taken back
+std::string h_trade(Lang l, int pick, const std::string &driver, const std::string &other);
+std::string trade(Lang l, int pick, const std::string &driver, const std::string &team, const std::string &other, const std::string &back);
+std::string h_trade_talk(Lang l, int pick, const std::string &driver, const std::string &other);
+std::string trade_talk(Lang l, int pick, const std::string &driver, const std::string &team, const std::string &other, const std::string &back);
+std::string h_renewal_off(Lang l, const std::string &driver, const std::string &team);
+std::string renewal_off(Lang l, int pick, const std::string &driver, const std::string &team, int until);
 // 1.4.2: his agent and the yearbook (text_agent.inl)
 std::string h_agent_close(Lang l, int pick, const std::string &team);
 std::string agent_close(Lang l, int pick, const std::string &agent, const std::string &team);

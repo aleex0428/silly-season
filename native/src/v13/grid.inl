@@ -327,7 +327,7 @@ void next_season(const Frame &f)
                 say = f.T("Contract to renew"), st = Status::projected, plain = false;
             float sw = 0;
             if (his.yours) { // 1.4.2: he has decided it
-                sw = put(s, tx + w - 22, cy, body(23, ink, kRight, true), his.official ? f.T("Your call, official") : f.T("Your call"), 330);
+                sw = put(s, tx + w - 22, cy, body(23, ink, kRight, true), his.official ? std::string(f.T("Your call, official")) : his.until ? strf(f.T("Your call, until %d"), his.until) : std::string(f.T("Your call")), 330);
                 pin(s, tx + w - 22 - sw - 20, cy, kRed);
                 sw += 34;
             } else if (!say.empty()) {
@@ -373,8 +373,19 @@ void next_season(const Frame &f)
 
 // ----- the contracts, by the year they end --------------------------------------------------------
 
+std::vector<std::string> contract_rows; // 1.4.3: the drivers of the page, as they are picked
+// the driver picked there, when his contract is his to touch or it can say why not
+std::string contract_picked()
+{
+    const int i = focus - kRows;
+    if (!g_ov.hand.on || i < 0 || i >= static_cast<int>(contract_rows.size()) || !g_ov.hand.renew.count(contract_rows[static_cast<size_t>(i)]))
+        return {};
+    return contract_rows[static_cast<size_t>(i)];
+}
+
 void contracts(const Frame &f)
 {
+    contract_rows.clear();
     const Stage &s = f.s;
     const OverlayData &d = f.d;
     if (d.pages.hide_contracts) {
@@ -413,6 +424,7 @@ void contracts(const Frame &f)
             if (y + h > kListEnd + 1)
                 break;
             const Spot sp = spot(f, kRows + id++, x - 14, y, w + 28, h);
+            contract_rows.push_back(u->id);
             const float cy = y + h / 2;
             const bool dark = c == 0;
             if (sp.on)
@@ -422,8 +434,19 @@ void contracts(const Frame &f)
             const uint32_t ink = dark != sp.on ? kBlack : kWhite, ground = dark != sp.on ? kWhite : kBlack;
             tag(s, x + 6, cy, u->code, u->col);
             float room = w - 96;
+            const auto longer = d.hand.renew.find(u->id); // 1.4.3: made longer by hand
+            const bool his = longer != d.hand.renew.end() && longer->second.until && (longer->second.state == "can" || longer->second.state == "done");
+            if (his) {
+                float tw = 0;
+                if (!c) // it ends this season, and he has given him more
+                    tw = put(s, x + w - 6, cy, body(23, ink, kRight, true), strf(f.T("until %d"), longer->second.until), 190) + 14;
+                pin(s, x + w - 16 - tw, cy, kRed);
+                room -= tw + 40;
+            }
             const auto deal = d.pages.deals.find(u->id);
-            if (deal != d.pages.deals.end()) {
+            if (his) {
+                ; // he has decided it, whatever is said
+            } else if (deal != d.pages.deals.end()) {
                 const Status st = deal->second.status;
                 const uint32_t sc = ground == kWhite ? status_on_white(st) : status_colour(st);
                 if (!c) {
@@ -439,6 +462,24 @@ void contracts(const Frame &f)
             if (sp.open)
                 open_from(ui4::K_DRIVER, u->id, all);
             y += h;
+        }
+    }
+    { // a contract that changes moves its driver to another column: he is still the one picked
+        static std::string held;
+        static int held_at = kNothing;
+        const int i = focus - kRows, n = static_cast<int>(contract_rows.size());
+        if (focus == held_at && i >= 0 && i < n && contract_rows[static_cast<size_t>(i)] != held)
+            for (int k = 0; k < n; ++k)
+                if (contract_rows[static_cast<size_t>(k)] == held)
+                    focus = kRows + k;
+        held_at = focus;
+        held = focus >= kRows && focus < kRows + n ? contract_rows[static_cast<size_t>(focus - kRows)] : std::string();
+    }
+    if (const std::string who = contract_picked(); !who.empty() && !jumped) {
+        extra.push_back({"X", "X", f.T("Renew")});
+        if (f.live && (f.in.key_pressed('X') || f.in.pad_hit(ov::pad::x))) {
+            open_list(Choosing::renew);
+            choosing.driver_id = who;
         }
     }
     prefer = kRows;

@@ -26,12 +26,28 @@ struct UiHandDriver {
     int age = 0, group = 0; // group: 0 races now, 1 free, 2 Formula 2
     float value = 0;
     bool ok = false;
+    // 1.4.3
+    std::string runs_at, signed_at; // the team his contract goes on with, and the one that has announced him ("": none)
+    std::string home;               // the team he drives for now
+    std::string seat_team;          // next season's seat he sits in as things stand
+    int seat_k = 0;
+    int years = 1, until = 0;       // the contract the market would give him; in a swap, how long his runs
 };
 struct UiHandSeat {
     bool can = false;      // he can give it
     bool yours = false;    // he has
     bool official = false; // and it is announced
     bool costs = false;    // giving it takes back that team's offer to him
+    std::string sits;      // 1.4.3: who sits in it as things stand
+    int until = 0;         // yours: the last season of the contract; 0: not said
+};
+// 1.4.3: a contract that can be made longer, or why not
+struct UiRenew {
+    std::string name, team, where, state; // ss::RenewView; where: the team the state speaks of
+    int from = 0, until = 0, most = 0, age = 0;
+    bool breaks = false, costs = false; // costs: his team takes back its offer to the player
+    uint32_t col = 0;
+    float value = 0;
 };
 struct UiAcademy {
     std::string team_id, name, code;
@@ -44,6 +60,7 @@ struct UiHand {
     std::vector<UiHandDriver> drivers; // the best first
     std::unordered_map<std::string, std::array<UiHandSeat, 2>> seats; // by team
     std::vector<UiAcademy> academies;
+    std::unordered_map<std::string, UiRenew> renew; // 1.4.3: by driver
     std::unordered_map<std::string, std::string> young; // a driver who can join one -> the team whose academy he is in ("": none)
     UiHandSeat seat(const std::string &team, size_t k) const
     {

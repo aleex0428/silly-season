@@ -40,3 +40,35 @@ std::string pick_off(Lang l, int, const std::string &driver, const std::string &
 {
     return fmt(tr(l, "%1 can't take the seat you had chosen for him at %2. The market decides it again, unless you choose somebody else."), driver, team);
 }
+
+// 1.4.3: driver joins team, and other goes to back
+std::string h_trade(Lang l, int pick, const std::string &driver, const std::string &other)
+{
+    static const char *const en[] = {"SWAP: %1 AND %2 CHANGE PLACES", "%1 FOR %2: IT'S A SWAP", "%1 AND %2 TRADE SEATS"};
+    return fmt(tr(l, choose(en, pick)), who(driver), who(other));
+}
+std::string trade(Lang l, int pick, const std::string &driver, const std::string &team, const std::string &other, const std::string &back)
+{
+    static const char *const en[] = {"It is official on both sides: %1 joins %2 and %3 goes to %4 next season.",
+                                     "Two teams, two drivers and one deal: %1 will race for %2, and %3 for %4.",
+                                     "%2 and %4 have agreed to exchange drivers. %1 leaves for one, %3 for the other."};
+    return fmt(tr(l, choose(en, pick)), driver, team, other, back);
+}
+std::string h_trade_talk(Lang l, int pick, const std::string &driver, const std::string &other)
+{
+    static const char *const en[] = {"A SWAP? %1 AND %2 IN THE MIDDLE", "%1 AND %2 COULD CHANGE PLACES", "TALK OF AN EXCHANGE: %1 FOR %2"};
+    return fmt(tr(l, choose(en, pick)), who(driver), who(other));
+}
+std::string trade_talk(Lang l, int pick, const std::string &driver, const std::string &team, const std::string &other, const std::string &back)
+{
+    static const char *const en[] = {"The paddock talks of an exchange: %1 to %2 and %3 to %4.",
+                                     "%2 and %4 are said to be discussing a swap, with %1 and %3 changing places.",
+                                     "It would be a rare move: %1 at %2 next season, and %3 at %4 instead."};
+    return fmt(tr(l, choose(en, pick)), driver, team, other, back);
+}
+
+std::string h_renewal_off(Lang l, const std::string &driver, const std::string &team) { return fmt(tr(l, "NO LONGER CONTRACT FOR %1 AT %2"), who(driver), where(team)); }
+std::string renewal_off(Lang l, int, const std::string &driver, const std::string &team, int until)
+{
+    return fmt(tr(l, "The longer contract of %1 with %2 won't go ahead. The one he had still runs until %3."), driver, team, num(until));
+}

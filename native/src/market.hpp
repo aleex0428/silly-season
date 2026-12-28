@@ -499,12 +499,14 @@ struct State {
     std::vector<Yearbook> books;          // 1.4.2: the seasons, the oldest first
     int book_shown = 0;                   // the season whose yearbook came on screen
     std::vector<Pick> picks;              // 1.4.2: next season's seats given by hand
+    std::vector<Renewal> renewals;        // 1.4.3: contracts made longer by hand, until they end
     std::map<std::string, int> recalled;  // "what|who" -> the last season its story was told
 
     Team *team(std::string_view id);
     const Team *team(std::string_view id) const;
     Driver *driver(std::string_view id);
     const Driver *driver(std::string_view id) const;
+    void drop_lost_deals(); // the deals of drivers who aren't in the career any more
     bool locked(const Team &t, int seat, const Settings &s) const;
     // 1.4.0: the offer of another team the player accepted for next season; nullptr: none
     const Offer *player_deal() const;
@@ -877,10 +879,42 @@ struct PickView {
 PickView pick_view(const State &st, const Settings &s, const std::string &team, int seat, const std::string &driver);
 std::vector<PickView> pick_pool(const State &st, const Settings &s); // the same for any seat ("here" is for the caller to see)
 std::vector<PickView> pick_list(const State &st, const Settings &s, const std::string &team, int seat); // the best drivers first
-bool pick_seat(State &st, const Settings &s, const std::string &team, int seat, const std::string &driver);
+// years: how long he signs for, 1 to kHandYears; 0: what the market would give. The same driver again: only the years change
+bool pick_seat(State &st, const Settings &s, const std::string &team, int seat, const std::string &driver, int years = 0);
 bool unpick_seat(State &st, const Settings &s, const std::string &team, int seat); // the market decides again
 void drop_picks(State &st, const Settings &s);                                     // all of them (the option is off)
 std::vector<std::string> offers_lost(const State &st, const Settings &s, const std::string &team, int seat, const std::string &driver); // the teams whose offer to the player goes
+
+// --- 1.4.3: two drivers change places, and contracts made longer (renew.inl) ------------------------------
+
+int market_years(const State &st, const Settings &s, const std::string &driver); // what the market would give him, 1 to kHandYears
+// next season's seat, or the driver who has it now if nobody has settled it and he has no other: team -> its two
+using SeatGrid = std::map<std::string, std::array<std::string, 2>>;
+SeatGrid sitting_grid(const State &st, const Settings &s);
+SeatGrid sitting_grid(const State &st, SeatGrid projected); // from projected_grid(), for who has it already
+int runs_until(const State &st, const Settings &s, const std::string &driver); // his contract in a swap: what he has signed, or what the market would give
+bool announced(const State &st, const std::string &driver, const std::string &team); // his signing for that team is official
+struct SwapView {
+    bool ok = false;
+    std::string other, team;     // who leaves the seat, and the team he goes to
+    int seat = 0;                // the seat there
+    int until = 0, other_until = 0; // the contracts: each keeps the years he has
+};
+SwapView swap_view(const State &st, const Settings &s, const std::string &team, int seat, const std::string &driver);
+bool swap_seats(State &st, const Settings &s, const std::string &team, int seat, const std::string &driver);
+struct RenewView {
+    std::string state;  // can; done: announced with the years he said, only to take back; can't be: taken (his team has signed two others), yours (it waits for the player), signed (elsewhere), given (another seat by hand), gone (his seat, to somebody else), retiring, held, renewed, long; "": not on the list
+    std::string team;   // his own, or the one that state speaks of
+    int from = 0;       // the season his contract ends, without his hand
+    int until = 0;      // with it; 0: he hasn't touched it
+    int most = 0;       // the years he can add
+    int seat = 0;       // his, or the one of his team he has been given
+    bool breaks = false; // an announced signing for that seat falls
+};
+RenewView renew_view(const State &st, const Settings &s, const std::string &driver, const SeatGrid *projected = nullptr);
+bool renew(State &st, const Settings &s, const std::string &driver, int years);
+bool renew_costs(const State &st, const Settings &s, const std::string &driver); // his team would take back its offer to the player
+bool unrenew(State &st, const Settings &s, const std::string &driver); // the contract he had
 
 // --- 1.4.2: his agent (agent.inl) -------------------------------------------------------------------------
 

@@ -273,6 +273,8 @@ std::string deal_surprise(Lang l, int pick, const std::string &waiting, const st
     std::string body = fmt(tr(l, choose(en, pick)), waiting, now);
     if (blamed)
         body += " " + fmt(tr(l, "%1 won't call you for three seasons."), waiting);
+    else // 1.4.3
+        body += " " + fmt(tr(l, "The move could not be done, and %1 understand: they may call you again."), waiting);
     return body;
 }
 

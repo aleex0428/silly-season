@@ -531,6 +531,11 @@ const Driver *State::driver(std::string_view id) const
     return it == drivers.end() ? nullptr : &it->second;
 }
 
+void State::drop_lost_deals()
+{
+    std::erase_if(deals, [&](const Deal &d) { return !driver(d.driver); });
+}
+
 std::string clean_markup(const std::string &s)
 {
     if (s.find('{') == std::string::npos)
@@ -1411,6 +1416,10 @@ void plan_picks(const State &st, const Settings &s, uint64_t seed, Plan &plan, s
 void tidy_picks(State &st, const Settings &s, bool tell);
 void manual_round(State &st, const Settings &s, int round, double progress);
 void manual_settled(State &st, const Settings &s);
+bool tied(const State &st, const std::string &driver);         // renew.inl: a contract made longer by hand holds him
+bool kept_by_hand(const State &st, const std::string &driver); // and it was this season
+void renewals_turned(State &st);
+void tell_swaps(State &st, int since);
 // HOOK agent: agent.inl has these
 float agent_interest(const State &st, const Settings &s, const std::string &team); // suitor_mood
 float agent_patience(const State &st, const Settings &s);                         // offers_round
@@ -1481,6 +1490,21 @@ Plan plan_market(const State &st, const Settings &s, uint64_t seed)
     }
     if (!st.picks.empty())
         plan_picks(st, s, seed, plan, assigned); // HOOK manual
+    // HOOK renew: who has a contract made longer by hand is in before anybody who comes, in his car or in the other
+    if (!st.renewals.empty())
+        for (const Team &t : st.teams)
+            for (int k = 0; k < 2; ++k) {
+                const std::string &who = t.seats[static_cast<size_t>(k)];
+                const Driver *d = st.driver(who);
+                auto &g = plan.grid[t.id];
+                if (!d || assigned.count(who) || !tied(st, who) || !eligible(*d, st, s) || pushed_out(st, who, t.id))
+                    continue;
+                const int at = g[static_cast<size_t>(k)].empty() ? k : g[static_cast<size_t>(1 - k)].empty() ? 1 - k : -1;
+                if (at < 0)
+                    continue;
+                g[static_cast<size_t>(at)] = who;
+                assigned.insert(who);
+            }
 
     // 2. deals already agreed or official
     for (const Deal &deal : st.deals) {
@@ -1563,7 +1587,7 @@ Plan plan_market(const State &st, const Settings &s, uint64_t seed)
                 continue;
             bool poach = false;
             if (assigned.count(id)) {
-                if (!by_contract.count(id) || d.team.empty())
+                if (!by_contract.count(id) || d.team.empty() || tied(st, id)) // HOOK renew: nobody buys him out
                     continue;
                 const Team *cur = st.team(d.team);
                 if (!cur || cur->id == t.id || t.attraction() - cur->attraction() < 8.0f || value(d) < 82.0f || // 1.1.5: 10, 84
@@ -1980,6 +2004,8 @@ void market_round(State &st, const Settings &s, Rng &r, int round, double progre
                 Deal deal{m.driver, m.to, "renewal", st.year + 1, 0, Stage::official, false, round};
                 Rng lr(mix(st.seed, hash_str(m.driver) ^ static_cast<uint64_t>(st.year)));
                 deal.until = st.year + contract_length(lr, *st.driver(m.driver), st.year + 1, s.personality);
+                if (const Pick *p = pick_for(st, m.driver); p && p->until) // HOOK renew: the years he said
+                    deal.until = p->until;
                 add_deal(st, deal);
                 { int pick0 = r.range(0, 9);
                 add_news(st, round, "official",
@@ -2084,7 +2110,7 @@ void ambition_round(State &st, const Settings &s, Rng &r, int round, double prog
             continue;
         for (int k = 0; k < 2; ++k) {
             Driver *d = st.driver(t.seats[static_cast<size_t>(k)]);
-            if (!d || st.locked(t, k, s) || d->id == st.player || d->contract <= st.year || d->wants_out || d->retiring)
+            if (!d || st.locked(t, k, s) || d->id == st.player || d->contract <= st.year || d->wants_out || d->retiring || tied(st, d->id)) // HOOK renew
                 continue;
             if (d->ambition < 0.72f || value(*d) < 83 || t.performance >= 80 || team_rank(st, t.id) < 6)
                 continue;
@@ -2133,7 +2159,7 @@ void draw_retirements(State &st, const Settings &s, Rng &r, int round)
     for (Team &t : st.teams)
         for (int k = 0; k < 2; ++k) {
             Driver *d = st.driver(t.seats[static_cast<size_t>(k)]);
-            if (!d || d->id == st.player || d->retiring || pick_for(st, d->id)) // HOOK manual: he has a seat waiting
+            if (!d || d->id == st.player || d->retiring || pick_for(st, d->id) || kept_by_hand(st, d->id)) // HOOK manual: he has a seat waiting
                 continue;
             if (Deal *deal = find_deal(st, d->id); deal && !deal->fake && deal->stage >= Stage::agreed)
                 continue; // he has just signed for next season
@@ -2172,7 +2198,7 @@ void top_retirement(State &st, const Settings &s, Rng &r)
                 if (!champ || d->points > champ->points)
                     champ = d;
     if (!champ || champ->id == st.player || champ->kind == "player" || champ->kind == "legend" || champ->retiring ||
-        champ->points <= 0 || champ->age(st.year) < 30 || st.shielded(champ->id) || pick_for(st, champ->id)) // HOOK manual
+        champ->points <= 0 || champ->age(st.year) < 30 || st.shielded(champ->id) || pick_for(st, champ->id) || kept_by_hand(st, champ->id)) // HOOK manual
         return;
     for (Team &t : st.teams)
         for (int k = 0; k < 2; ++k)
@@ -2261,6 +2287,8 @@ void midseason(State &st, const Settings &s, Rng &r, int round)
                 continue;
             if (const Pick *p = pick_for(st, d->id); p && p->team == t.id)
                 continue; // HOOK manual: he keeps the seat next season
+            if (kept_by_hand(st, d->id))
+                continue; // HOOK renew
             bool covered = std::any_of(st.standins.begin(), st.standins.end(),
                                        [&](const State::Standin &sb) { return sb.team == t.id; });
             if (covered)
@@ -3566,6 +3594,7 @@ namespace {
 #include "boss.inl"
 #include "offers.inl"
 #include "manual.inl"
+#include "renew.inl"
 #include "growth.inl"
 #include "memory.inl"
 #include "agent.inl"
@@ -3735,7 +3764,7 @@ static void settle_season(State &st, const Settings &s)
         for (Team &t : st.teams)
             for (int k = 0; k < 2; ++k) {
                 Driver *d = st.driver(t.seats[static_cast<size_t>(k)]);
-                if (!d || st.locked(t, k, s) || d->contract <= st.year || d->retiring)
+                if (!d || st.locked(t, k, s) || d->contract <= st.year || d->retiring || tied(st, d->id)) // HOOK renew
                     continue;
                 if (d->clause_rank > 0 && team_rank(st, t.id) > d->clause_rank) {
                     d->wants_out = true;
@@ -3761,7 +3790,7 @@ static void settle_season(State &st, const Settings &s)
                 Driver *d = st.driver(t.seats[static_cast<size_t>(k)]);
                 const Driver *mate = st.driver(t.seats[static_cast<size_t>(1 - k)]);
                 if (!d || !mate || st.locked(t, k, s) || d->contract <= st.year || d->retiring || d->kind == "legend" ||
-                    d->id == st.player)
+                    d->id == st.player || kept_by_hand(st, d->id)) // HOOK renew
                     continue;
                 if (value(*d) < value(*mate) - 5.0f && value(*d) < team_floor(t) - 4.0f &&
                     r.chance((s.intensity == Intensity::chaos ? 0.55 : s.intensity == Intensity::lively ? 0.45 : 0.35) *
@@ -3805,6 +3834,7 @@ static void settle_season(State &st, const Settings &s)
             return !who.empty() && !done.count(who) &&
                    std::any_of(todo.begin(), todo.end(), [&](const Move *x) { return x->driver == who; });
         };
+        const int news_before = st.next_news_id;
         bool force = false; // a ring of moves (two drivers swapping seats): one goes first
         while (done.size() < todo.size()) {
             bool moved = false;
@@ -3844,6 +3874,7 @@ static void settle_season(State &st, const Settings &s)
             if (!moved)
                 force = true;
         }
+        tell_swaps(st, news_before); // HOOK renew
         if (!renewals.empty())
             add_news(st, st.round, "official",
                  [&](text::Lang l) { return text::h_renewals(l, renewal_count); },
@@ -4176,6 +4207,7 @@ std::vector<SeatChange> start_new_season(State &st, const Settings &s, std::vect
     st.midseason_done = false;
     st.finalised = false;
     st.picks.clear(); // HOOK manual
+    renewals_turned(st); // HOOK renew
     st.next_grid.clear();
     st.f2_table.clear();
     st.f2_reported = 0;
@@ -5248,6 +5280,7 @@ bool from_json(State &st, const Value &v)
     for (Deal &d : out.deals)
         if (d.id <= 0)
             d.id = out.next_deal_id++;
+    out.drop_lost_deals();
     ensure_outlets(out);
     // a state saved before news had ids: number them now
     for (NewsItem &n : out.news)
@@ -6049,7 +6082,7 @@ bool answer_press(State &st, const Settings &s, int choice)
     } else if (p.topic == "mate") {
         if (choice == 1 && me && about) {
             stir(st, me->id, about->id, "press"); // HOOK memory
-            if (about->contract > st.year)
+            if (about->contract > st.year && !tied(st, about->id)) // HOOK renew
                 about->wants_out = true; // he won't stay after that
         }
     } else if (p.topic == "wish") {

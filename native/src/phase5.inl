@@ -56,7 +56,7 @@ void sister_swap(State &st, const Settings &s, Rng &r, int round, double progres
                     continue;
                 Driver *d = st.driver(senior.seats[static_cast<size_t>(k)]);
                 const Driver *mate = st.driver(senior.seats[static_cast<size_t>(1 - k)]);
-                if (!d || !mate || d->kind == "legend" || d->id == st.player || d->kind == "player")
+                if (!d || !mate || d->kind == "legend" || d->id == st.player || d->kind == "player" || tied(st, d->id)) // HOOK renew
                     continue;
                 // out of form, or far behind his team-mate without a good run to show for it
                 float gap = value(*mate) - value(*d);
@@ -69,7 +69,7 @@ void sister_swap(State &st, const Settings &s, Rng &r, int round, double progres
                     if (st.locked(junior, j, s))
                         continue;
                     const Driver *c = st.driver(junior.seats[static_cast<size_t>(j)]);
-                    if (!c || c->id == st.player || c->kind == "player" || c->kind == "legend")
+                    if (!c || c->id == st.player || c->kind == "player" || c->kind == "legend" || tied(st, c->id)) // HOOK renew
                         continue;
                     // in clearly better form for his car, and not far below in level
                     if (c->form < 0.15f || c->form < d->form + 0.20f || c->overall() < d->overall() - 9.0f || rivalry_level(st, c->id, mate->id) > 0 /* HOOK memory */)

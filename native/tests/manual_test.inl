@@ -5,6 +5,7 @@ using offers_test::race_to;
 using offers_test::told;
 using offers_test::told_topic;
 using offers_test::turn;
+using offers_test::with_offer;
 
 const ss::Deal *deal_of(const ss::State &st, const std::string &driver)
 {
@@ -379,6 +380,399 @@ void reviewed()
     check(tidy == 0, "a plan that falls through takes its deal with it");
 }
 
+// 1.4.3: the years of the contract he gives
+void years()
+{
+    std::printf("manual: how long he signs for\n");
+    const ss::Settings s;
+    int wrong = 0, n = 0, back = 0, said = 0;
+    for (uint64_t seed = 1; seed <= 12; ++seed) {
+        ss::State st = career(seed, "haas_26", 84);
+        race_to(st, s, static_cast<int>(seed));
+        std::map<std::string, int> want;
+        // from another team, from nowhere, and one whose own contract ends
+        const std::string a = contracted(st, "ferrari_26"), b = contracted(st, "", 5);
+        std::string freed;
+        for (const ss::PickView &v : ss::pick_list(st, s, "williams_26", 0))
+            if (v.state == "free" && freed.empty())
+                freed = v.driver;
+        const int y = 1 + static_cast<int>(seed % 3);
+        if (ss::pick_seat(st, s, "ferrari_26", 1, a, y))
+            want[a] = st.year + y;
+        if (!freed.empty() && ss::pick_seat(st, s, "williams_26", 0, freed, 4 - y))
+            want[freed] = st.year + 4 - y;
+        for (const ss::Team &t : st.teams)
+            for (int k = 0; k < 2; ++k)
+                if (const ss::Driver *d = st.driver(t.seats[static_cast<size_t>(k)]); d && d->contract <= st.year && want.size() < 3 && !want.count(d->id) && ss::pick_seat(st, s, t.id, k, d->id, y))
+                    want[d->id] = st.year + y;
+        if (want.count(a)) {
+            const std::string before = saved(st);
+            back += ss::pick_seat(st, s, "ferrari_26", 1, a, y); // the same again: nothing
+            back += !ss::pick_seat(st, s, "ferrari_26", 1, a, y % 3 + 1) || !ss::pick_seat(st, s, "ferrari_26", 1, a, y) || saved(st) != before;
+        }
+        ss::State copy;
+        back += !ss::from_json(copy, ss::to_json(st)) || saved(copy) != saved(st) || copy.picks != st.picks;
+        race_to(st, s, 24);
+        for (const auto &[who, until] : want)
+            for (const ss::NewsItem &x : st.news)
+                said += x.kind == "official" && x.driver == who && x.until && x.until != until && x.year == st.year;
+        turn(st, s, st.player_team);
+        for (const auto &[who, until] : want) {
+            ++n;
+            if (st.driver(who)->contract != until && ++wrong < 6)
+                std::printf("    seed %llu %s: %d, not %d\n", static_cast<unsigned long long>(seed), who.c_str(), st.driver(who)->contract, until);
+        }
+    }
+    std::printf("    %d contracts\n", n);
+    check(n >= 24 && wrong == 0, "each contract runs for the years he said");
+    check(said == 0, "and the signing says so");
+    check(back == 0, "changed and changed back, and read from a save, it is the same");
+    ss::State st = career(3, "haas_26", 84);
+    const std::string stays = contracted(st, "", 2), home = st.driver(stays)->team;
+    ss::pick_seat(st, s, home, st.driver(stays)->seat, stays, 1);
+    check(st.picks.size() == 1 && st.picks[0].until == 0, "one whose contract runs on signs nothing");
+}
+
+// 1.4.3: two drivers change places
+void swaps()
+{
+    std::printf("manual: two change places\n");
+    const ss::Settings s;
+    int n = 0, wrong = 0, years_off = 0, told_twice = 0, untold = 0, alone = 0, saves = 0, let_go = 0;
+    for (uint64_t seed = 1; seed <= 20; ++seed) {
+        ss::State st = career(seed, "haas_26", 84);
+        const int at_round = 1 + static_cast<int>(seed % 4) * 7; // also in the last races
+        race_to(st, s, at_round);
+        const auto g = ss::sitting_grid(st, s);
+        std::string who, other;
+        ss::SwapView v;
+        for (const ss::Team &t : st.teams)
+            for (int k = 0; k < 2 && !v.ok; ++k)
+                if (t.id != "ferrari_26" && !(who = g.at(t.id)[static_cast<size_t>(k)]).empty())
+                    v = ss::swap_view(st, s, "ferrari_26", 0, who);
+        if (!v.ok)
+            continue;
+        other = v.other;
+        const std::string before = saved(st);
+        if (!ss::swap_seats(st, s, "ferrari_26", 0, who)) {
+            ++wrong;
+            continue;
+        }
+        ++n;
+        wrong += at(st, s, "ferrari_26", 0) != who || at(st, s, v.team, v.seat) != other;
+        ss::State copy;
+        saves += !ss::from_json(copy, ss::to_json(st)) || saved(copy) != saved(st) || copy.picks != st.picks;
+        copy = st;
+        ss::unpick_seat(copy, s, v.team, v.seat);
+        ss::unpick_seat(copy, s, "ferrari_26", 0);
+        alone += saved(copy) != before;
+        copy = st; // one goes back to the market: the other goes on by himself
+        ss::unpick_seat(copy, s, v.team, v.seat);
+        race_to(copy, s, 24);
+        alone += copy.next_grid["ferrari_26"][0] != who && copy.next_grid["ferrari_26"][1] != who;
+        race_to(st, s, 24);
+        int both = 0, single = 0;
+        for (const ss::NewsItem &x : st.news)
+            if (x.year == st.year && x.kind == "official" && x.round >= at_round && (x.driver == who || x.driver == other) && x.to != x.from) {
+                const bool pair = x.body_en.find(st.driver(who)->name) != std::string::npos && x.body_en.find(st.driver(other)->name) != std::string::npos;
+                ++(pair ? both : single);
+            }
+        told_twice += both > 1 || (both && single);
+        untold += both == 0;
+        let_go += std::any_of(st.news.begin(), st.news.end(), [&](const ss::NewsItem &x) { return x.topic == "shown_out" && (x.driver == who || x.driver == other); });
+        const auto t = turn(st, s, st.player_team);
+        wrong += t.twice + t.holes + t.writes + t.lost != 0 || st.driver(who)->team != "ferrari_26" || st.driver(other)->team != v.team;
+        years_off += st.driver(who)->contract != v.until || st.driver(other)->contract != v.other_until;
+    }
+    std::printf("    %d swaps: %d wrong, %d contracts, %d told twice, %d not told as one, %d alone, %d saves, %d let go\n", n, wrong, years_off, told_twice, untold, alone, saves, let_go);
+    check(n >= 15 && wrong == 0, "each one ends in the other's seat");
+    check(years_off == 0, "with the years he had");
+    check(told_twice == 0 && untold == 0, "it is told once, as an exchange");
+    check(alone == 0, "undone, nothing has happened; and one of them alone goes on");
+    check(saves == 0, "the save keeps the two together");
+    check(let_go == 0, "nobody is let go for it");
+    ss::State st = career(5, "haas_26", 84);
+    race_to(st, s, 4);
+    const std::string mate = st.team("haas_26")->seats[1];
+    check(!ss::swap_view(st, s, "haas_26", 0, contracted(st, "haas_26")).ok && !ss::swap_view(st, s, "ferrari_26", 0, st.player).ok, "never the player's seat");
+    ss::Settings guard = s;
+    guard.protect_teammate = true;
+    check(!ss::swap_view(st, guard, "ferrari_26", 0, mate).ok, "nor a protected team-mate's");
+    check(!ss::swap_view(st, s, "ferrari_26", 0, st.team("ferrari_26")->seats[1]).ok, "nor within a team");
+}
+
+// 1.4.3: contracts made longer
+void renewed()
+{
+    std::printf("manual: contracts made longer\n");
+    const ss::Settings s;
+    int n = 0, wrong = 0, undone = 0, untold = 0, left = 0, seasons = 0, saves = 0, ended = 0;
+    for (uint64_t seed = 1; seed <= 24; ++seed) {
+        ss::State st = career(seed, "haas_26", 84);
+        race_to(st, s, 2 + static_cast<int>(seed % 5) * 3);
+        std::string who;
+        for (const ss::Team &t : st.teams)
+            for (const std::string &x : t.seats)
+                if (const ss::RenewView v = ss::renew_view(st, s, x); v.state == "can" && who.empty() && (st.driver(x)->contract > st.year) == (seed % 4 != 0))
+                    who = x;
+        if (who.empty())
+            continue;
+        ss::Driver *d = st.driver(who);
+        d->clause_rank = d->contract > st.year ? 1 : 0; // the first one lets him go
+        if (d->contract > st.year)
+            d->wants_out = seed % 3 == 0;
+        const std::string before = saved(st), team = d->team;
+        const ss::RenewView v = ss::renew_view(st, s, who);
+        const bool runs = d->contract > st.year;
+        if (!ss::renew(st, s, who, v.most)) {
+            ++wrong;
+            continue;
+        }
+        ++n;
+        const int until = v.from + v.most;
+        const ss::RenewView now = ss::renew_view(st, s, who);
+        wrong += now.until != until || now.from != v.from || now.state != "can" || at(st, s, team, d->seat) != who;
+        ss::State copy;
+        saves += !ss::from_json(copy, ss::to_json(st)) || saved(copy) != saved(st) || copy.renewals != st.renewals;
+        copy = st;
+        undone += !ss::unrenew(copy, s, who) || saved(copy) != before;
+        copy = st; // told, and taken back later: the contract he had
+        race_to(copy, s, std::min(24, copy.round + 2));
+        if (!copy.finalised && runs)
+            undone += !ss::unrenew(copy, s, who) || copy.driver(who)->contract != v.from;
+        // nobody takes him while it runs, whatever happens around him
+        for (int year = st.year; st.year < until; ++seasons) {
+            race_to(st, s, 24);
+            if (st.year == year)
+                untold += std::none_of(st.news.begin(), st.news.end(), [&](const ss::NewsItem &x) { return x.driver == who && x.kind == "official" && x.until == until; });
+            turn(st, s, st.player_team);
+            const ss::Driver *x = st.driver(who);
+            if (x->retired || std::any_of(st.history.begin(), st.history.end(), [&](const ss::Move &m) { return m.driver == who && (m.kind == "sacking" || m.kind == "sacked"); }))
+                break; // he stops, or his team lets him go
+            if (st.year <= until && x->contract < until && (x->team == team || x->team.empty()))
+                break; // his team ended it early
+            if (st.year <= until && x->team != team && ++left < 6)
+                std::printf("    seed %llu %s left %s for %s in %d (%d)\n", static_cast<unsigned long long>(seed), who.c_str(), team.c_str(), x->team.c_str(), st.year, until);
+            d = st.driver(who);
+            d->clause_rank = 1;
+        }
+        ended += std::any_of(st.renewals.begin(), st.renewals.end(), [&](const ss::Renewal &x) { return x.until < st.year; });
+    }
+    std::printf("    %d renewed, %d seasons: %d wrong, %d not undone, %d not told, %d left, %d saves, %d kept too long\n", n, seasons, wrong, undone, untold, left, saves, ended);
+    check(n >= 18 && wrong == 0, "his contract is the longer one at once");
+    check(undone == 0, "taken back, he has the one he had, his way out and his mood included");
+    check(untold == 0, "it is told at the next race");
+    check(left == 0, "nobody takes him while it runs");
+    check(saves == 0 && ended == 0, "the save keeps it, and it is forgotten when it ends");
+    { // given to another team afterwards, and his seat to somebody else
+        ss::State st = career(6, "haas_26", 84);
+        race_to(st, s, 5);
+        const std::string who = contracted(st, "ferrari_26"), third = contracted(st, "ferrari_26", 3), home = st.driver(who)->team;
+        const int had = st.driver(who)->contract;
+        ss::renew(st, s, who, 1);
+        ss::pick_seat(st, s, "ferrari_26", 0, who);
+        check(st.renewals.empty() && st.driver(who)->contract == had && ss::renew_view(st, s, who).state == "given", "given another seat, the longer contract goes");
+        ss::unpick_seat(st, s, "ferrari_26", 0);
+        ss::renew(st, s, who, 1);
+        ss::pick_seat(st, s, home, st.driver(who)->seat, third);
+        check(st.renewals.empty() && ss::renew_view(st, s, who).state == "gone", "and with his seat given to somebody else");
+        ss::drop_picks(st, s);
+        ss::renew(st, s, who, 1);
+        ss::drop_picks(st, s);
+        check(st.renewals.empty() && st.driver(who)->contract == had, "with the option off, too");
+        check(!ss::renew(st, s, st.player, 1) && !ss::renew(st, s, "nobody", 1), "never the player");
+    }
+}
+
+// 1.4.3: what its review found (28 Dec)
+void renewed_reviewed()
+{
+    std::printf("manual: longer contracts, reviewed\n");
+    const ss::Settings s;
+    int n = 0, lost = 0, other = 0, refused = 0;
+    for (uint64_t seed = 1; seed <= 120; ++seed) { // whoever comes to the other car, he keeps his and his years
+        ss::State st = career(seed, seed % 2 ? "haas_26" : "williams_26", 84);
+        race_to(st, s, 3 + static_cast<int>(seed % 7) * 3);
+        std::vector<std::string> can;
+        for (const ss::Team &t : st.teams)
+            for (const std::string &x : t.seats)
+                if (const ss::RenewView v = ss::renew_view(st, s, x); v.state == "can" && v.from > st.year)
+                    can.push_back(x);
+                else
+                    refused += v.state == "taken" || v.state == "renewed";
+        if (can.empty())
+            continue;
+        const std::string who = can[seed * 7 % can.size()], team = st.driver(who)->team;
+        if (seed % 3 == 0)
+            st.driver(who)->wants_out = true;
+        const ss::RenewView v = ss::renew_view(st, s, who);
+        if (!ss::renew(st, s, who, v.most))
+            continue;
+        ++n;
+        race_to(st, s, 24);
+        const auto t = turn(st, s, st.player_team);
+        const bool here = st.driver(who)->team == team;
+        if (!here && ++lost < 5)
+            std::printf("    seed %llu %s left %s for %s\n", static_cast<unsigned long long>(seed), who.c_str(), team.c_str(), st.driver(who)->team.c_str());
+        other += here && st.driver(who)->contract != v.from + v.most;
+        lost += t.twice + t.holes + t.writes + t.lost;
+    }
+    std::printf("    %d renewed: %d lost, %d with other years, %d not to be renewed\n", n, lost, other, refused);
+    check(n > 90 && lost == 0, "he keeps his seat, whoever comes to the other car");
+    check(other == 0, "and the years he was given");
+    auto at_five = [&](uint64_t seed = 6) {
+        ss::State st = career(seed, "haas_26", 84);
+        race_to(st, s, 5);
+        return st;
+    };
+    { // the market's own renewal, and two newcomers announced
+        ss::State st = at_five();
+        const std::string who = contracted(st, "ferrari_26"), team = st.driver(who)->team;
+        ss::State own = st;
+        put_deal(own, who, team, ss::Stage::official);
+        own.deals.back().kind = "renewal";
+        check(ss::renew_view(own, s, who).state == "renewed" && !ss::renew(own, s, who, 1), "renewed by the market already: not again");
+        st.driver(who)->wants_out = true;
+        put_deal(st, contracted(st, team, 4), team, ss::Stage::official);
+        put_deal(st, contracted(st, team, 6), team, ss::Stage::official);
+        check(ss::renew_view(st, s, who).state == "taken", "nor with two others announced for his team");
+    }
+    { // the seat that waits for the player, and an offer of theirs that would fall
+        int ok = 0, seats = 0, costs = 0, offers = 0;
+        for (uint64_t seed = 1; seed <= 12; ++seed) {
+            ss::State st = career(seed, "haas_26", 85);
+            const int id = with_offer(st, s, "ferrari_26");
+            for (const std::string &x : st.team("ferrari_26")->seats)
+                if (ss::renew_view(st, s, x).state == "can") {
+                    ++offers;
+                    ss::State then = st;
+                    ss::renew(then, s, x, 1);
+                    race_to(then, s, then.round + 1);
+                    const bool open = std::any_of(then.me.offers.begin(), then.me.offers.end(), [&](const ss::Offer &o) { return o.id == id && o.state == "open"; });
+                    costs += ss::renew_costs(st, s, x) && open;
+                }
+            if (!ss::answer_offer(st, s, id, ss::OfferAct::accept))
+                continue;
+            for (const std::string &x : st.team("ferrari_26")->seats)
+                if (const ss::RenewView v = ss::renew_view(st, s, x); v.state == "yours") {
+                    ++seats;
+                    ok += !ss::renew(st, s, x, 1);
+                }
+        }
+        check(seats > 0 && ok == seats, "the seat that waits for the player isn't given away");
+        check(offers > 0 && costs == 0, "it says when their offer to him goes with it");
+    }
+    { // both cars of a team given, each the other's
+        ss::State st = at_five();
+        const std::string a = st.team("ferrari_26")->seats[0], c = st.team("ferrari_26")->seats[1];
+        st.driver(a)->contract = st.driver(c)->contract = st.year;
+        std::erase_if(st.deals, [&](const ss::Deal &d) { return d.driver == a || d.driver == c || d.team == "ferrari_26"; });
+        ss::pick_seat(st, s, "ferrari_26", 0, c, 1);
+        ss::pick_seat(st, s, "ferrari_26", 1, a, 1);
+        check(ss::renew(st, s, a, 3) && st.picks.size() == 2 && at(st, s, "ferrari_26", 0) == c && at(st, s, "ferrari_26", 1) == a, "renewed in the car he has been given, not in the other one's");
+    }
+    { // a swap that takes one of them home: the other doesn't wait for him
+        int waits = 0, k = 0;
+        for (uint64_t seed = 1; seed <= 12; ++seed) {
+            ss::State st = at_five(seed);
+            const std::string x = contracted(st, "ferrari_26"), home = st.driver(x)->team, y = contracted(st, home, 5);
+            const int seat = st.driver(x)->seat;
+            if (!ss::pick_seat(st, s, st.driver(y)->team == "williams_26" ? "ferrari_26" : "williams_26", 0, x) || !ss::pick_seat(st, s, home, seat, y) || !ss::swap_seats(st, s, home, seat, x))
+                continue;
+            ++k;
+            race_to(st, s, 23);
+            const ss::Deal *d = deal_of(st, y);
+            waits += !d || d->stage != ss::Stage::official;
+        }
+        check(k > 6 && waits == 0, "a swap that takes one home doesn't hold the other back");
+    }
+    { // two teams of a family
+        int moved = 0;
+        for (uint64_t seed = 1; seed <= 60; ++seed) {
+            ss::Settings wild = s;
+            wild.intensity = ss::Intensity::chaos;
+            ss::State st = career(seed, "haas_26", 84);
+            race_to(st, wild, 4);
+            const std::string who = st.team("redbull_26")->seats[1];
+            st.driver(who)->contract = st.year + 1;
+            const ss::RenewView v = ss::renew_view(st, wild, who);
+            if (v.state != "can" || !ss::renew(st, wild, who, 2))
+                continue;
+            for (int r = 5; r < 20; ++r) {
+                st.driver(who)->form = -0.4f;
+                race_to(st, wild, r);
+                moved += st.driver(who)->team != "redbull_26";
+            }
+        }
+        check(moved == 0, "its sister team doesn't take him either");
+    }
+    { // renewed again a season later, and taken back
+        ss::State st = at_five();
+        const std::string who = contracted(st, "ferrari_26");
+        ss::renew(st, s, who, 1);
+        const int until = st.driver(who)->contract;
+        race_to(st, s, 24);
+        turn(st, s, st.player_team);
+        const std::string before = saved(st);
+        const bool again = ss::renew(st, s, who, 1);
+        check(again && ss::unrenew(st, s, who) && st.driver(who)->contract == until && saved(st) == before, "one on top of an older one, taken back: the older one holds him still");
+    }
+    { // a seat given and taken back in between
+        ss::State st = at_five();
+        const std::string who = contracted(st, "ferrari_26"), third = contracted(st, "ferrari_26", 3), home = st.driver(who)->team;
+        ss::renew(st, s, who, 1);
+        race_to(st, s, 6);
+        const std::string before = saved(st);
+        ss::pick_seat(st, s, "ferrari_26", 0, who);
+        ss::State copy;
+        const bool kept = ss::from_json(copy, ss::to_json(st)) && copy.picks == st.picks && saved(copy) == saved(st);
+        ss::unpick_seat(st, s, "ferrari_26", 0);
+        check(kept && saved(st) == before, "given another seat and taken back: his longer contract is there again");
+        ss::pick_seat(st, s, home, st.driver(who)->seat, third);
+        ss::pick_seat(st, s, home, st.driver(who)->seat, contracted(st, home, 5));
+        ss::unpick_seat(st, s, home, st.driver(who)->seat);
+        check(saved(st) == before, "the same when his seat was given to two others in turn");
+        ss::SwapView v = ss::swap_view(st, s, "ferrari_26", 0, who);
+        if (v.ok && ss::swap_seats(st, s, "ferrari_26", 0, who)) {
+            ss::unpick_seat(st, s, v.team, v.seat);
+            ss::unpick_seat(st, s, "ferrari_26", 0);
+        }
+        check(v.ok && saved(st) == before, "and after a swap");
+        const int next = st.next_news_id;
+        ss::drop_picks(st, s);
+        check(st.renewals.empty() && std::any_of(st.news.begin(), st.news.end(), [&](const ss::NewsItem &x) { return x.id >= next && x.driver == who; }), "with the option off, what was announced isn't undone in silence");
+    }
+    { // his own seat with new years, announced: it can still be taken back
+        int done = 0, back = 0;
+        for (uint64_t seed = 1; seed <= 24; ++seed) {
+            ss::State st = career(seed, "haas_26", 84);
+            race_to(st, s, 8);
+            std::string who;
+            for (const ss::Team &t : st.teams)
+                for (const std::string &x : t.seats)
+                    if (const ss::RenewView v = ss::renew_view(st, s, x); who.empty() && v.state == "can" && v.from <= st.year)
+                        who = x;
+            if (who.empty() || !ss::renew(st, s, who, 2))
+                continue;
+            race_to(st, s, 22);
+            const ss::RenewView v = ss::renew_view(st, s, who);
+            if (v.state != "done")
+                continue;
+            ++done;
+            back += v.until == st.year + 2 && ss::unrenew(st, s, who) && !deal_of(st, who);
+        }
+        check(done > 8 && back == done, "announced with the years he said, it can be taken back until the last race");
+    }
+    { // the years he had said, in a swap
+        ss::State st = at_five();
+        const std::string who = contracted(st, "ferrari_26");
+        const int until = st.year + (ss::market_years(st, s, who) % 3 + 1);
+        ss::pick_seat(st, s, "williams_26", 0, who, until - st.year);
+        const ss::SwapView v = ss::swap_view(st, s, "ferrari_26", 0, who);
+        check(v.ok && v.until == until, "a swap keeps the years he had said");
+    }
+}
+
 // many careers with seats given and taken back at random, every kind of driver, three seasons each
 void many()
 {
@@ -405,7 +799,16 @@ void many()
                     if (list.empty())
                         continue;
                     const std::string who = list[roll(list.size())].driver;
-                    if (ss::pick_seat(st, s, t.id, seat, who)) {
+                    if (roll(5) == 0) { // 1.4.3
+                        ss::swap_seats(st, s, t.id, seat, who);
+                        continue;
+                    }
+                    if (roll(5) == 0) {
+                        const std::string &x = t.seats[roll(2)];
+                        roll(3) ? ss::renew(st, s, x, 1 + static_cast<int>(roll(3))) : ss::unrenew(st, s, x);
+                        continue;
+                    }
+                    if (ss::pick_seat(st, s, t.id, seat, who, static_cast<int>(roll(4)))) {
                         ++given;
                         missed += at(st, s, t.id, seat) != who;
                     }
@@ -443,6 +846,41 @@ void many()
     check(saves == 0, "every save reads back the same");
 }
 
+// after 1.4.2: a deal whose driver is gone from the career (old saves had some), and seats taken back around it
+void orphans()
+{
+    std::printf("manual: deals of drivers who are gone\n");
+    const ss::Settings s;
+    int wrong = 0, kept = 0, back = 0, n = 0;
+    for (uint64_t seed = 1; seed <= 6; ++seed) {
+        ss::State st = career(seed, "haas_26", 84);
+        race_to(st, s, 8);
+        for (const char *team : {"williams_26", "ferrari_26"}) {
+            const std::string x = contracted(st, team), y = contracted(st, team, 1);
+            // their two seats are open, and three drivers have agreed to come: two of them don't exist
+            for (const std::string &who : st.team(team)->seats)
+                if (ss::Driver *d = st.driver(who))
+                    d->contract = st.year;
+            std::erase_if(st.deals, [&](const ss::Deal &d) { return d.team == team || d.driver == x || d.driver == y; });
+            put_deal(st, "gone_driver", team, ss::Stage::agreed);
+            put_deal(st, x, team, ss::Stage::agreed);
+            put_deal(st, "gone_too", team, ss::Stage::agreed);
+            ss::State copy; // read back, those two are out and the third is as he was
+            const bool read = ss::from_json(copy, ss::to_json(st));
+            kept += !read || deal_of(copy, "gone_driver") || deal_of(copy, "gone_too") || !deal_of(copy, x);
+            ss::pick_seat(st, s, team, 0, y);
+            ss::unpick_seat(st, s, team, 0); // here it crashed
+            ++n;
+            back += ss::projected_grid(st, s)[team][0] == y;
+            wrong += !deal_of(st, x); // the real one doesn't give way to them
+        }
+        race_to(st, s, 12);
+    }
+    check(n == 12 && back == 0, "a seat is taken back with a deal of a driver who is gone");
+    check(wrong == 0, "and the deals of the others stand");
+    check(kept == 0, "a save drops the deals of drivers who are gone, and only those");
+}
+
 // on and with nothing given, the market is the one it was
 void quiet()
 {
@@ -467,6 +905,11 @@ void manual_tests()
 {
     manual_test::one_by_one();
     manual_test::reviewed();
+    manual_test::orphans();
+    manual_test::years();
+    manual_test::swaps();
+    manual_test::renewed();
+    manual_test::renewed_reviewed();
     manual_test::many();
     manual_test::quiet();
 }

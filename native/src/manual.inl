@@ -6,6 +6,14 @@
 // that driver elsewhere, whoever was coming to that seat) breaks at the next race: until then it can be taken back and
 // nothing has happened.
 
+// renew.inl
+void renewals_round(State &st, const Settings &s);
+void renewals_signed(State &st);
+void undo_renewal(State &st, const std::string &driver, bool tell);
+void shelve_renewal(State &st, const std::string &driver, Pick &by);
+void unshelve(State &st, const std::vector<Renewal> &list);
+const Pick *swapped_with(const State &st, const Pick &p);
+
 const Pick *pick_at(const State &st, const std::string &team, int seat)
 {
     for (const Pick &p : st.picks)
@@ -64,6 +72,8 @@ void plan_picks(const State &st, const Settings &s, uint64_t seed, Plan &plan, s
         for (const Deal &x : st.deals) // the years already told stay
             if (x.driver == d->id && x.team == t->id && !x.fake && x.stage != Stage::collapsed && x.until > st.year)
                 plan.until[d->id] = x.until;
+        if (p.until && !announced(st, d->id, t->id)) // 1.4.3: the ones he said, until it is official
+            plan.until[d->id] = p.until;
     }
 }
 
@@ -132,8 +142,8 @@ void break_overflow(State &st, const Settings &s, const std::string &team)
     size_t room = in.size() >= 2 ? 0 : 2 - in.size();
     std::vector<int> agreed;
     for (const Deal &x : st.deals)
-        if (!x.fake && x.stage == Stage::agreed && x.team == team && std::find(in.begin(), in.end(), x.driver) == in.end())
-            agreed.push_back(x.id);
+        if (!x.fake && x.stage == Stage::agreed && x.team == team && st.driver(x.driver) && std::find(in.begin(), in.end(), x.driver) == in.end())
+            agreed.push_back(x.id); // a deal of a driver who is gone takes no seat
     std::stable_sort(agreed.begin(), agreed.end(), [&](int a, int b) { return value(*st.driver(deal_by_id(st, a)->driver)) > value(*st.driver(deal_by_id(st, b)->driver)); });
     for (size_t i = room; i < agreed.size(); ++i)
         break_deal(st, s, *deal_by_id(st, agreed[i]), true);
@@ -149,13 +159,14 @@ void take_back(State &st, const Settings &s, const std::string &team, int seat)
     std::erase_if(st.picks, [&](const Pick &x) { return x.team == team && x.seat == seat; });
     if (p.told) {
         std::vector<int> off;
-        for (const Deal &x : st.deals)
-            if (x.driver == p.driver && x.team == team && !x.fake && x.kind != "renewal" && (x.stage == Stage::agreed || x.stage == Stage::official))
+        for (const Deal &x : st.deals) // a renewal stays: the market does the same; not one with the years he said (1.4.3)
+            if (x.driver == p.driver && x.team == team && !x.fake && (x.kind != "renewal" || p.until) && (x.stage == Stage::agreed || x.stage == Stage::official))
                 off.push_back(x.id);
         for (int id : off)
             break_deal(st, s, *deal_by_id(st, id), true);
     }
     refresh_outs(st, s);
+    unshelve(st, p.shelved); // 1.4.3
     break_overflow(st, s, team);
     if (const Driver *d = st.driver(p.driver); d && !d->team.empty() && d->team != team)
         break_overflow(st, s, d->team);
@@ -245,6 +256,7 @@ void seal(State &st, Pick &p)
 
 void manual_round(State &st, const Settings &s, int round, double progress)
 {
+    renewals_round(st, s); // 1.4.3
     if (st.picks.empty())
         return;
     tidy_picks(st, s, true);
@@ -254,6 +266,14 @@ void manual_round(State &st, const Settings &s, int round, double progress)
     const int left = st.rounds - round;
     std::vector<std::pair<int, std::string>> opened;
     Rng r = side_rng(st, 0x3a2d1ull);
+    // 1.4.3: two who change places go step by step together, and it is told once
+    std::map<std::string, int> step; // where each one is before this race: 0 nothing yet, 1 a rumour, 2 talks, 3 agreed, 4 official
+    for (const Pick &p : st.picks) {
+        const Deal *x = find_deal(st, p.driver);
+        step[p.driver] = !x || x->fake ? 0 : x->stage == Stage::rumour ? 1 : x->stage == Stage::talks ? 2 : x->stage == Stage::agreed ? 3 : 4;
+    }
+    std::map<std::string, bool> together; // the two of them, once: whether they move on
+    const int news_before = st.next_news_id;
     for (Pick &p : st.picks) {
         const Driver *d = st.driver(p.driver);
         const Team *t = st.team(p.team);
@@ -270,11 +290,16 @@ void manual_round(State &st, const Settings &s, int round, double progress)
         const bool quiet = s.rumours == Rumours::off;
         if (deal && deal->stage == Stage::official)
             continue;
+        if (deal && !deal->fake && p.until)
+            deal->until = p.until;
+        const Pick *with = swapped_with(st, p);
+        if (with && step[p.driver] > step[with->driver])
+            continue; // the other one catches up first
         if (!deal || deal->fake) {
             if (deal)
                 deal->stage = Stage::collapsed;
             Rng lr(mix(plan_seed(st, false), hash_str(d->id)));
-            Deal x{d->id, t->id, move_kind(st, *d, *t), st.year + 1, st.year + contract_length(lr, *d, st.year + 1, s.personality),
+            Deal x{d->id, t->id, move_kind(st, *d, *t), st.year + 1, p.until ? p.until : st.year + contract_length(lr, *d, st.year + 1, s.personality),
                    quiet || left <= 2 ? Stage::talks : Stage::rumour, false, round};
             if (x.stage == Stage::rumour)
                 x.source = pick_outlet(st, r, false);
@@ -293,8 +318,15 @@ void manual_round(State &st, const Settings &s, int round, double progress)
                           [&](text::Lang l) { return std::string(text::talks(l, pick, who, team)); }, false);
             continue;
         }
-        if (left > 3 && !r.chance(0.6))
+        if (with && step[p.driver] == step[with->driver]) {
+            const std::string both = std::min(p.driver, with->driver);
+            if (!together.count(both))
+                together[both] = left <= 3 || r.chance(0.6);
+            if (!together[both])
+                continue;
+        } else if (left > 3 && !r.chance(0.6)) {
             continue;
+        }
         if (deal->stage == Stage::rumour) {
             deal->stage = Stage::talks;
             if (!quiet)
@@ -310,6 +342,7 @@ void manual_round(State &st, const Settings &s, int round, double progress)
             seal(st, p);
         }
     }
+    tell_swaps(st, news_before);
     if (!opened.empty())
         dominoes(st, s, r, plan_market(st, s, plan_seed(st, false)), opened, round, 1);
 }
@@ -317,11 +350,13 @@ void manual_round(State &st, const Settings &s, int round, double progress)
 // the season is over: what wasn't signed yet is signed now
 void manual_settled(State &st, const Settings &s)
 {
+    renewals_round(st, s); // 1.4.3
     if (st.picks.empty())
         return;
     refresh_outs(st, s);
     for (Pick &p : st.picks)
         seal(st, p);
+    renewals_signed(st);
 }
 
 } // namespace
@@ -332,6 +367,12 @@ const Pick *pick_for(const State &st, const std::string &driver)
         if (p.driver == driver)
             return &p;
     return nullptr;
+}
+
+// his signing for that team is official already: it can be broken, not changed
+bool announced(const State &st, const std::string &driver, const std::string &team)
+{
+    return std::any_of(st.deals.begin(), st.deals.end(), [&](const Deal &x) { return x.driver == driver && x.team == team && !x.fake && x.stage == Stage::official; });
 }
 
 bool manual_on(const State &st, const Settings &s) { return s.manual && player_market(st) && !st.finalised; }
@@ -426,13 +467,28 @@ std::vector<PickView> pick_list(const State &st, const Settings &s, const std::s
     return out;
 }
 
-bool pick_seat(State &st, const Settings &s, const std::string &team, int seat, const std::string &driver)
+bool pick_seat(State &st, const Settings &s, const std::string &team, int seat, const std::string &driver, int years)
 {
     if (!pick_view(st, s, team, seat, driver).ok)
         return false;
-    if (const Pick *had = pick_at(st, team, seat); had && had->driver == driver)
-        return false;
+    const Driver &d = *st.driver(driver);
+    const bool signs = d.team != team || d.contract <= st.year; // otherwise his contract runs on: nothing to sign
+    const int until = signs && years > 0 ? st.year + std::min(years, kHandYears) : 0;
+    for (Pick &had : st.picks)
+        if (had.team == team && had.seat == seat && had.driver == driver) { // the same one: only the years can change
+            if (!until || had.until == until || announced(st, driver, team))
+                return false;
+            had.until = until;
+            return true;
+        }
     Pick p;
+    if (d.team != team)
+        shelve_renewal(st, driver, p); // 1.4.3: his longer contract, of this same season
+    std::vector<Renewal> freed; // what the picks that go had put aside
+    for (const Pick &x : st.picks)
+        if (x.driver == driver || (x.team == team && x.seat == seat))
+            freed.insert(freed.end(), x.shelved.begin(), x.shelved.end());
+    p.until = until;
     p.team = team;
     p.seat = seat;
     p.driver = driver;
@@ -446,6 +502,9 @@ bool pick_seat(State &st, const Settings &s, const std::string &team, int seat, 
     std::erase_if(st.picks, [&](const Pick &x) { return x.driver == driver || (x.team == team && x.seat == seat); });
     st.picks.push_back(std::move(p));
     refresh_outs(st, s);
+    for (const std::string &who : std::vector<std::string>(st.picks.back().out)) // the seat of one renewed this season
+        shelve_renewal(st, who, st.picks.back());
+    unshelve(st, freed);
     return true;
 }
 
@@ -461,6 +520,9 @@ void drop_picks(State &st, const Settings &s)
 {
     while (!st.finalised && !st.picks.empty())
         take_back(st, s, st.picks.back().team, st.picks.back().seat);
+    if (!st.finalised) // 1.4.3
+        for (const Renewal &x : std::vector<Renewal>(st.renewals))
+            undo_renewal(st, x.driver, true);
 }
 
 // what a pick would do besides, for the panel: the player's offers that go with it

@@ -42,11 +42,14 @@ Key page_key()
 
 // 1.4.2: the list that is open over a page (hand.inl), and the yearbook (book.inl)
 struct Choosing {
-    enum What { nothing, driver, academy, team } what = nothing;
+    enum What { nothing, driver, academy, team, renew } what = nothing;
     std::string team_id, driver_id; // the seat's team, or the young driver
     int seat = 0, filter = 0;
     int from = kNothing; // what was picked under it
     bool sure = false, sure_back = false, leak_sure = false;
+    int sure_of = kNothing;  // 1.4.3: the button that waits for its second press
+    int years = 0;           // the contract he gives, and the driver it is for
+    std::string years_for;
 } choosing;
 // opened from the archive
 struct Reading {

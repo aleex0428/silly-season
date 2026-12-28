@@ -685,8 +685,9 @@ void judge_deal(State &st, const Settings &s)
         return m.driver == st.player && m.kind == "transfer" && m.to == st.player_team && m.year * 100 + m.round >= deal.year * 100 + deal.round;
     });
     // still where he was: his doing only when he is known to have signed again there while the game offered him every team.
-    // At a third team: his doing, unless the game says that he signed for the one that waits
-    const bool blamed = moved ? !(signed_since && me.signed_team == deal.team)
+    // At a third team: his doing only when the game offered him every team (1.4.3: without Any Team Transfers it picks two or
+    // three itself, and nobody can tell whether the one that waits was there), and it doesn't say that he signed for that one
+    const bool blamed = moved ? s.any_team && !(signed_since && me.signed_team == deal.team)
                               : s.any_team && signed_since && me.signed_team == st.player_team;
     if (blamed) {
         settle_promises(st, "deal", deal.team, false);

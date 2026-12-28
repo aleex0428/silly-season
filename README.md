@@ -13,6 +13,12 @@ teams make you offers, your boss judges you and the paddock remembers.
   Career on the Swofty Seasons (`swofty.swofty-seasons-progressive`) in history mode. Careers from other addons keep
   their own market.
 
+## New in 1.4.3
+
+- **Contracts by hand:** say how many years a driver signs for, let two drivers change places in one go, and renew
+  anybody from Grid > Contracts.
+- **Fairer grudges:** without Any Team Transfers, a team you couldn't sign for no longer holds it against you.
+
 ## New in 1.4.2
 
 - **Signings by hand:** say who takes a seat next season, and the market moves around it. Young drivers can change
@@ -161,8 +167,8 @@ They come in your contract's last season, or after you break it in the game, onc
   your contract ends. The game lists two or three teams of its own choice; with **Any Team Transfers** on, all of them.
 - **At the new season** the market looks at where you are. At the team you agreed with, you kept your word, and at the
   end of that year they judge whether you did what they expected. If you are still at your old team because
-  the game didn't offer you the move, nobody minds. If you signed for a third team, the one that waited won't call you for
-  three seasons.
+  the game didn't offer you the move, nobody minds. The same goes for a third team without **Any Team Transfers**: the game may not have listed the one
+  that waited. With it on you could sign for anybody, so that team won't call you for three seasons.
 
 ### Your boss
 

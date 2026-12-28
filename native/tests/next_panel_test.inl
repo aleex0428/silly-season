@@ -203,6 +203,130 @@ void run(::fake::Game &game, const json::Value &baseline)
         g_state.picks.clear();
         m.end();
     }
+    std::printf("the panel: the years, two who change places, and a longer contract\n");
+    {
+        Mine m(game, baseline, "a5000004");
+        m.open(board::kNext);
+        const std::string team = m.other;
+        auto pick_row = [&](int row) {
+            board::focus = row;
+            frame({});
+            tap(VK_RETURN);
+        };
+        pick_row(spot_of(team, 1));
+        std::string who;
+        pick_row(row_of("contract", {}, &who));
+        check(board::focus == board::kButton && board::choosing.years >= 1 && on_screen("Length of the contract"), "the years are there, with the market's marked");
+        const int was = board::choosing.years;
+        tap('C');
+        check(board::choosing.years == was % 3 + 1 && board::focus == board::kButton, "C changes them");
+        press(ov::pad::x);
+        check(board::choosing.years == (was + 1) % 3 + 1 && !ui4::modal, "X on the pad too, and searches nothing");
+        const int years = board::choosing.years;
+        tap(VK_RETURN);
+        check(g_ov.hand.seat(team, 1).until == g_state.year + years, "the page shows until when at once");
+        m.apply();
+        check(pick_at(team, 1) && pick_at(team, 1)->driver == who && pick_at(team, 1)->until == g_state.year + years, "and he signs for those");
+        frame({});
+        frame({});
+        check(on_screen("Your call, until " + std::to_string(g_state.year + years)), "the grid says so");
+        pick_row(spot_of(team, 1)); // the same driver again: other years
+        pick_row(row_of("", who));
+        check(board::choosing.years == years, "opened again, on his years");
+        tap('C');
+        const int other_years = board::choosing.years;
+        tap(VK_RETURN);
+        m.apply();
+        check(g_state.picks.size() == 1 && g_state.picks[0].until == g_state.year + other_years, "only the years change");
+        tap('Z');
+        tap('Z');
+        m.apply();
+        // two change places
+        pick_row(spot_of(team, 1));
+        std::string star, gone;
+        int row = board::kNothing;
+        for (const v13::UiHandDriver &u : g_ov.hand.drivers)
+            if (star.empty() && u.group == 0 && ss::swap_view(g_state, settings(), team, 1, u.id).ok && u.state != "official")
+                star = u.id;
+        row = row_of("", star);
+        const ss::SwapView v = ss::swap_view(g_state, settings(), team, 1, star);
+        pick_row(row);
+        frame({VK_DOWN});
+        frame({});
+        check(board::focus == board::kButton + 2 && on_screen("If they change places"), "down from the button: the swap, and what it does");
+        tap(VK_RETURN);
+        if (board::choosing_from_list())
+            tap(VK_RETURN); // an announced signing falls: twice
+        check(!board::choosing_from_list() && g_ov.hand.seat(team, 1).yours && g_ov.hand.seat(v.team, static_cast<size_t>(v.seat)).yours, "both seats at once on the page");
+        m.apply();
+        check(g_state.picks.size() == 2 && pick_at(team, 1)->swap == v.other && pick_at(v.team, v.seat)->swap == star, "and in the market");
+        tap('Z');
+        tap('Z');
+        m.apply();
+        check(g_state.picks.empty(), "both back");
+        // a longer contract, from Contracts
+        board::go_page(board::kContracts);
+        frame({});
+        frame({});
+        std::string longer;
+        for (size_t i = 0; i < board::contract_rows.size() && longer.empty(); ++i)
+            if (const auto it = g_ov.hand.renew.find(board::contract_rows[i]); it != g_ov.hand.renew.end() && it->second.state == "can" && it->second.from > g_state.year) {
+                longer = it->first;
+                board::focus = board::kRows + static_cast<int>(i);
+            }
+        frame({});
+        const int had = g_state.driver(longer)->contract;
+        press(ov::pad::x);
+        check(board::choosing_from_list() && board::choosing.driver_id == longer && !ui4::modal, "X on a driver of Contracts: his renewal, not the search");
+        frame({});
+        board::focus = board::kRows;
+        frame({});
+        tap(VK_RETURN);
+        check(!board::choosing_from_list(), "Enter chooses the years");
+        m.apply();
+        check(g_state.driver(longer)->contract == had + 1 && g_state.renewals.size() == 1, "and his contract is longer");
+        frame({});
+        tap('X');
+        frame({});
+        check(board::choosing_from_list() && board::focus == board::kRows, "X again: on what he has now");
+        board::focus = board::kRows + g_ov.hand.renew[board::choosing.driver_id].most;
+        frame({});
+        tap(VK_RETURN);
+        m.apply();
+        check(g_state.driver(longer)->contract == had && g_state.renewals.empty(), "and the last one leaves it as it was");
+        // one whose contract ends, renewed and announced: a second press takes it back
+        std::string ends;
+        for (const auto &[id, r] : g_ov.hand.renew)
+            if (ends.empty() && r.state == "can" && r.from == g_state.year && !r.breaks)
+                ends = id;
+        if (!ends.empty()) {
+            std::lock_guard lock(g_lock);
+            check(ss::renew(g_state, settings(), ends, 2), "one whose contract ends is renewed");
+            ss::Deal d;
+            d.id = g_state.next_deal_id++, d.driver = ends, d.team = g_state.driver(ends)->team, d.kind = "renewal", d.year = g_state.year + 1, d.until = g_state.year + 2, d.stage = ss::Stage::official;
+            std::erase_if(g_state.deals, [&](const ss::Deal &x) { return x.driver == ends; });
+            g_state.deals.push_back(d);
+            g_state.picks.back().told = true;
+        }
+        again();
+        check(!ends.empty() && g_ov.hand.renew[ends].state == "done", "and once announced the page knows it");
+        for (size_t i = 0; i < board::contract_rows.size(); ++i)
+            if (board::contract_rows[i] == ends)
+                board::focus = board::kRows + static_cast<int>(i);
+        frame({});
+        tap('X');
+        frame({});
+        board::focus = board::kRows + 1;
+        frame({});
+        tap(VK_RETURN);
+        m.apply();
+        check(board::choosing_from_list() && g_state.picks.size() == 1, "taking it back asks once");
+        tap(VK_RETURN);
+        m.apply();
+        check(!board::choosing_from_list() && g_state.picks.empty(), "and is done at the second press");
+        m.shut();
+        m.end();
+    }
     std::printf("the panel: an academy, and the agent\n");
     {
         Mine m(game, baseline, "a5000002");

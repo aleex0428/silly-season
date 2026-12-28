@@ -1,3 +1,24 @@
+# 1.4.3 (in progress)
+
+Your hand in the market goes further.
+
+Added
+- **How long he signs for.** When you give a seat in Grid > Next season, **C** chooses one, two or three years. The market's own choice is marked, so Enter still does it in one go. The grid says until when each of your signings runs.
+- **Two drivers change places.** The same list has a second button, Swap with the driver who has the seat. Each one keeps the years he had, nobody is left without a car, and the press tells it as one exchange.
+- **Renewals by hand.** In Grid > Contracts, **X** gives a driver one, two or three more years. While that contract runs no other team can take him, and no exit clause or quarrel gets him out. He can still retire, his team can let him go in a later season, and you can move him whenever you like.
+
+Changed
+- **Fairer grudges.** If you accept a team and start the season at a third one, the team that waited holds it against you only with Any Team Transfers on. Without it the game picks the teams it offers you, and yours may not have been there. Grudges already in your career stay.
+
+Fixed
+- **A crash when giving a seat back to the market.** In a career from an older version, a team could still have a deal with a driver who is no longer in the career. Taking back a seat you had given by hand, at a team with two or more agreed deals, could then close the game. Nobody reported it: Swofty's review found it.
+- **Deals of drivers who are gone** are cleared from those careers when they load.
+
+Good to know
+- With nothing chosen by hand, the market works exactly as in 1.4.2, apart from the grudges.
+- All of it goes with the setting Signings by hand, and can be taken back until the last race.
+- If you go back to 1.4.2, your career loads as usual. The contracts already made longer stay so; the years you chose for a signing not announced yet are lost.
+
 # 1.4.2
 
 You have a hand in the market now.

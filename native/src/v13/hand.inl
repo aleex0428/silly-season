@@ -6,10 +6,10 @@ namespace board {
 
 std::string value_text(float v); // grid.inl
 
-void send_hand(HandRequest::What what, const std::string &team = {}, int seat = 0, const std::string &driver = {})
+void send_hand(HandRequest::What what, const std::string &team = {}, int seat = 0, const std::string &driver = {}, int years = 0)
 {
     std::lock_guard lock(g_hand_lock);
-    g_hand_requests.push_back({generation, what, team, driver, seat});
+    g_hand_requests.push_back({generation, what, team, driver, seat, years});
 }
 
 // one of those lists has the page
@@ -18,7 +18,7 @@ bool choosing_from_list()
     if (ui4::modal || choosing.what == Choosing::nothing)
         return false;
     const Key key = tabbed() ? page_key() : kKeys;
-    return choosing.what == Choosing::driver ? key == kNext : choosing.what == Choosing::team ? key == kAgent : key == kFormula2 || key == kFree;
+    return choosing.what == Choosing::driver ? key == kNext : choosing.what == Choosing::team ? key == kAgent : choosing.what == Choosing::renew ? key == kContracts : key == kFormula2 || key == kFree;
 }
 void leave_list()
 {
@@ -34,6 +34,7 @@ void open_list(Choosing::What what)
     choosing.what = what;
     choosing.from = focus;
     choosing.sure = false;
+    choosing.years_for.clear();
     lists[kPicker].cur = 0;
     lists[kPicker].scroll = lists[kPicker].target = 0;
     focus = prefer = kNothing;
@@ -52,9 +53,9 @@ void pin(const Stage &s, float cx, float cy, uint32_t col, float z = 11)
     ov::line(s.p, cx, cy + z * 0.3f, cx, cy + z * 1.05f, 2.6f, col);
 }
 
-void send_pick(const v13::UiHandDriver &u)
+void send_pick(const v13::UiHandDriver &u, int years)
 {
-    send_hand(HandRequest::What::pick, choosing.team_id, choosing.seat, u.id);
+    send_hand(HandRequest::What::pick, choosing.team_id, choosing.seat, u.id, years);
     // until the flow thread hands the grid over again
     for (size_t i = 0; i < g_ov.grid.size() && i < g_ov.pages.next.size(); ++i)
         for (size_t k = 0; k < 2; ++k) {
@@ -63,9 +64,49 @@ void send_pick(const v13::UiHandDriver &u)
             if (!here && q.id == u.id)
                 q = {};
             if (here)
-                q.id = u.id, q.who = u.name, g_ov.hand.seats[choosing.team_id][k].yours = true;
+                q.id = u.id, q.who = u.name, g_ov.hand.seats[choosing.team_id][k].yours = true, g_ov.hand.seats[choosing.team_id][k].until = years ? g_ov.year + years : 0;
         }
     leave_list();
+}
+
+// 1.4.3: the two of them change places
+void send_swap(const v13::UiHandDriver &u, const v13::UiHandDriver &other)
+{
+    send_hand(HandRequest::What::swap, choosing.team_id, choosing.seat, u.id);
+    for (size_t i = 0; i < g_ov.grid.size() && i < g_ov.pages.next.size(); ++i)
+        for (size_t k = 0; k < 2; ++k) {
+            const std::string &team = g_ov.grid[i].id;
+            const bool here = team == choosing.team_id && static_cast<int>(k) == choosing.seat, there = team == u.seat_team && static_cast<int>(k) == u.seat_k;
+            if (!here && !there)
+                continue;
+            v13::UiNextSeat &q = g_ov.pages.next[i][k];
+            v13::UiHandSeat &h = g_ov.hand.seats[team][k];
+            q.id = here ? u.id : other.id, q.who = here ? u.name : other.name;
+            h.yours = true, h.until = here ? u.until : other.until;
+        }
+    leave_list();
+}
+
+// one, two or three years, and until when. True: he has pressed another
+bool years_row(const Frame &f, float y, int &years)
+{
+    const Stage &s = f.s;
+    float x = 1334;
+    const int was = years;
+    for (int i = 1; i <= ss::kHandYears; ++i) {
+        const std::string label = i == 1 ? std::string(f.T("1 year")) : strf(f.T("%d years"), i);
+        const float w = ui::text_w(s.p, head(30, kWhite, kCenter), label) + 40;
+        const bool lit = i == was, over = f.over(x, y, w, 50);
+        para(s, x, y, w, 50, lit ? kWhite : over ? 0x3A3C40FF : 0x2A2B2EFF);
+        put(s, x + w / 2, y + 25, head(30, lit ? kBlack : kWhite, kCenter), label);
+        if (over && f.in.clicked())
+            years = i;
+        x += w + 10;
+    }
+    put(s, x + 20, y + 25, body(25, kWhite, kLeft, true), strf(f.T("until %d"), g_ov.year + was), kW - kMargin - x - 20);
+    if (f.live && (f.in.key_pressed('C') || f.in.pad_hit(ov::pad::x)))
+        years = was % ss::kHandYears + 1;
+    return years != was;
 }
 
 // who takes a seat: everybody he can choose at the left, and at the right what it would do
@@ -113,18 +154,42 @@ void driver_list(const Frame &f)
         put_block(s, r, 140, fit_block(s, head(92, kWhite, kRight), last, 420, 1, 54));
         put(s, r, 262, body(26, kWhite, kRight), u.line + ", " + age_line(f, u.age), 440);
         float y = 340;
+        // 1.4.3: who leaves the seat goes to his, when both race now
+        const v13::UiHandDriver *other = nullptr;
+        if (!here && u.ok && u.group == 0 && !u.seat_team.empty() && u.seat_team != choosing.team_id && h.seat(u.seat_team, static_cast<size_t>(u.seat_k)).can && q.sits != u.id)
+            for (const v13::UiHandDriver &v : h.drivers)
+                if (v.id == q.sits && v.ok && v.group == 0)
+                    other = &v;
+        const bool swapping = other && focus == kButton + 2;
+        auto name_of = [&](const std::string &id) {
+            for (const UiTeam &t : f.d.grid)
+                if (t.id == id)
+                    return t.name;
+            return std::string();
+        };
+        // the years: for whoever signs, until it is announced
+        const bool signs = u.ok && !swapping && u.runs_at != choosing.team_id && u.signed_at != choosing.team_id;
+        if (choosing.years_for != u.id) {
+            choosing.years_for = u.id;
+            choosing.years = std::clamp(here && q.yours && q.until > f.d.year ? q.until - f.d.year : u.years, 1, ss::kHandYears);
+        }
         if (u.ok) {
             const float x = 1410, wide = r - x;
-            put(s, x, y + 20, head(44), here ? home13::words(f.T("%1 keeps the seat"), last) : home13::words(f.T("If you choose %1"), last), wide, 28);
+            put(s, x, y + 20, head(44), swapping ? std::string(f.T("If they change places")) : here ? home13::words(f.T("%1 keeps the seat"), last) : home13::words(f.T("If you choose %1"), last), wide, 28);
             y += 56;
-            auto line = [&](const std::string &text) {
-                const Block b = fit_block(s, body(25), text, wide, 2);
-                const float hh = std::max(64.0f, b.h + 30);
-                ov::rect(s.p, x, y, wide, 2, 0xFFFFFF40);
-                put_block(s, x, y + (hh - b.h) / 2, b);
-                y += hh;
-            };
-            if (here) {
+            std::vector<Block> said;
+            auto line = [&](const std::string &text) { said.push_back(fit_block(s, body(25), text, wide, 2)); };
+            if (swapping) {
+                line(home13::words(f.T("%1 to %2"), last, team->name) + ", " + strf(f.T("until %d"), u.until));
+                line(home13::words(f.T("%1 to %2"), home13::surname(other->name), name_of(u.seat_team)) + ", " + strf(f.T("until %d"), other->until));
+                if (u.state == "official" && u.where_id != u.seat_team)
+                    line(home13::words(f.T("The deal with %1 breaks, and everybody talks about it"), u.where));
+                if (q.costs || h.seat(u.seat_team, static_cast<size_t>(u.seat_k)).costs)
+                    line(home13::words(f.T("%1 take back their offer to you"), q.costs ? team->name : name_of(u.seat_team)));
+                line(f.T("Nobody loses his seat"));
+                if (u.home != choosing.team_id && other->home != u.seat_team) // otherwise one of them just stays where he is
+                    line(f.T("It is told as an exchange"));
+            } else if (here) {
                 line(f.T("Whatever the market does, the seat stays as it is."));
             } else {
                 if (!holder.empty() && sure_seat && holder != u.id)
@@ -141,29 +206,62 @@ void driver_list(const Frame &f)
                     line(home13::words(f.T("%1 take back their offer to you"), team->name));
                 line(f.T("It is told like any other signing"));
             }
+            if (signs && said.size() > 3) // room for the years
+                said.pop_back();
+            const float room = (signs ? 616.0f : 700.0f) - y;
+            float all = 0;
+            for (const Block &b : said)
+                all += std::max(64.0f, b.h + 30);
+            for (const Block &b : said) {
+                const float hh = all > room ? std::max(48.0f, b.h + 10) : std::max(64.0f, b.h + 30);
+                ov::rect(s.p, x, y, wide, 2, 0xFFFFFF40);
+                put_block(s, x, y + (hh - b.h) / 2, b);
+                y += hh;
+            }
             ov::rect(s.p, x, y, wide, 2, 0xFFFFFF40);
+            if (signs) {
+                put(s, 1410, 636, body(22, 0xFFFFFFD8), f.T("Length of the contract"), wide);
+                if (years_row(f, 656, choosing.years))
+                    choosing.sure = false;
+                extra.push_back({"X", "C", f.T("Length")});
+            }
         } else {
             put_block(s, 1410, y, fit_block(s, body(26), u.state == "retiring" ? f.T("He stops at the end of the season, so he can't take a seat.") : f.T("He is a reserve in the game, and the game doesn't give reserves a race seat."), r - 1410, 4));
         }
-        float x = 1310;
+        float x = 1314;
         if (u.ok) {
             const bool breaks = !here && ((u.state == "official" && !ours(u)) || q.official); // an announced signing falls, his or the seat's
-            if (choosing.sure && focus != kButton)
+            if (choosing.sure && focus != choosing.sure_of)
                 choosing.sure = false;
-            const std::string label = choosing.sure ? std::string(f.T("Press again")) : home13::words(f.T("%1 to %2"), last, team->name);
-            if (act(f, kButton, x, 752, label, choosing.sure ? Button::white : Button::main)) {
+            const bool sure = choosing.sure && choosing.sure_of == kButton;
+            const std::string label = sure ? std::string(f.T("Press again")) : here && signs ? strf(f.T("Sign until %d"), f.d.year + choosing.years) : home13::words(f.T("%1 to %2"), last, team->name);
+            if (act(f, kButton, x, 734, label, sure ? Button::white : swapping ? Button::quiet : Button::main)) {
                 if (breaks && !choosing.sure)
-                    choosing.sure = true;
+                    choosing.sure = true, choosing.sure_of = kButton;
                 else {
-                    send_pick(u);
+                    send_pick(u, signs ? choosing.years : 0);
                     return;
                 }
             }
+            if (other) {
+                const bool sure_too = choosing.sure && choosing.sure_of == kButton + 2;
+                const bool falls = q.official || (u.state == "official" && u.where_id != u.seat_team) || h.seat(u.seat_team, static_cast<size_t>(u.seat_k)).official ||
+                                   (!other->signed_at.empty() && other->signed_at != u.seat_team);
+                x = 1294;
+                if (act(f, kButton + 2, x, 816, sure_too ? std::string(f.T("Press again")) : home13::words(f.T("Swap with %1"), home13::surname(other->name)), sure_too ? Button::white : swapping ? Button::main : Button::quiet)) {
+                    if (falls && !sure_too)
+                        choosing.sure = true, choosing.sure_of = kButton + 2;
+                    else {
+                        send_swap(u, *other);
+                        return;
+                    }
+                }
+            }
         }
-        x = 1290;
+        x = other ? 1274.0f : 1294.0f;
         const bool again = choosing.sure_back && focus == kButton + 1;
         choosing.sure_back = again;
-        if (q.yours && act(f, kButton + 1, x, 840, again ? f.T("Press again") : f.T("Let the market decide"), again ? Button::white : Button::quiet)) {
+        if (q.yours && act(f, kButton + 1, x, other ? 898.0f : 816.0f, again ? f.T("Press again") : f.T("Let the market decide"), again ? Button::white : Button::quiet)) {
             if (q.official && !again) {
                 choosing.sure_back = true;
             } else {
@@ -172,7 +270,7 @@ void driver_list(const Frame &f)
                 return;
             }
         }
-        put(s, 1262, 948, body(22, 0xFFFFFFD8), choosing.sure || choosing.sure_back ? f.T("It is official: breaking it will be big news.") : f.T("You can change your mind until the last race."), r - 1262);
+        put(s, 1250, 992, body(22, 0xFFFFFFD8), choosing.sure || choosing.sure_back ? f.T("It is official: breaking it will be big news.") : f.T("You can change your mind until the last race."), r - 1250);
     }
     // the title and the four groups
     const float w = put(s, kMargin, kTitleY, head(96), team->name + " " + std::to_string(f.d.year + 1), 700, 54);
@@ -288,12 +386,112 @@ void team_list(const Frame &f)
     });
 }
 
+// 1.4.3: a contract made longer, from Contracts
+void renew_page(const Frame &f)
+{
+    const Stage &s = f.s;
+    const auto it = f.d.hand.renew.find(choosing.driver_id);
+    if (!f.d.hand.on || it == f.d.hand.renew.end()) { // it ended meanwhile
+        leave_list();
+        return;
+    }
+    const v13::UiRenew u = it->second;
+    const std::string last = home13::surname(u.name), &k = u.state;
+    const bool done = k == "done", can = k == "can" || done; // done: announced, he can only take it back
+    const int n = done ? 2 : can ? u.most + 1 : 0; // the years, and as it is
+    Listed &l = lists[kPicker];
+    if (choosing.years_for != choosing.driver_id) { // on what he has now
+        choosing.years_for = choosing.driver_id;
+        l.cur = done ? 0 : u.until ? std::clamp(u.until - u.from - 1, 0, std::max(0, n - 1)) : 0;
+        prefer = kRows + l.cur;
+    }
+    if (focus >= kRows && focus < kRows + n)
+        l.cur = focus - kRows;
+    side_ground(f, u.col, capitals(choosing.driver_id, u.name));
+    const float r = kW - kMargin;
+    put_block(s, r, 140, fit_block(s, head(92, kWhite, kRight), last, 420, 1, 54));
+    put(s, r, 262, body(26, kWhite, kRight), age_line(f, u.age) + ", " + strf(f.T("value %d"), static_cast<int>(std::lround(u.value))), 440);
+    put(s, kMargin, kTitleY, head(96), home13::words(f.T("Renew %1"), last), 1250, 50);
+    put(s, kMargin, 238, body(26, kSoft), u.team + ", " + strf(f.T("contract until %d"), u.from), 1100);
+    if (!can) {
+        const std::string why = k == "signed"     ? home13::words(f.T("He has signed for %1. To keep him, give him his own seat in Next season."), u.where)
+                                : k == "given"    ? home13::words(f.T("You have given him a seat at %1 for next season."), u.where)
+                                : k == "gone"     ? std::string(f.T("You have given his seat to somebody else for next season."))
+                                : k == "retiring" ? std::string(f.T("He stops at the end of the season."))
+                                : k == "held"     ? std::string(f.T("Your team-mate is protected, and so is his contract."))
+                                : k == "yours"    ? std::string(f.T("That seat waits for you next season."))
+                                : k == "taken"    ? std::string(f.T("His team has already signed two others for next season."))
+                                : k == "renewed"  ? strf(f.T("He has already renewed until %d."), u.until)
+                                                  : std::string(f.T("His contract runs as far as it can go for now."));
+        nothing(f, f.T("Not this one"), why);
+        return;
+    }
+    const int now = done ? 0 : u.until ? u.until - u.from - 1 : n - 1;
+    auto last_of = [&](int i) { return i == n - 1 ? u.from : done ? u.until : u.from + i + 1; }; // his contract with that row
+    const bool leave = l.cur == n - 1;
+    if (choosing.sure && l.cur != choosing.sure_of)
+        choosing.sure = false;
+    int chosen = -1;
+    list(f, kPicker, kRows, kMargin, 292, 1100, 104, n, true, [&](int i, const RowAt &q) {
+        const bool as_is = i == n - 1;
+        const std::string what = as_is ? std::string(done ? f.T("Let the market decide") : f.T("renew|Leave it as it is")) : done ? strf(f.T("Until %d"), u.until) : i == 0 ? std::string(f.T("One more year")) : strf(f.T("%d more years"), i + 1);
+        const std::string when = strf(f.T("until %d"), last_of(i));
+        const float w = put(s, 1130, q.cy, body(28, i == now ? q.ink : q.soft, kRight, true), i == now ? std::string(f.T("Now")) + ", " + when : when, 400);
+        put(s, kMargin, q.cy, head(60, q.ink), what, 1040 - w, 34);
+        if (q.open)
+            chosen = i;
+    });
+    const float x = 1410, wide = r - x;
+    float y = 360;
+    put(s, x, y, head(44), leave ? std::string(done ? f.T("Let the market decide") : f.T("renew|Leave it as it is")) : strf(f.T("Until %d"), last_of(l.cur)), wide, 28);
+    y += 36;
+    auto line = [&](const std::string &text) {
+        const Block b = fit_block(s, body(25), text, wide, 3);
+        const float hh = std::max(60.0f, b.h + 26);
+        ov::rect(s.p, x, y, wide, 2, 0xFFFFFF40);
+        put_block(s, x, y + (hh - b.h) / 2, b);
+        y += hh;
+    };
+    if (leave) {
+        line(strf(f.T("His contract ends in %d"), u.from));
+        line(f.T("From then on, the market decides"));
+    } else {
+        if (u.breaks)
+            line(f.T("The signing announced for his seat breaks"));
+        if (u.costs)
+            line(home13::words(f.T("%1 take back their offer to you"), u.team));
+        line(f.T("The other teams stop looking at him"));
+        line(f.T("No exit clause or quarrel takes him away"));
+        line(f.T("You can still move him yourself"));
+        line(f.T("It is told in the news"));
+    }
+    ov::rect(s.p, x, y, wide, 2, 0xFFFFFF40);
+    float bx = 1296;
+    if (l.cur != now && act(f, kButton, bx, 808, choosing.sure ? std::string(f.T("Press again")) : leave ? std::string(done ? f.T("Let the market decide") : f.T("renew|Leave it as it is")) : strf(f.T("Renew until %d"), last_of(l.cur)), choosing.sure ? Button::white : Button::main))
+        chosen = l.cur;
+    put(s, 1250, 992, body(22, 0xFFFFFFD8), choosing.sure ? f.T("It is official: breaking it will be big news.") : f.T("You can change your mind until the last race."), r - 1250);
+    if (chosen < 0)
+        return;
+    if (chosen == now) {
+        leave_list();
+    } else if (!choosing.sure && (done || (chosen < n - 1 && u.breaks))) {
+        choosing.sure = true;
+        choosing.sure_of = chosen;
+    } else {
+        const bool back = chosen == n - 1;
+        send_hand(back ? HandRequest::What::unrenew : HandRequest::What::renew, {}, 0, choosing.driver_id, back ? 0 : chosen + 1);
+        g_ov.hand.renew[choosing.driver_id].until = back ? 0 : u.from + chosen + 1; // until the flow thread hands it over again
+        leave_list();
+    }
+}
+
 void list_page(const Frame &f)
 {
     switch (choosing.what) {
     case Choosing::driver: driver_list(f); break;
     case Choosing::academy: academy_list(f); break;
     case Choosing::team: team_list(f); break;
+    case Choosing::renew: renew_page(f); break;
     default: break;
     }
     if (!jumped)

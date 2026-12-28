@@ -3660,11 +3660,12 @@ std::mutex g_offer_lock;
 OfferRequest g_offer_request;
 // 1.4.2: a seat he gives or gives back, a young driver's academy, and what he asks his agent for: asked and done the same way
 struct HandRequest {
-    enum class What { none, pick, unpick, unpick_all, academy, agent };
+    enum class What { none, pick, unpick, unpick_all, academy, agent, swap, renew, unrenew };
     int career = -1;
     What what = What::none;
     std::string team, who; // who: the driver, or what the agent has to do ("leak" too)
     int seat = 0;
+    int years = 0; // of the contract; 0: the market says
 };
 std::mutex g_hand_lock;
 std::vector<HandRequest> g_hand_requests; // in the order he asked
@@ -6031,7 +6032,19 @@ void do_hand_request(const HandRequest &r)
     switch (r.what) {
     case HandRequest::What::pick:
         what = "seat given";
-        done = ss::pick_seat(g_state, s, r.team, r.seat, r.who);
+        done = ss::pick_seat(g_state, s, r.team, r.seat, r.who, r.years);
+        break;
+    case HandRequest::What::swap:
+        what = "two change places";
+        done = ss::swap_seats(g_state, s, r.team, r.seat, r.who);
+        break;
+    case HandRequest::What::renew:
+        what = "contract made longer";
+        done = ss::renew(g_state, s, r.who, r.years);
+        break;
+    case HandRequest::What::unrenew:
+        what = "the contract he had";
+        done = ss::unrenew(g_state, s, r.who);
         break;
     case HandRequest::What::unpick:
         what = "seat back to the market";

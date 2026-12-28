@@ -69,8 +69,34 @@ struct NextBuilder {
                 u.why = st.real ? T("It follows the real season: you can't choose these seats.") : T("The game makes this grid: you can't choose these seats.");
             return u;
         }
-        for (const ss::PickView &v : ss::pick_pool(st, s))
+        const ss::SeatGrid projected = ss::projected_grid(st, s), sits = ss::sitting_grid(st, projected); // 1.4.3
+        std::unordered_map<std::string, std::string> announced; // driver -> the team he has signed for
+        for (const ss::Deal &y : st.deals)
+            if (y.stage == ss::Stage::official && !y.fake)
+                announced[y.driver] = y.team;
+        std::unordered_map<std::string, size_t> at; // driver -> his place in u.drivers
+        const std::vector<ss::PickView> pool = ss::pick_pool(st, s);
+        u.drivers.reserve(pool.size());
+        for (const ss::PickView &v : pool) {
+            at[v.driver] = u.drivers.size();
             u.drivers.push_back(driver(v));
+            ::v13::UiHandDriver &x = u.drivers.back();
+            const ss::Driver &d = *st.driver(v.driver);
+            x.home = d.team;
+            if (d.contract > st.year)
+                x.runs_at = d.team;
+            if (const auto y = announced.find(v.driver); y != announced.end())
+                x.signed_at = y->second;
+            if (v.ok) {
+                x.years = ss::market_years(st, s, v.driver);
+                if (!d.team.empty()) // only who races now can change places
+                    x.until = ss::runs_until(st, s, v.driver);
+            }
+        }
+        for (const auto &[id, pair] : sits)
+            for (int k = 0; k < 2; ++k)
+                if (const auto x = at.find(pair[static_cast<size_t>(k)]); x != at.end())
+                    u.drivers[x->second].seat_team = id, u.drivers[x->second].seat_k = k;
         for (const ss::Team &t : st.teams) {
             if (!t.active)
                 continue;
@@ -78,10 +104,17 @@ struct NextBuilder {
             for (int k = 0; k < 2; ++k) {
                 ::v13::UiHandSeat &q = u.seats[t.id][static_cast<size_t>(k)];
                 q.can = ss::seat_pickable(st, s, t.id, k);
+                if (const auto it = sits.find(t.id); it != sits.end())
+                    q.sits = it->second[static_cast<size_t>(k)];
                 for (const ss::Pick &p : st.picks)
                     if (p.team == t.id && p.seat == k) {
                         q.yours = true;
                         ++u.picks;
+                        const ss::Driver *d = st.driver(p.driver);
+                        q.until = p.until ? p.until : d && d->team == t.id && d->contract > st.year ? d->contract : 0;
+                        for (const ss::Deal &y : st.deals)
+                            if (y.driver == p.driver && y.team == t.id && y.stage == ss::Stage::official && !y.fake)
+                                q.until = y.until;
                         q.official = std::any_of(st.deals.begin(), st.deals.end(), [&](const ss::Deal &d) { return d.driver == p.driver && d.team == t.id && d.stage == ss::Stage::official && !d.fake; });
                     }
                 if (asks && q.can && !q.yours) // whoever takes it: the first who can
@@ -92,6 +125,13 @@ struct NextBuilder {
                         }
             }
         }
+        for (const ss::Team &t : st.teams) // 1.4.3
+            for (const std::string &who : t.seats)
+                if (const ss::RenewView v = ss::renew_view(st, s, who, &projected); !v.state.empty()) {
+                    const ss::Driver &d = *st.driver(who);
+                    const auto known = at.find(who);
+                    u.renew[who] = {known != at.end() ? u.drivers[known->second].name : b.name(who), b.team(t.id), v.team != t.id && st.team(v.team) ? b.team(v.team) : std::string(), v.state, v.from, v.until, v.most, d.age(st.year), v.breaks, v.state == "can" && !v.until && ss::renew_costs(st, s, who), t.colour, ss::driver_value(d)};
+                }
         if (s.academies) {
             std::unordered_map<std::string, std::string> of; // family -> team
             for (const std::string &id : ss::academies(st)) {

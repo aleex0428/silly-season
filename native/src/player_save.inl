@@ -200,6 +200,15 @@ void save_player(const State &st, Value &v)
         v["books"] = std::move(a);
     }
     put(v, "book_shown", st.book_shown);
+    auto save_renewals = [](const std::vector<Renewal> &list) {
+        Value a = Value::array();
+        for (const Renewal &x : list) {
+            Value one = Value::object({{"driver", x.driver}, {"team", x.team}, {"until", x.until}, {"before", x.before}, {"year", x.year}, {"clause", x.clause}, {"wanted_out", x.wanted_out}, {"told", x.told}});
+            put(one, "older", x.older);
+            a.push_back(std::move(one));
+        }
+        return a;
+    };
     if (!st.picks.empty()) {
         Value a = Value::array();
         for (const Pick &p : st.picks) {
@@ -209,10 +218,18 @@ void save_player(const State &st, Value &v)
             Value dropped = Value::array();
             for (const std::string &who : p.dropped)
                 dropped.push_back(who);
-            a.push_back(Value::object({{"team", p.team}, {"seat", p.seat}, {"driver", p.driver}, {"out", std::move(out)}, {"dropped", std::move(dropped)}, {"round", p.round}, {"told", p.told}, {"sealed", p.sealed}}));
+            Value one = Value::object({{"team", p.team}, {"seat", p.seat}, {"driver", p.driver}, {"out", std::move(out)}, {"dropped", std::move(dropped)}, {"round", p.round}, {"told", p.told}, {"sealed", p.sealed}});
+            put(one, "until", p.until);
+            if (!p.swap.empty())
+                one["swap"] = p.swap;
+            if (!p.shelved.empty())
+                one["shelved"] = save_renewals(p.shelved);
+            a.push_back(std::move(one));
         }
         v["picks"] = std::move(a);
     }
+    if (!st.renewals.empty())
+        v["renewals"] = save_renewals(st.renewals);
     if (!st.rivalries.empty()) {
         Value a = Value::array();
         for (const Rivalry &x : st.rivalries)
@@ -302,6 +319,25 @@ void load_player(State &st, const Value &v)
             if (Yearbook b = load_book(e); b.year > 0 && !b.top.empty() && st.books.size() < kBooks)
                 st.books.push_back(std::move(b));
     st.book_shown = whole(v["book_shown"], 0, kAnyYear);
+    auto load_renewals = [&](const Value &list, std::vector<Renewal> &out) {
+        const json::Array *a = list.if_array();
+        for (size_t i = 0; a && i < a->size(); ++i) {
+            const Value &e = (*a)[i];
+            Renewal x;
+            x.driver = std::string(e["driver"].as_string());
+            x.team = std::string(e["team"].as_string());
+            x.until = whole(e["until"], 0, kAnyYear);
+            x.before = whole(e["before"], 0, kAnyYear);
+            x.year = whole(e["year"], 0, kAnyYear);
+            x.older = whole(e["older"], 0, kAnyYear);
+            x.clause = whole(e["clause"], 0, 40);
+            x.wanted_out = e["wanted_out"].as_bool();
+            x.told = e["told"].as_bool();
+            const bool twice = std::any_of(out.begin(), out.end(), [&](const Renewal &y) { return y.driver == x.driver; });
+            if (!twice && st.driver(x.driver) && st.team(x.team) && x.until > 0 && out.size() < 60)
+                out.push_back(std::move(x));
+        }
+    };
     if (const json::Array *a = v["picks"].if_array())
         for (const Value &e : *a) {
             Pick p;
@@ -311,6 +347,12 @@ void load_player(State &st, const Value &v)
             p.round = whole(e["round"], 0, kAnyRound);
             p.told = e["told"].as_bool();
             p.sealed = e["sealed"].as_bool();
+            p.until = whole(e["until"], 0, kAnyYear);
+            if (p.until <= st.year || p.until > st.year + 6)
+                p.until = 0;
+            if (std::string with(e["swap"].as_string()); st.driver(with))
+                p.swap = std::move(with);
+            load_renewals(e["shelved"], p.shelved);
             for (const auto &[key, list] : {std::pair{"out", &p.out}, std::pair{"dropped", &p.dropped}})
                 if (const json::Array *o = e[key].if_array())
                     for (const Value &who : *o)
@@ -320,6 +362,7 @@ void load_player(State &st, const Value &v)
             if (!twice && st.team(p.team) && st.driver(p.driver) && p.driver != st.player)
                 st.picks.push_back(std::move(p));
         }
+    load_renewals(v["renewals"], st.renewals);
     if (const json::Array *a = v["rivalries"].if_array())
         for (const Value &e : *a) {
             Rivalry x{std::string(e["a"].as_string()), std::string(e["b"].as_string()), std::string(e["cause"].as_string()),

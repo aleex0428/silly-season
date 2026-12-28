@@ -61,6 +61,17 @@ struct Promise {
 };
 inline constexpr size_t kPromises = 12;
 
+// 1.4.3: a contract that still ran, made longer by hand (renew.inl). It is in the driver's contract from the first moment
+struct Renewal {
+    std::string driver, team;
+    int until = 0, before = 0;    // its last season now, and the one it had
+    int year = 0;                 // the season it was signed in: only then can he change his mind
+    int older = 0;                // it goes on from one of an earlier season: that one's year
+    int clause = 0;               // the driver's way out, and whether he wanted to leave: gone with the new contract
+    bool wanted_out = false, told = false;
+    bool operator==(const Renewal &) const = default;
+};
+
 // 1.4.2: a seat of next season the player has given by hand (manual.inl)
 struct Pick {
     std::string team;
@@ -71,8 +82,13 @@ struct Pick {
     bool sealed = false;          // it is signed: nobody it touched has a contract to go back to
     int round = 0;                // when he chose it
     bool told = false;            // the paddock knows: what it breaks is broken. Until then nothing has happened
+    int until = 0;                // 1.4.3: the last season of the contract he gives him; 0: the market says
+    std::string swap;             // 1.4.3: the driver he changes places with, whose pick names this one
+    std::vector<Renewal> shelved; // 1.4.3: this season's longer contracts that it leaves without effect: they are back with it
     bool operator==(const Pick &) const = default;
 };
+
+inline constexpr int kHandYears = 3; // one to three seasons at a time
 
 // 1.4.2: his agent (agent.inl): what he asked for, and what it has brought so far
 struct AgentNote {

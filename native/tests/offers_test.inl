@@ -413,9 +413,10 @@ void renewals()
 void endings()
 {
     std::printf("offers: the new season\n");
-    enum { agreed, stayed, stayed_signed, stayed_unlisted, third, unread, follows };
+    enum { agreed, stayed, stayed_signed, stayed_unlisted, third, third_unlisted, unread, follows };
     static const char *const name[] = {"at the team he agreed with", "still at his old team", "signed again with his old team, every team offered",
                                        "signed again, the team that waited maybe not on the list", "at a third team",
+                                       "at a third team, the one that waited maybe not on the list",
                                        "a visit that couldn't read the grid", "a career that follows the real driver"};
     for (int how = agreed; how <= follows; ++how) {
         int n = 0, grudges = 0, stories = 0, open = 0, early = 0;
@@ -423,7 +424,7 @@ void endings()
         for (uint64_t seed = 1; seed <= 36; ++seed) {
             ss::Settings s;
             s.protect_teammate = seed % 4 == 0;
-            s.any_team = how == stayed_signed;
+            s.any_team = how == stayed_signed || how == third;
             const std::string old = seed % 2 ? "haas_26" : "gm_cadillac_26", deal = seed % 3 ? "williams_26" : "mclaren_26";
             ss::State st = career(seed, old, seed % 5 ? 85.0f : 0.0f);
             const int id = with_offer(st, s, deal, seed % 2 ? "first" : "equal");
@@ -441,7 +442,7 @@ void endings()
             const int since = st.next_news_id;
             s.follows_real = how == follows;
             s.grid_known = how != unread;
-            const std::string now = how == agreed ? deal : how == third || how == follows ? "renault_26" : old;
+            const std::string now = how == agreed ? deal : how == third || how == third_unlisted || how == follows ? "renault_26" : old;
             const Turn t = turn(st, s, now, seed / 5 % 2);
             all.twice += t.twice, all.holes += t.holes, all.writes += t.writes, all.lost += t.lost;
             auto what = [&] {
