@@ -1,4 +1,4 @@
-# 1.4.3 (in progress)
+# 1.4.3
 
 Your hand in the market goes further.
 
