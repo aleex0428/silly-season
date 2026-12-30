@@ -80,12 +80,18 @@ void shelve_renewal(State &st, const std::string &driver, Pick &by)
         }
 }
 
+// the one that holds him now is the older one it was made on top of
+bool goes_on_from(const State &st, const Renewal &x)
+{
+    return x.older && std::any_of(st.renewals.begin(), st.renewals.end(), [&](const Renewal &y) { return y.driver == x.driver && y.year == x.older; });
+}
+
 // the seat is back on the market: the contracts it had put aside count again, unless another seat given by hand is in the way
 void unshelve(State &st, const std::vector<Renewal> &list)
 {
     for (const Renewal &x : list) {
         Driver *d = st.driver(x.driver);
-        if (!d || d->team != x.team || d->contract != x.before || d->retiring || tied(st, x.driver) || x.year != st.year)
+        if (!d || d->team != x.team || d->contract != x.before || d->retiring || (tied(st, x.driver) && !goes_on_from(st, x)) || x.year != st.year)
             continue; // what it touched is signed: there is no way back
         Pick *by = nullptr;
         for (Pick &p : st.picks)
@@ -102,6 +108,8 @@ void unshelve(State &st, const std::vector<Renewal> &list)
         keep_renewal(st, x);
     }
 }
+
+void tell_goes_on(State &st, const std::string &driver, const std::string &team, int until); // exits.inl
 
 // this season's, back to the contract he had
 void undo_renewal(State &st, const std::string &driver, bool tell)
@@ -154,6 +162,10 @@ void renewals_round(State &st, const Settings &s)
                 x.told = true;
         const int pick = st.next_news_id;
         const std::string who = driver_name(st, old.driver), team = team_name(st, old.team);
+        if (talked_round(st, old.driver)) { // 1.4.5: that is the story
+            tell_goes_on(st, old.driver, old.team, old.until);
+            continue;
+        }
         pick_news(st, "official", old.driver, old.team, old.team, [&](text::Lang l) { return text::h_renewal(l, pick, who, team); },
                   [&](text::Lang l) { return std::string(text::renewal(l, pick, who, team, old.until)); }, false);
         st.news.back().until = old.until;
@@ -275,7 +287,25 @@ bool swap_seats(State &st, const Settings &s, const std::string &team, int seat,
     return true;
 }
 
+namespace {
+RenewView contract_view(const State &st, const Settings &s, const std::string &driver, const SeatGrid *projected);
+void keep_view(const State &st, const Settings &s, const Driver &d, const Team &t, int seat, const SeatGrid *projected, RenewView &v); // exits.inl
+} // namespace
+
 RenewView renew_view(const State &st, const Settings &s, const std::string &driver, const SeatGrid *projected)
+{
+    RenewView v = contract_view(st, s, driver, projected);
+    if (const Exit *x = exit_of(st, driver))
+        v.hand = !x->hand || !x->back;
+    if (!v.state.empty() && v.state != "held" && v.state != "stop" && v.state != "no_way") {
+        v.can_stop = true;
+        v.loses = std::any_of(st.deals.begin(), st.deals.end(), [&](const Deal &x) { return x.driver == driver && !x.fake && x.stage == Stage::official && x.team != st.driver(driver)->team; }); // his own renewal goes without a word
+    }
+    return v;
+}
+
+namespace {
+RenewView contract_view(const State &st, const Settings &s, const std::string &driver, const SeatGrid *projected)
 {
     RenewView v;
     const Driver *d = st.driver(driver);
@@ -299,10 +329,20 @@ RenewView renew_view(const State &st, const Settings &s, const std::string &driv
     for (const Deal &x : st.deals)
         if (x.driver == driver && !x.fake && (x.stage == Stage::official || x.stage == Stage::agreed))
             (x.team == t->id ? own : away) = &x;
-    if (d->retiring) {
-        v.state = "retiring";
-    } else if (st.held(*t, k, s)) {
+    if (st.held(*t, k, s)) {
         v.state = "held";
+    } else if (const Exit *x = exit_of(st, driver); d->retiring && x && x->hand && !x->told) { // 1.4.5: nobody knows yet: what he would have
+        State then = st;
+        keep_driver(then, s, driver);
+        v = renew_view(then, s, driver);
+        v.stops = true;
+        return v;
+    } else if (d->retiring) {
+        keep_view(st, s, *d, *t, k, projected, v);
+    } else if (talked_round(st, driver)) {
+        v.state = "stays";
+        v.until = d->contract;
+        v.can_stop = true;
     } else if (p && p->team != t->id) {
         v.state = "given";
         v.team = p->team;
@@ -343,11 +383,12 @@ RenewView renew_view(const State &st, const Settings &s, const std::string &driv
     }
     return v;
 }
+} // namespace
 
 bool renew(State &st, const Settings &s, const std::string &driver, int years)
 {
     const RenewView v = renew_view(st, s, driver);
-    if (v.state != "can" || years < 1 || years > v.most || v.until == v.from + years)
+    if (v.state != "can" || v.stops || years < 1 || years > v.most || v.until == v.from + years)
         return false;
     Driver &d = *st.driver(driver);
     if (d.contract <= st.year)
@@ -380,7 +421,7 @@ bool renew_costs(const State &st, const Settings &s, const std::string &driver)
 bool unrenew(State &st, const Settings &s, const std::string &driver)
 {
     const Driver *d = st.driver(driver);
-    if (!d || !manual_on(st, s))
+    if (!d || !manual_on(st, s) || d->retiring || talked_round(st, driver))
         return false;
     if (const Pick *p = pick_for(st, driver); p && p->team == d->team && p->until)
         return unpick_seat(st, s, std::string(p->team), p->seat);

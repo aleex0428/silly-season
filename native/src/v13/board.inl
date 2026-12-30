@@ -293,12 +293,14 @@ void controls(const Frame &f)
     static std::vector<Control> all; // paint thread: kept to spare an allocation a frame
     all.clear();
     const bool lists_here = choosing_from_list();
-    bool leave_after = false;
+    bool leave_after = false, guide_after = false;
     const bool offers_here = !card && ((section == 2 && (page_key() == kOffers || page_key() == kAgent)) || lists_here || (section == 3 && page_key() == kNext && g_ov.hand.on)); // buttons there, more than pages
-    all.push_back({"A", "Enter", offers_here ? f.T("Choose") : f.T("board|Open")});
+    all.push_back({"A", "Enter", choosing.what == Choosing::guide && lists_here ? f.T("guide|Go") : offers_here ? f.T("Choose") : f.T("board|Open")});
     for (Control &c : extra)
         all.push_back(std::move(c));
     if (!card && !lists_here) {
+        if (section == 0 && !g_ov.waiting_year && !g_ov.no_market) // 1.4.5
+            all.push_back({"RT", "H", f.T("Guide")});
         if (tabbed())
             all.push_back({"LT RT", "Tab", f.T("Page")});
         all.push_back({"LB RB", "Q E", f.T("Section")});
@@ -327,10 +329,14 @@ void controls(const Frame &f)
             const float w = key(f.s, x, f.s.bottom() - 31, pad ? c.pad : c.key, c.what);
             if (lists_here && f.in.clicked() && f.over(x - 6, f.s.bottom() - 54, w + 12, 46) && !std::strcmp(c.key, "Esc")) // the mouse's way back
                 leave_after = true;
+            if (section == 0 && !card && !lists_here && f.in.clicked() && f.over(x - 6, f.s.bottom() - 54, w + 12, 46) && !std::strcmp(c.key, "H")) // 1.4.5: and to the guide
+                guide_after = true;
             x += w + 30;
         }
     if (leave_after)
         leave_list();
+    if (guide_after)
+        open_list(Choosing::guide);
 }
 
 void page(const Frame &f)
@@ -437,6 +443,10 @@ void draw(ov::Paint *p, const ov::Input &in, float dt)
             } else if (tab && section != 0) {
                 const int n = tabs_in(section).count;
                 go(section, (tab_of[static_cast<size_t>(section)] + tab + n) % n);
+                enter = false;
+            }
+            else if (section == 0 && (rt_hit || in.key_pressed('H'))) { // 1.4.5
+                open_list(Choosing::guide);
                 enter = false;
             }
             // Back + Y closes the panel: that Y isn't the bell

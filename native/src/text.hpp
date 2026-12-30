@@ -417,6 +417,12 @@ std::string h_trade_talk(Lang l, int pick, const std::string &driver, const std:
 std::string trade_talk(Lang l, int pick, const std::string &driver, const std::string &team, const std::string &other, const std::string &back);
 std::string h_renewal_off(Lang l, const std::string &driver, const std::string &team);
 std::string renewal_off(Lang l, int pick, const std::string &driver, const std::string &team, int until);
+// 1.4.5: he had said that he stopped, and goes on; and he stops after all
+std::string h_goes_on(Lang l, int pick, const std::string &driver);
+std::string goes_on(Lang l, int pick, const std::string &driver, const std::string &team, int until);
+std::string wants_on(Lang l, const std::string &driver); // without a seat yet
+std::string h_stops_after_all(Lang l, int pick, const std::string &driver);
+std::string stops_after_all(Lang l, int pick, const std::string &driver);
 // 1.4.2: his agent and the yearbook (text_agent.inl)
 std::string h_agent_close(Lang l, int pick, const std::string &team);
 std::string agent_close(Lang l, int pick, const std::string &agent, const std::string &team);

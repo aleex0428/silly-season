@@ -63,7 +63,8 @@ struct Game {
 
     // ---- storage and the career data
     bool storage_on = true;
-    std::map<std::string, std::string> files;
+    std::string listing; // what a folder of the storage has; empty: it can't be told
+    std::map<std::string, std::string> files{{"guide.json", "{\"seen\":true}"}}; // 1.4.5: nobody is new here, but in the guide's own test
     std::map<std::string, int> reads, writes;
     int removes = 0;
     int write_delay_ms = 0;
@@ -197,7 +198,12 @@ struct Game {
             *out = it->second.size();
             return int(SWOFTY_ASSET_OK);
         };
-        storage_t.list = [](const char *, char *, size_t, size_t *) { return int(SWOFTY_ASSET_UNAVAILABLE); };
+        storage_t.list = [](const char *, char *buf, size_t cap, size_t *len) {
+            if (game->listing.empty() || game->listing.size() > cap)
+                return int(SWOFTY_ASSET_UNAVAILABLE);
+            memcpy(buf, game->listing.data(), *len = game->listing.size());
+            return int(SWOFTY_ASSET_OK);
+        };
 
         popup_t.available = e_available;
         popup_t.show = [](const char *title, const char *body) {

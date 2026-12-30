@@ -243,6 +243,11 @@ void paint(ov::Paint *p, void *)
             board::go_page(board::kPress);
         } else if (shows::telling()) {
             board::open_bell(shows::now.id);
+        } else if (!g_ov.waiting_year && !g_ov.no_market && g_guide_waits.exchange(false)) { // 1.4.5: once, for who is new
+            board::go(0, 0);
+            board::open_list(board::Choosing::guide);
+            board::choosing.first = true;
+            g_guide_shown = true;
         }
         shows::stop(); // the panel has it now
         g_seen_request = true;

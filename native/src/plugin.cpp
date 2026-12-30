@@ -375,6 +375,11 @@ std::string storage_path(const std::string &career) { return "careers/" + safe_n
 bool provisional_id(std::string_view id) { return id.find(":new") != std::string_view::npos; }
 
 constexpr const char *kProvisionalList = "careers/provisional.json";
+// 1.4.5: the guide opens by itself with F7 once, for who is new to Silly Season: known from the first career that loads, and kept
+// for all of them. The panel says when it has been shown
+constexpr const char *kGuideFile = "guide.json";
+std::atomic<bool> g_guide_waits{false}, g_guide_shown{false};
+bool g_guide_known = false;
 
 // 1.1.3: the list is read once and kept here. A storage read costs some 8 ms on the game's thread, and a new career
 // saved under its provisional id read the list at every save (Team HQ, the game's saves, leaving the career). Only
@@ -1116,6 +1121,47 @@ void start(const std::string &group); // game_pool.inl: read the career's driver
 void start_db_labels(); // the game database's driver labels, read in the background (below)
 
 // a career of a data group the baseline knows
+void write_guide(bool seen) { storage::write(kGuideFile, json::dump(json::Value::object({{"seen", seen}}))); }
+
+// other careers have been here: a market of any but this one is stored
+bool other_markets(const std::string &id)
+{
+    std::string names(1 << 16, '\0');
+    size_t len = 0;
+    if (storage::list("careers", names.data(), names.size(), &len) != storage::Result::ok)
+        return false;
+    names.resize(std::min(len, names.size()));
+    auto file = [](const std::string &path) { return path.substr(path.find_last_of("/\\") + 1); };
+    const std::string own = file(storage_path(id)), list = file(kProvisionalList);
+    std::stringstream in(names);
+    for (std::string name; std::getline(in, name);) {
+        while (!name.empty() && (name.back() == '\r' || name.back() == '\0'))
+            name.pop_back();
+        name = file(name);
+        if (name.size() > 5 && name.ends_with(".json") && name != own && name != list)
+            return true;
+    }
+    return false;
+}
+
+// had: this career's market was saved before
+void look_for_guide(const std::string &id, bool had)
+{
+    if (g_guide_known || !storage::available())
+        return;
+    g_guide_known = true;
+    std::string text;
+    if (storage::read(kGuideFile, text) == storage::Result::ok) {
+        json::Error err;
+        g_guide_waits = !json::parse(text, &err)["seen"].as_bool(true);
+        return;
+    }
+    const bool seen = had || other_markets(id);
+    g_guide_waits = !seen;
+    write_guide(seen);
+    log("[silly-season] guide: %s", seen ? "not needed, there are careers from before" : "it opens with F7 the first time");
+}
+
 void begin_career(const events::Context &ctx, bool fresh)
 {
     std::lock_guard lock(g_lock);
@@ -1197,6 +1243,7 @@ void begin_market(const std::string &group, const std::string &id, bool fresh)
         name_coming_teams(g_state); // 1.3.1: a career 1.3.0 saved
     g_real_now = g_state.real;
     g_loaded = true;
+    look_for_guide(id, have); // 1.4.5
     g_ov_generation.fetch_add(1); // 1.1.3: the overlays start this career afresh
     if (!g_real_career)
         game_pool::start(group); // ready by the first Team HQ, which then doesn't wait for it
@@ -3521,6 +3568,7 @@ struct OverlayData {
     v13::UiBoss boss;
     v13::UiHand hand;   // 1.4.2
     v13::UiAgent agent;
+    v13::UiGuide guide; // 1.4.5
     std::vector<v13::UiBook> books; // the newest first
     int book_pending = 0;           // the season whose yearbook waits (0: none)
     bool no_market = false; // a career Silly Season doesn't work with: the panel says so
@@ -3660,7 +3708,7 @@ std::mutex g_offer_lock;
 OfferRequest g_offer_request;
 // 1.4.2: a seat he gives or gives back, a young driver's academy, and what he asks his agent for: asked and done the same way
 struct HandRequest {
-    enum class What { none, pick, unpick, unpick_all, academy, agent, swap, renew, unrenew };
+    enum class What { none, pick, unpick, unpick_all, academy, agent, swap, renew, unrenew, stop, keep };
     int career = -1;
     What what = What::none;
     std::string team, who; // who: the driver, or what the agent has to do ("leak" too)
@@ -6047,6 +6095,14 @@ void do_hand_request(const HandRequest &r)
         what = "the contract he had";
         done = ss::unrenew(g_state, s, r.who);
         break;
+    case HandRequest::What::stop: // 1.4.5
+        what = "he stops at the end of the season";
+        done = ss::stop_driver(g_state, s, r.who);
+        break;
+    case HandRequest::What::keep:
+        what = "he goes on";
+        done = ss::keep_driver(g_state, s, r.who);
+        break;
     case HandRequest::What::unpick:
         what = "seat back to the market";
         done = ss::unpick_seat(g_state, s, r.team, r.seat);
@@ -6231,6 +6287,10 @@ void frame_tick(double dt, void *)
             }
             tm.mark("followed teams");
         }
+    }
+    if (g_guide_shown.exchange(false)) { // 1.4.5
+        g_guide_waits = false;
+        write_guide(true);
     }
     // the awards ceremony and the season's cover were watched: once a season each
     for (auto [flag, field] : {std::pair{&g_awards_done, &ss::State::awards_shown}, std::pair{&g_book_done, &ss::State::book_shown}, std::pair{&g_cover_done, &ss::State::cover_shown}})

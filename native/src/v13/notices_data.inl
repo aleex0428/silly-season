@@ -113,7 +113,7 @@ struct NoticeBuilder {
     {
         const std::string &k = n.kind;
         unsigned g = yours(n) ? ::v13::kAboutYou : 0;
-        const bool renewal = k == "official" && !n.to.empty() && n.to == n.from;
+        const bool renewal = k == "official" && !n.to.empty() && n.to == n.from && n.topic != "goes_on";
         if ((k == "official" && !renewal) || one_of(k, {"swap", "domino", "retirement", "farewell", "sacking", "grid", "reserve", "talents"}))
             g |= ::v13::kSignings;
         if (renewal || one_of(k, {"collapse", "refusal", "clause", "wants_out"}) || about_offers(n.topic))
@@ -127,7 +127,7 @@ struct NoticeBuilder {
     int priority(const ss::NewsItem &n) const
     {
         const std::string &k = n.kind;
-        const bool renewal = k == "official" && n.to == n.from;
+        const bool renewal = k == "official" && n.to == n.from && n.topic != "goes_on";
         if (yours(n) ? k != "press_reply" : (k == "official" && !renewal) || one_of(k, {"retirement", "sacking", "standin"}) || n.topic == "first_title")
             return 0;
         return renewal || one_of(k, {"memory", "talks", "collapse", "refusal", "swap", "farewell", "deadline", "grid", "standin_return", "wants_out", "clause"}) ? 1 : 2;

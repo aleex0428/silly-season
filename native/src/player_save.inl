@@ -133,6 +133,28 @@ Yearbook load_book(const Value &o)
     return b;
 }
 
+Value save_deal(const Deal &d)
+{
+    return Value::object({{"driver", d.driver}, {"team", d.team}, {"kind", d.kind}, {"year", d.year},
+                          {"until", d.until}, {"stage", stage_name(d.stage)}, {"fake", d.fake},
+                          {"opened", d.opened}, {"source", d.source}, {"clause", d.clause}, {"id", d.id},
+                          {"chain", d.chain}, {"waits", d.waits}, {"scored", d.scored}});
+}
+Deal load_deal(const Value &o)
+{
+    Deal d{std::string(o["driver"].as_string()), std::string(o["team"].as_string()),
+           std::string(o["kind"].as_string()), static_cast<int>(o["year"].as_int()),
+           static_cast<int>(o["until"].as_int()), stage_of(o["stage"].as_string()),
+           o["fake"].as_bool(), static_cast<int>(o["opened"].as_int()),
+           static_cast<int>(o["source"].as_int(-1)), static_cast<int>(o["clause"].as_int())};
+    d.id = static_cast<int>(o["id"].as_int());
+    d.chain = static_cast<int>(o["chain"].as_int());
+    d.waits = std::string(o["waits"].as_string());
+    // a deal saved before the outlets kept a record: settled already, so it isn't scored again
+    d.scored = o["scored"].is_bool() ? o["scored"].as_bool() : d.stage == Stage::official || d.stage == Stage::collapsed;
+    return d;
+}
+
 void save_player(const State &st, Value &v)
 {
     const PlayerCareer &me = st.me, fresh;
@@ -209,9 +231,9 @@ void save_player(const State &st, Value &v)
         }
         return a;
     };
-    if (!st.picks.empty()) {
+    auto save_picks = [&](const std::vector<Pick> &list) {
         Value a = Value::array();
-        for (const Pick &p : st.picks) {
+        for (const Pick &p : list) {
             Value out = Value::array();
             for (const std::string &who : p.out)
                 out.push_back(who);
@@ -226,10 +248,31 @@ void save_player(const State &st, Value &v)
                 one["shelved"] = save_renewals(p.shelved);
             a.push_back(std::move(one));
         }
-        v["picks"] = std::move(a);
-    }
+        return a;
+    };
+    if (!st.picks.empty())
+        v["picks"] = save_picks(st.picks);
     if (!st.renewals.empty())
         v["renewals"] = save_renewals(st.renewals);
+    if (!st.exits.empty()) { // 1.4.5
+        Value a = Value::array();
+        for (const Exit &x : st.exits) {
+            Value one = Value::object({{"driver", x.driver}, {"team", x.team}, {"year", x.year}, {"hand", x.hand}, {"told", x.told}, {"back", x.back}, {"heard", x.heard}});
+            put(one, "reason", x.reason);
+            if (!x.deals.empty()) {
+                Value deals = Value::array();
+                for (const Deal &d : x.deals)
+                    deals.push_back(save_deal(d));
+                one["deals"] = std::move(deals);
+            }
+            if (!x.shelved.empty())
+                one["shelved"] = save_renewals(x.shelved);
+            if (!x.seat.empty())
+                one["seat"] = save_picks(x.seat);
+            a.push_back(std::move(one));
+        }
+        v["exits"] = std::move(a);
+    }
     if (!st.rivalries.empty()) {
         Value a = Value::array();
         for (const Rivalry &x : st.rivalries)
@@ -338,8 +381,10 @@ void load_player(State &st, const Value &v)
                 out.push_back(std::move(x));
         }
     };
-    if (const json::Array *a = v["picks"].if_array())
-        for (const Value &e : *a) {
+    auto load_picks = [&](const Value &from, std::vector<Pick> &into) {
+        const json::Array *a = from.if_array();
+        for (size_t i = 0; a && i < a->size(); ++i) {
+            const Value &e = (*a)[i];
             Pick p;
             p.team = std::string(e["team"].as_string());
             p.seat = whole(e["seat"], 0, 1);
@@ -358,11 +403,36 @@ void load_player(State &st, const Value &v)
                     for (const Value &who : *o)
                         if (st.driver(std::string(who.as_string())) && list->size() < 24)
                             list->push_back(std::string(who.as_string()));
-            const bool twice = std::any_of(st.picks.begin(), st.picks.end(), [&](const Pick &x) { return x.driver == p.driver || (x.team == p.team && x.seat == p.seat); });
+            const bool twice = std::any_of(into.begin(), into.end(), [&](const Pick &x) { return x.driver == p.driver || (x.team == p.team && x.seat == p.seat); });
             if (!twice && st.team(p.team) && st.driver(p.driver) && p.driver != st.player)
-                st.picks.push_back(std::move(p));
+                into.push_back(std::move(p));
         }
+    };
+    load_picks(v["picks"], st.picks);
     load_renewals(v["renewals"], st.renewals);
+    if (const json::Array *a = v["exits"].if_array()) // 1.4.5
+        for (const Value &e : *a) {
+            Exit x;
+            x.driver = std::string(e["driver"].as_string());
+            x.team = std::string(e["team"].as_string());
+            x.year = whole(e["year"], 0, kAnyYear);
+            x.hand = e["hand"].as_bool();
+            x.told = e["told"].as_bool();
+            x.back = e["back"].as_bool();
+            x.heard = e["heard"].as_bool();
+            x.reason = std::string(e["reason"].as_string());
+            if (const json::Array *deals = e["deals"].if_array())
+                for (const Value &o : *deals)
+                    if (Deal d = load_deal(o); d.driver == x.driver && st.team(d.team) && x.deals.size() < 20)
+                        x.deals.push_back(std::move(d));
+            load_renewals(e["shelved"], x.shelved);
+            load_picks(e["seat"], x.seat);
+            if (x.driver == st.player && st.driver(x.driver))
+                st.driver(x.driver)->retiring = false;
+            const bool twice = std::any_of(st.exits.begin(), st.exits.end(), [&](const Exit &y) { return y.driver == x.driver; });
+            if (!twice && st.driver(x.driver) && st.team(x.team) && x.driver != st.player && x.year == st.year)
+                st.exits.push_back(std::move(x));
+        }
     if (const json::Array *a = v["rivalries"].if_array())
         for (const Value &e : *a) {
             Rivalry x{std::string(e["a"].as_string()), std::string(e["b"].as_string()), std::string(e["cause"].as_string()),

@@ -1420,6 +1420,12 @@ bool tied(const State &st, const std::string &driver);         // renew.inl: a c
 bool kept_by_hand(const State &st, const std::string &driver); // and it was this season
 void renewals_turned(State &st);
 void tell_swaps(State &st, int since);
+// HOOK exits: exits.inl has these
+void exits_round(State &st, const Settings &s);
+void settle_exits(State &st);
+bool stops_by_hand(const State &st, const std::string &driver);
+bool goes_on_by_hand(const State &st, const std::string &driver);
+bool talked_round(const State &st, const std::string &driver);
 // HOOK agent: agent.inl has these
 float agent_interest(const State &st, const Settings &s, const std::string &team); // suitor_mood
 float agent_patience(const State &st, const Settings &s);                         // offers_round
@@ -2076,7 +2082,7 @@ void market_round(State &st, const Settings &s, Rng &r, int round, double progre
         for (const Team &t : st.teams)
             for (const std::string &who : t.seats)
                 if (const Driver *d = st.driver(who))
-                    if (d->id != st.player && !find_deal(st, d->id))
+                    if (d->id != st.player && !find_deal(st, d->id) && !stops_by_hand(st, d->id) && !talked_round(st, d->id)) // HOOK exits: nobody would believe it
                         names.push_back(d);
         if (names.empty())
             continue;
@@ -2159,7 +2165,7 @@ void draw_retirements(State &st, const Settings &s, Rng &r, int round)
     for (Team &t : st.teams)
         for (int k = 0; k < 2; ++k) {
             Driver *d = st.driver(t.seats[static_cast<size_t>(k)]);
-            if (!d || d->id == st.player || d->retiring || pick_for(st, d->id) || kept_by_hand(st, d->id)) // HOOK manual: he has a seat waiting
+            if (!d || d->id == st.player || d->retiring || pick_for(st, d->id) || kept_by_hand(st, d->id) || goes_on_by_hand(st, d->id)) // HOOK manual: he has a seat waiting
                 continue;
             if (Deal *deal = find_deal(st, d->id); deal && !deal->fake && deal->stage >= Stage::agreed)
                 continue; // he has just signed for next season
@@ -2198,7 +2204,7 @@ void top_retirement(State &st, const Settings &s, Rng &r)
                 if (!champ || d->points > champ->points)
                     champ = d;
     if (!champ || champ->id == st.player || champ->kind == "player" || champ->kind == "legend" || champ->retiring ||
-        champ->points <= 0 || champ->age(st.year) < 30 || st.shielded(champ->id) || pick_for(st, champ->id) || kept_by_hand(st, champ->id)) // HOOK manual
+        champ->points <= 0 || champ->age(st.year) < 30 || st.shielded(champ->id) || pick_for(st, champ->id) || kept_by_hand(st, champ->id) || goes_on_by_hand(st, champ->id)) // HOOK manual
         return;
     for (Team &t : st.teams)
         for (int k = 0; k < 2; ++k)
@@ -2287,7 +2293,7 @@ void midseason(State &st, const Settings &s, Rng &r, int round)
                 continue;
             if (const Pick *p = pick_for(st, d->id); p && p->team == t.id)
                 continue; // HOOK manual: he keeps the seat next season
-            if (kept_by_hand(st, d->id))
+            if (kept_by_hand(st, d->id) || stops_by_hand(st, d->id)) // HOOK exits: he finishes his last season
                 continue; // HOOK renew
             bool covered = std::any_of(st.standins.begin(), st.standins.end(),
                                        [&](const State::Standin &sb) { return sb.team == t.id; });
@@ -3599,6 +3605,7 @@ namespace {
 #include "offers.inl"
 #include "manual.inl"
 #include "renew.inl"
+#include "exits.inl"
 #include "growth.inl"
 #include "memory.inl"
 #include "agent.inl"
@@ -3734,6 +3741,7 @@ void finalise_season(State &st, const Settings &s)
 
 static void settle_season(State &st, const Settings &s)
 {
+    exits_round(st, s); // HOOK exits: before anybody says goodbye
     {
         StateRng sr(st);
         Rng &r = sr.r;
@@ -4062,6 +4070,7 @@ std::vector<SeatChange> start_new_season(State &st, const Settings &s, std::vect
                 d->team = t.id;
                 d->seat = k;
                 d->away.clear(); // 1.1.5: back from another series
+                d->retired = false; // 1.4.5: a protected team-mate stays in his car, whatever he had said
                 if (until.count(who)) {
                     d->contract = until[who];
                     d->clause_rank = clause[who];
@@ -4211,6 +4220,7 @@ std::vector<SeatChange> start_new_season(State &st, const Settings &s, std::vect
     st.midseason_done = false;
     st.finalised = false;
     st.picks.clear(); // HOOK manual
+    st.exits.clear(); // HOOK exits
     renewals_turned(st); // HOOK renew
     st.next_grid.clear();
     st.f2_table.clear();
@@ -4662,10 +4672,7 @@ Value to_json(const State &st)
     Value &deals = v["deals"];
     deals = Value::array();
     for (const Deal &d : st.deals)
-        deals.push_back(Value::object({{"driver", d.driver}, {"team", d.team}, {"kind", d.kind}, {"year", d.year},
-                                       {"until", d.until}, {"stage", stage_name(d.stage)}, {"fake", d.fake},
-                                       {"opened", d.opened}, {"source", d.source}, {"clause", d.clause}, {"id", d.id},
-                                       {"chain", d.chain}, {"waits", d.waits}, {"scored", d.scored}}));
+        deals.push_back(save_deal(d));
     Value &standins = v["standins"];
     standins = Value::array();
     for (const State::Standin &sb : st.standins)
@@ -5043,17 +5050,7 @@ bool from_json(State &st, const Value &v)
         }
     if (const json::Array *deals = v["deals"].if_array())
         for (const Value &o : *deals) {
-            Deal d{std::string(o["driver"].as_string()), std::string(o["team"].as_string()),
-                   std::string(o["kind"].as_string()), static_cast<int>(o["year"].as_int()),
-                   static_cast<int>(o["until"].as_int()), stage_of(o["stage"].as_string()),
-                   o["fake"].as_bool(), static_cast<int>(o["opened"].as_int()),
-                   static_cast<int>(o["source"].as_int(-1)), static_cast<int>(o["clause"].as_int())};
-            d.id = static_cast<int>(o["id"].as_int());
-            d.chain = static_cast<int>(o["chain"].as_int());
-            d.waits = std::string(o["waits"].as_string());
-            // a deal saved before the outlets kept a record: settled already, so it isn't scored again
-            d.scored = o["scored"].is_bool() ? o["scored"].as_bool() : d.stage == Stage::official || d.stage == Stage::collapsed;
-            out.deals.push_back(std::move(d));
+            out.deals.push_back(load_deal(o));
         }
     if (const json::Array *standins = v["standins"].if_array())
         for (const Value &o : *standins)

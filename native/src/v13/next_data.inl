@@ -47,6 +47,8 @@ struct NextBuilder {
         } else if (k == "official") {
             u.line = words(T("Signed for %1"), u.where);
             u.note = T("It is official, and it would break");
+        } else if (k == "last") {
+            u.line = words(T("One more year at %1"), u.where);
         } else if (k == "retiring") {
             u.line = T("Retires at the end of the season");
         } else if (k == "reserve") {
@@ -125,12 +127,14 @@ struct NextBuilder {
                         }
             }
         }
+        u.few = ss::too_few_free(st); // 1.4.5
+        u.shared = std::string_view(game_market) == "game";
         for (const ss::Team &t : st.teams) // 1.4.3
             for (const std::string &who : t.seats)
                 if (const ss::RenewView v = ss::renew_view(st, s, who, &projected); !v.state.empty()) {
                     const ss::Driver &d = *st.driver(who);
                     const auto known = at.find(who);
-                    u.renew[who] = {known != at.end() ? u.drivers[known->second].name : b.name(who), b.team(t.id), v.team != t.id && st.team(v.team) ? b.team(v.team) : std::string(), v.state, v.from, v.until, v.most, d.age(st.year), v.breaks, v.state == "can" && !v.until && ss::renew_costs(st, s, who), t.colour, ss::driver_value(d)};
+                    u.renew[who] = {known != at.end() ? u.drivers[known->second].name : b.name(who), b.team(t.id), v.team != t.id && st.team(v.team) ? b.team(v.team) : std::string(), v.state, v.from, v.until, v.most, d.age(st.year), v.breaks, (v.state == "can" && !v.until && ss::renew_costs(st, s, who)) || (v.state == "stop" && ss::keep_costs(st, s, who)), t.colour, ss::driver_value(d), v.can_stop, v.stops, v.loses, v.hand};
                 }
         if (s.academies) {
             std::unordered_map<std::string, std::string> of; // family -> team
@@ -143,6 +147,20 @@ struct NextBuilder {
                 if (ss::can_join_academy(st, s, id))
                     u.young[id] = of.count(d.academy) ? of[d.academy] : std::string();
         }
+        return u;
+    }
+
+    // 1.4.5
+    ::v13::UiGuide guide() const
+    {
+        ::v13::UiGuide u;
+        if (!o.hand.on)
+            u.seats = !s.manual ? std::string(T("\"Signings by hand\" is off in the addon's settings.")) : !o.hand.why.empty() ? o.hand.why : st.finalised ? T("Next season's grid is made: come back when the new one starts.") : T("Not in this career.");
+        u.contracts = u.seats;
+        u.offers = !o.offers.tab ? std::string(T("\"Contract offers\" is off in the addon's settings.")) : !ss::player_market(st) && !o.offers.why.empty() ? o.offers.why + "." : std::string();
+        u.agent = o.agent.on;
+        u.academies = !o.hand.young.empty();
+        u.books = !o.books.empty();
         return u;
     }
 
@@ -341,6 +359,7 @@ void put_next(const ss::State &st, const ss::Settings &s, OverlayData &o)
             o.books.push_back(n.book(x));
         std::stable_sort(o.books.begin(), o.books.end(), [](const ::v13::UiBook &a, const ::v13::UiBook &c) { return a.year > c.year; });
     }
+    o.guide = n.guide(); // after the yearbooks
     o.book_pending = s.yearbook && st.finalised && !st.books.empty() && st.books.back().year == st.year && st.book_shown != st.year ? st.year : 0;
 }
 

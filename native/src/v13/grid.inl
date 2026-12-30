@@ -396,9 +396,17 @@ void contracts(const Frame &f)
     // this year and the two after it, and the rest together
     std::array<std::vector<const UiDriver *>, 4> col;
     std::vector<std::string> all;
+    // 1.4.5: who stops is one of this season's, whatever his contract says
+    auto leaves = [&](const std::string &id) {
+        const auto by_hand = d.hand.renew.find(id);
+        if (by_hand != d.hand.renew.end())
+            return by_hand->second.leaves();
+        const auto told = d.pages.deals.find(id);
+        return told != d.pages.deals.end() && told->second.status == Status::completed;
+    };
     for (const UiDriver &u : d.drivers)
         if (u.contract > 0)
-            col[static_cast<size_t>(std::clamp(u.contract - d.year, 0, 3))].push_back(&u);
+            col[leaves(u.id) ? 0 : static_cast<size_t>(std::clamp(u.contract - d.year, 0, 3))].push_back(&u);
     size_t most = 0;
     for (size_t c = 0; c < 4; ++c) {
         std::stable_sort(col[c].begin(), col[c].end(), [](const UiDriver *a, const UiDriver *b) { return a->value > b->value; });
@@ -435,8 +443,16 @@ void contracts(const Frame &f)
             tag(s, x + 6, cy, u->code, u->col);
             float room = w - 96;
             const auto longer = d.hand.renew.find(u->id); // 1.4.3: made longer by hand
-            const bool his = longer != d.hand.renew.end() && longer->second.until && (longer->second.state == "can" || longer->second.state == "done");
-            if (his) {
+            const bool his = longer != d.hand.renew.end() && longer->second.until && !longer->second.leaves() && (longer->second.state == "can" || longer->second.state == "done" || longer->second.state == "stays");
+            const bool stops = !c && leaves(u->id);
+            if (stops) { // 1.4.5
+                const float tw = put(s, x + w - 6, cy, body(23, ink, kRight, true), f.T("Retires"), 190);
+                if (longer != d.hand.renew.end() && longer->second.hand)
+                    pin(s, x + w - 6 - tw - 20, cy, kRed);
+                else
+                    status_mark(s, x + w - 6 - tw - 20, cy, 11, Status::completed, ground == kWhite ? status_on_white(Status::completed) : status_colour(Status::completed), ground);
+                room -= tw + 44;
+            } else if (his) {
                 float tw = 0;
                 if (!c) // it ends this season, and he has given him more
                     tw = put(s, x + w - 6, cy, body(23, ink, kRight, true), strf(f.T("until %d"), longer->second.until), 190) + 14;
@@ -444,7 +460,7 @@ void contracts(const Frame &f)
                 room -= tw + 40;
             }
             const auto deal = d.pages.deals.find(u->id);
-            if (his) {
+            if (his || stops) {
                 ; // he has decided it, whatever is said
             } else if (deal != d.pages.deals.end()) {
                 const Status st = deal->second.status;
@@ -476,7 +492,8 @@ void contracts(const Frame &f)
         held = focus >= kRows && focus < kRows + n ? contract_rows[static_cast<size_t>(focus - kRows)] : std::string();
     }
     if (const std::string who = contract_picked(); !who.empty() && !jumped) {
-        extra.push_back({"X", "X", f.T("Renew")});
+        const auto it = d.hand.renew.find(who);
+        extra.push_back({"X", "X", it != d.hand.renew.end() && it->second.state == "stop" ? f.T("Convince") : f.T("Renew")});
         if (f.live && (f.in.key_pressed('X') || f.in.pad_hit(ov::pad::x))) {
             open_list(Choosing::renew);
             choosing.driver_id = who;

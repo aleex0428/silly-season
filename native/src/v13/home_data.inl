@@ -294,14 +294,21 @@ struct HomeBuilder {
         return until <= 0 ? std::string() : until <= st.year ? std::string(T("Your contract ends this year")) : ss::text::strf(T("Under contract until %d"), until);
     }
 
+    // 1.4.5: he hasn't changed his mind since
+    bool stopping(const ss::NewsItem &n) const
+    {
+        const ss::Driver *d = st.driver(about(n));
+        return d && (d->retiring || d->retired);
+    }
+
     UiFront front() const
     {
         // a signing or a retirement of the last two rounds: the player's own first, then a bombshell, then the newest
         const ss::NewsItem *lead = nullptr;
         auto weight = [&](const ss::NewsItem &n) { return (me(about(n)) ? 4 : 0) + (n.big ? 2 : 0) + (n.kind == "official" ? 1 : 0); };
         for (const ss::NewsItem &n : st.news) {
-            const bool signs = n.kind == "official" && !n.to.empty() && n.to != n.from && st.team(n.to), leaves = n.kind == "retirement";
-            if (n.year != st.year || n.round < st.round - 1 || !(signs || leaves) || !st.driver(about(n)))
+            const bool signs = n.kind == "official" && !n.to.empty() && n.to != n.from && st.team(n.to), leaves = n.kind == "retirement" && stopping(n), goes_on = n.topic == "goes_on"; // 1.4.5
+            if (n.year != st.year || n.round < st.round - 1 || !(signs || leaves || goes_on) || !st.driver(about(n)))
                 continue;
             if (!lead || weight(n) >= weight(*lead))
                 lead = &n;

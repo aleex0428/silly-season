@@ -272,6 +272,39 @@ void next_pages(const std::filesystem::path &dir, const std::string &lang)
         board::leave_list();
         open_list(board::Choosing::renew, "", 0, "max_verstappen");
         shot("renew_no");
+        // 1.4.5: who stops, and who is talked out of it
+        board::leave_list();
+        std::string stops;
+        for (const auto &[id, d] : g_state.drivers)
+            if (d.retiring && !d.team.empty() && stops.empty())
+                stops = id;
+        open_list(board::Choosing::renew, "", 0, stops);
+        shot("convince");
+        board::leave_list();
+        open_list(board::Choosing::renew, "", 0, "lance_stroll");
+        board::focus = board::kRows + g_ov.hand.renew["lance_stroll"].most + 1;
+        shot("stop");
+        board::leave_list();
+        ss::keep_driver(g_state, s, stops);
+        ss::stop_driver(g_state, s, "lewis_hamilton");
+        fresh();
+        look(board::kContracts);
+        on("lewis_hamilton");
+        shot("contracts_stop");
+        open_list(board::Choosing::renew, "", 0, stops);
+        shot("convinced");
+        board::leave_list();
+        open_list(board::Choosing::renew, "", 0, "lewis_hamilton");
+        shot("stop_again");
+        board::leave_list();
+        board::go(0, 0);
+        open_list(board::Choosing::guide, "", 0);
+        board::choosing.first = true;
+        shot("guide");
+        board::choosing.first = false;
+        board::focus = board::kRows + 3;
+        shot("guide_young");
+        board::leave_list();
         for (const auto &[id, r] : g_ov.hand.renew) // one whose contract ends, renewed and announced
             if (r.state == "can" && r.from == g_state.year && id != "yuki_tsunoda") {
                 kid = id;

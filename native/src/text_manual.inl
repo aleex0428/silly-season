@@ -72,3 +72,29 @@ std::string renewal_off(Lang l, int, const std::string &driver, const std::strin
 {
     return fmt(tr(l, "The longer contract of %1 with %2 won't go ahead. The one he had still runs until %3."), driver, team, num(until));
 }
+
+// 1.4.5: he had said that he stopped, and goes on; and he stops after all
+std::string h_goes_on(Lang l, int pick, const std::string &driver)
+{
+    static const char *const en[] = {"%1 CHANGES HIS MIND", "%1 ISN'T LEAVING AFTER ALL", "NOT YET: %1 GOES ON"};
+    return fmt(tr(l, choose(en, pick)), who(driver));
+}
+std::string goes_on(Lang l, int pick, const std::string &driver, const std::string &team, int until)
+{
+    static const char *const en[] = {"%1 had announced his retirement, and now he goes on: he stays at %2 until %3.",
+                                     "The farewell will have to wait. %1 has thought again and races for %2 until %3.",
+                                     "%2 have talked %1 out of stopping. The new plan runs until %3."};
+    return fmt(tr(l, choose(en, pick)), driver, team, num(until));
+}
+std::string wants_on(Lang l, const std::string &driver) { return fmt(tr(l, "%1 had announced his retirement, and now he wants to go on. Where he will race next season is still open."), driver); }
+std::string h_stops_after_all(Lang l, int pick, const std::string &driver)
+{
+    static const char *const en[] = {"%1 WILL STOP AFTER ALL", "%1: THIS TIME IT IS GOODBYE"};
+    return fmt(tr(l, choose(en, pick)), who(driver));
+}
+std::string stops_after_all(Lang l, int pick, const std::string &driver)
+{
+    static const char *const en[] = {"%1 had decided to go on for another season, but he has gone back to his first idea: this is his last one.",
+                                     "There won't be one more year for %1. He leaves Formula 1 when the season ends, as he had said."};
+    return fmt(tr(l, choose(en, pick)), driver);
+}

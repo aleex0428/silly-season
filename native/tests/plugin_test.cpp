@@ -5139,7 +5139,10 @@ void what_home_says(::fake::Game &g, const json::Value &baseline)
     st.news.push_back(told(st, "retirement", st.team("sauber")->seats[0], "sauber", ""));
     check(home_of(st).front.driver_id == st.player, "the player's own signing goes before any other: " + home_of(st).front.title);
     st.news.erase(st.news.begin(), st.news.begin() + 2);
+    check(home_of(st).front.kind != UiFront::Kind::retirement, "a retirement he has gone back on doesn't lead");
+    st.driver(st.team("sauber")->seats[0])->retiring = true;
     check(home_of(st).front.kind == UiFront::Kind::retirement, "a retirement leads too: " + home_of(st).front.title);
+    st.driver(st.team("sauber")->seats[0])->retiring = false;
     // most retirements come without their driver: the text names him
     ss::Driver &old = st.drivers[st.team("sauber")->seats[0]];
     st.news[0].driver.clear();

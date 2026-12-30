@@ -7,11 +7,16 @@ signings, others are denied. Veterans announce their retirement, impatient teams
 academies promote their F2 youngsters. When a new season starts, the game's grid really changes. And you are part of it:
 teams make you offers, your boss judges you and the paddock remembers.
 
-- **Addon:** `alexs.silly-season` 1.4.4
+- **Addon:** `alexs.silly-season` 1.4.5
 - **Requires:** Swofty Launcher 1.13.8 or later and F1 25 on Steam
 - **Careers:** Driver Career and My Team (where the game makes the moves: see Known limits) for 2026 (`f1_career_2026`) and 2025 (`f1_career_2025`), and Progressive
   Career on the Swofty Seasons (`swofty.swofty-seasons-progressive`) in history mode. Careers from other addons keep
   their own market.
+
+## New in 1.4.5
+
+- **Retirements by hand:** talk a driver who stops into one more year, or have anybody retire, from Grid > Contracts.
+- **A guide:** what you can do in the F7 panel and where, on one page. It opens by itself the first time.
 
 ## New in 1.4.3
 
@@ -95,13 +100,15 @@ The news comes to you without opening any menu:
     shows (important, everything, only mine or nothing), **Where it shows** the corner and **Size on screen** how big.
 - **The market panel: F7** (or the key you pick in **Panel key**, or **Back + Y** on a controller), outside sessions and
   while a session is paused. It fills the screen and has six sections:
-  - **Home:** the story of the moment, your situation, what is new since your last visit and the contracts that end.
+  - **Home:** the story of the moment, your situation, what is new since your last visit and the contracts that end. **H**
+    (RT on a controller) opens the guide.
   - **Market:** every move with its state (rumour, talks, agreed, confirmed), the season's timeline and the news.
   - **Your future:** who wants you and how much, your boss, the offers, your agent, the press and your career. You can
     follow teams here.
   - **Grid:** the drivers and their value, the teams, next season's line-ups, the contracts and the championship. On next
     season's, Enter or A on a seat chooses its driver, **X** gives it back to the market and **Z** all of them; **G** plays
-    the grid again and **V** checks every seat against the game's.
+    the grid again and **V** checks every seat against the game's. In the contracts, **X** renews a driver, talks one who stops
+    into another year or has him retire.
   - **Scouting:** who fits your team, Formula 2 and the free drivers. **M** moves a young one to another academy.
   - **Archive:** past moves, records, awards and each season's yearbook (**J**).
   - **The bell** (N, or Y on a controller): every notification, with filters, and what you haven't read.

@@ -2,7 +2,7 @@
   "schema_version": 1,
   "id": "alexs.silly-season",
   "name": "Silly Season",
-  "version": "1.4.4",
+  "version": "1.4.5",
   "author": "Alex Sánchez",
   "description": "A living driver market for Career mode: contract offers and a boss for you, rumours, signings, retirements, press conferences, invented drivers who grow, F2 and a paddock that remembers, with inbox mails and a market panel (F7).",
   "license": "MIT",
@@ -336,7 +336,7 @@
       "type": "toggle",
       "section": "Market",
       "label": "Signings by hand",
-      "description": "In the F7 panel you say who takes a seat next season and for how long, swap two drivers or renew a contract (Grid: Next season, Contracts), and move young drivers to another academy. The market moves around it. With nothing chosen, nothing changes.",
+      "description": "In the F7 panel you decide who drives where next season (Grid: Next season), who renews, goes on or retires (Contracts), and which academy a young driver joins. The market moves around it. With nothing chosen, nothing changes.",
       "default": true,
       "binds": "native"
     },

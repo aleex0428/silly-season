@@ -18,6 +18,8 @@ bool choosing_from_list()
     if (ui4::modal || choosing.what == Choosing::nothing)
         return false;
     const Key key = tabbed() ? page_key() : kKeys;
+    if (choosing.what == Choosing::guide) // 1.4.5
+        return section == 0;
     return choosing.what == Choosing::driver ? key == kNext : choosing.what == Choosing::team ? key == kAgent : choosing.what == Choosing::renew ? key == kContracts : key == kFormula2 || key == kFree;
 }
 void leave_list()
@@ -226,7 +228,7 @@ void driver_list(const Frame &f)
                 extra.push_back({"X", "C", f.T("Length")});
             }
         } else {
-            put_block(s, 1410, y, fit_block(s, body(26), u.state == "retiring" ? f.T("He stops at the end of the season, so he can't take a seat.") : f.T("He is a reserve in the game, and the game doesn't give reserves a race seat."), r - 1410, 4));
+            put_block(s, 1410, y, fit_block(s, body(26), u.state == "retiring" ? std::string(f.T("He stops at the end of the season, so he can't take a seat.")) : u.state == "last" ? home13::words(f.T("He goes on for one more year, and only at %1."), u.where) : std::string(f.T("He is a reserve in the game, and the game doesn't give reserves a race seat.")), r - 1410, 4));
         }
         float x = 1314;
         if (u.ok) {
@@ -386,7 +388,7 @@ void team_list(const Frame &f)
     });
 }
 
-// 1.4.3: a contract made longer, from Contracts
+// 1.4.3: a contract made longer, from Contracts. 1.4.5: and who stops at the end of the season, or is talked out of it
 void renew_page(const Frame &f)
 {
     const Stage &s = f.s;
@@ -398,11 +400,41 @@ void renew_page(const Frame &f)
     const v13::UiRenew u = it->second;
     const std::string last = home13::surname(u.name), &k = u.state;
     const bool done = k == "done", can = k == "can" || done; // done: announced, he can only take it back
-    const int n = done ? 2 : can ? u.most + 1 : 0; // the years, and as it is
+    const bool convince = k == "stop" || k == "stays";       // he had announced that he stops
+    const int next = f.d.year + 1;
+    // what he can choose, and which of them is how it stands
+    enum class Do { years, as_is, stop, keep, let_go };
+    struct Choice {
+        Do what;
+        int years = 0;
+        std::string text, when;
+    };
+    static std::vector<Choice> rows;
+    rows.clear();
+    int now = 0;
+    const std::string at_the_end = strf(f.T("at the end of %d"), f.d.year);
+    if (convince) {
+        const int until = u.until ? u.until : next;
+        rows.push_back({Do::keep, 0, until > next ? f.T("He goes on") : f.T("One more year"), strf(f.T("until %d"), until)});
+        rows.push_back({Do::let_go, 0, f.T("Let him retire"), at_the_end});
+        now = k == "stop";
+    } else if (k != "no_way") {
+        if (done)
+            rows.push_back({Do::years, 0, strf(f.T("Until %d"), u.until), strf(f.T("until %d"), u.until)});
+        else if (can)
+            for (int i = 1; i <= u.most; ++i)
+                rows.push_back({Do::years, i, i == 1 ? std::string(f.T("One more year")) : strf(f.T("%d more years"), i), strf(f.T("until %d"), u.from + i)});
+        if (can || u.can_stop)
+            rows.push_back({Do::as_is, 0, done ? f.T("Let the market decide") : f.T("renew|Leave it as it is"), strf(f.T("until %d"), k == "renewed" ? u.until : u.from)});
+        if (u.can_stop)
+            rows.push_back({Do::stop, 0, f.T("Have him retire"), at_the_end});
+        now = u.stops ? static_cast<int>(rows.size()) - 1 : done ? 0 : can ? (u.until ? u.until - u.from - 1 : u.most) : 0;
+    }
+    const int n = static_cast<int>(rows.size());
     Listed &l = lists[kPicker];
     if (choosing.years_for != choosing.driver_id) { // on what he has now
         choosing.years_for = choosing.driver_id;
-        l.cur = done ? 0 : u.until ? std::clamp(u.until - u.from - 1, 0, std::max(0, n - 1)) : 0;
+        l.cur = u.until || u.stops || convince ? std::clamp(k == "stop" ? 0 : now, 0, std::max(0, n - 1)) : 0;
         prefer = kRows + l.cur;
     }
     if (focus >= kRows && focus < kRows + n)
@@ -411,39 +443,39 @@ void renew_page(const Frame &f)
     const float r = kW - kMargin;
     put_block(s, r, 140, fit_block(s, head(92, kWhite, kRight), last, 420, 1, 54));
     put(s, r, 262, body(26, kWhite, kRight), age_line(f, u.age) + ", " + strf(f.T("value %d"), static_cast<int>(std::lround(u.value))), 440);
-    put(s, kMargin, kTitleY, head(96), home13::words(f.T("Renew %1"), last), 1250, 50);
-    put(s, kMargin, 238, body(26, kSoft), u.team + ", " + strf(f.T("contract until %d"), u.from), 1100);
-    if (!can) {
-        const std::string why = k == "signed"     ? home13::words(f.T("He has signed for %1. To keep him, give him his own seat in Next season."), u.where)
-                                : k == "given"    ? home13::words(f.T("You have given him a seat at %1 for next season."), u.where)
-                                : k == "gone"     ? std::string(f.T("You have given his seat to somebody else for next season."))
-                                : k == "retiring" ? std::string(f.T("He stops at the end of the season."))
-                                : k == "held"     ? std::string(f.T("Your team-mate is protected, and so is his contract."))
-                                : k == "yours"    ? std::string(f.T("That seat waits for you next season."))
-                                : k == "taken"    ? std::string(f.T("His team has already signed two others for next season."))
-                                : k == "renewed"  ? strf(f.T("He has already renewed until %d."), u.until)
-                                                  : std::string(f.T("His contract runs as far as it can go for now."));
+    put(s, kMargin, kTitleY, head(96), home13::words(convince || k == "no_way" ? f.T("Convince %1") : f.T("Renew %1"), last), 1250, 50);
+    put(s, kMargin, 238, body(26, kSoft), u.team + ", " + (u.leaves() ? strf(f.T("retires at the end of %d"), f.d.year) : strf(f.T("contract until %d"), k == "stays" ? u.until : u.from)), 1100);
+    const std::string why = can || convince  ? std::string()
+                            : k == "signed"  ? home13::words(f.T("He has signed for %1. To keep him, give him his own seat in Next season."), u.where)
+                            : k == "given"   ? home13::words(f.T("You have given him a seat at %1 for next season."), u.where)
+                            : k == "gone"    ? std::string(f.T("You have given his seat to somebody else for next season."))
+                            : k == "no_way"  ? std::string(f.T("His seat is taken for next season, by your hand or for you: there is nothing to offer him."))
+                            : k == "held"    ? std::string(f.T("Your team-mate is protected, and so is his contract."))
+                            : k == "yours"   ? std::string(f.T("That seat waits for you next season."))
+                            : k == "taken"   ? std::string(f.T("His team has already signed two others for next season."))
+                            : k == "renewed" ? strf(f.T("He has already renewed until %d."), u.until)
+                                             : std::string(f.T("His contract runs as far as it can go for now."));
+    if (!n) {
         nothing(f, f.T("Not this one"), why);
         return;
     }
-    const int now = done ? 0 : u.until ? u.until - u.from - 1 : n - 1;
-    auto last_of = [&](int i) { return i == n - 1 ? u.from : done ? u.until : u.from + i + 1; }; // his contract with that row
-    const bool leave = l.cur == n - 1;
+    l.cur = std::clamp(l.cur, 0, n - 1);
     if (choosing.sure && l.cur != choosing.sure_of)
         choosing.sure = false;
+    auto closed = [&](const Choice &c) { return c.what == Do::stop && f.d.hand.few && !u.stops; };
     int chosen = -1;
     list(f, kPicker, kRows, kMargin, 292, 1100, 104, n, true, [&](int i, const RowAt &q) {
-        const bool as_is = i == n - 1;
-        const std::string what = as_is ? std::string(done ? f.T("Let the market decide") : f.T("renew|Leave it as it is")) : done ? strf(f.T("Until %d"), u.until) : i == 0 ? std::string(f.T("One more year")) : strf(f.T("%d more years"), i + 1);
-        const std::string when = strf(f.T("until %d"), last_of(i));
-        const float w = put(s, 1130, q.cy, body(28, i == now ? q.ink : q.soft, kRight, true), i == now ? std::string(f.T("Now")) + ", " + when : when, 400);
-        put(s, kMargin, q.cy, head(60, q.ink), what, 1040 - w, 34);
-        if (q.open)
+        const Choice &c = rows[static_cast<size_t>(i)];
+        const uint32_t ink = closed(c) ? (q.lit ? kSoftOnWhite : 0x8C8F94FF) : q.ink;
+        const float w = put(s, 1130, q.cy, body(28, i == now ? ink : closed(c) ? ink : q.soft, kRight, true), i == now ? std::string(f.T("Now")) + ", " + c.when : c.when, 460);
+        put(s, kMargin, q.cy, head(60, ink), c.text, 1040 - w, 34);
+        if (q.open && !closed(c))
             chosen = i;
     });
+    const Choice at = rows[static_cast<size_t>(l.cur)];
     const float x = 1410, wide = r - x;
     float y = 360;
-    put(s, x, y, head(44), leave ? std::string(done ? f.T("Let the market decide") : f.T("renew|Leave it as it is")) : strf(f.T("Until %d"), last_of(l.cur)), wide, 28);
+    put(s, x, y, head(44), at.what == Do::years ? strf(f.T("Until %d"), done ? u.until : u.from + at.years) : at.text, wide, 28);
     y += 36;
     auto line = [&](const std::string &text) {
         const Block b = fit_block(s, body(25), text, wide, 3);
@@ -452,10 +484,16 @@ void renew_page(const Frame &f)
         put_block(s, x, y + (hh - b.h) / 2, b);
         y += hh;
     };
-    if (leave) {
+    switch (at.what) {
+    case Do::as_is:
+        if (!can) {
+            line(why);
+            break;
+        }
         line(strf(f.T("His contract ends in %d"), u.from));
         line(f.T("From then on, the market decides"));
-    } else {
+        break;
+    case Do::years:
         if (u.breaks)
             line(f.T("The signing announced for his seat breaks"));
         if (u.costs)
@@ -464,25 +502,163 @@ void renew_page(const Frame &f)
         line(f.T("No exit clause or quarrel takes him away"));
         line(f.T("You can still move him yourself"));
         line(f.T("It is told in the news"));
+        break;
+    case Do::keep:
+        line(u.team + ", " + at.when);
+        if (u.breaks)
+            line(f.T("The signing announced for his seat breaks"));
+        if (u.costs)
+            line(home13::words(f.T("%1 take back their offer to you"), u.team));
+        line(f.T("It is told in the news: he changes his mind"));
+        if (!u.hand || k == "stays")
+            line(f.T("Next year he can think about stopping again, and you can convince him again"));
+        if (f.d.hand.shared)
+            line(f.T("The game's own market is on too: it can still take him away"));
+        break;
+    case Do::stop:
+    case Do::let_go:
+        if (closed(at)) {
+            line(f.T("Too few free drivers are left to fill the seats: nobody else can retire this season"));
+            break;
+        }
+        line(f.T("He leaves when the season ends"));
+        if (u.loses && !u.stops)
+            line(f.T("The signing announced for him breaks"));
+        line(home13::words(f.T("%1 look for a driver"), u.team));
+        line(f.T("He says goodbye at the last race"));
+        if (at.what == Do::stop)
+            line(strf(f.T("Once %d starts there is no way back"), next));
+        break;
     }
     ov::rect(s.p, x, y, wide, 2, 0xFFFFFF40);
     float bx = 1296;
-    if (l.cur != now && act(f, kButton, bx, 808, choosing.sure ? std::string(f.T("Press again")) : leave ? std::string(done ? f.T("Let the market decide") : f.T("renew|Leave it as it is")) : strf(f.T("Renew until %d"), last_of(l.cur)), choosing.sure ? Button::white : Button::main))
+    if (l.cur != now && !closed(at) && act(f, kButton, bx, 808, choosing.sure ? std::string(f.T("Press again")) : at.what == Do::years ? strf(f.T("Renew until %d"), u.from + at.years) : at.text, choosing.sure ? Button::white : Button::main))
         chosen = l.cur;
-    put(s, 1250, 992, body(22, 0xFFFFFFD8), choosing.sure ? f.T("It is official: breaking it will be big news.") : f.T("You can change your mind until the last race."), r - 1250);
+    const bool falls = done || (u.breaks && (at.what == Do::years || at.what == Do::keep)) || (at.what == Do::stop && u.loses);
+    put(s, 1250, 992, body(22, 0xFFFFFFD8), choosing.sure && falls ? f.T("It is official: breaking it will be big news.") : f.T("You can change your mind until the last race."), r - 1250);
     if (chosen < 0)
         return;
+    const Choice pick = rows[static_cast<size_t>(chosen)];
     if (chosen == now) {
         leave_list();
-    } else if (!choosing.sure && (done || (chosen < n - 1 && u.breaks))) {
+        return;
+    }
+    if (!choosing.sure && (pick.what == Do::stop || (done && pick.what == Do::as_is) || (u.breaks && (pick.what == Do::years || pick.what == Do::keep)))) {
         choosing.sure = true;
         choosing.sure_of = chosen;
-    } else {
-        const bool back = chosen == n - 1;
-        send_hand(back ? HandRequest::What::unrenew : HandRequest::What::renew, {}, 0, choosing.driver_id, back ? 0 : chosen + 1);
-        g_ov.hand.renew[choosing.driver_id].until = back ? 0 : u.from + chosen + 1; // until the flow thread hands it over again
-        leave_list();
+        return;
     }
+    v13::UiRenew &page = g_ov.hand.renew[choosing.driver_id]; // until the flow thread hands it over again
+    if (u.stops) // whatever he chooses, he goes on
+        send_hand(HandRequest::What::keep, {}, 0, choosing.driver_id);
+    switch (pick.what) {
+    case Do::keep:
+        send_hand(HandRequest::What::keep, {}, 0, choosing.driver_id);
+        page.state = "stays", page.hand = true;
+        break;
+    case Do::let_go:
+        send_hand(HandRequest::What::stop, {}, 0, choosing.driver_id);
+        page.state = "stop", page.hand = false;
+        break;
+    case Do::stop:
+        send_hand(HandRequest::What::stop, {}, 0, choosing.driver_id);
+        page.stops = page.hand = true;
+        break;
+    case Do::as_is:
+        if (can && u.until)
+            send_hand(HandRequest::What::unrenew, {}, 0, choosing.driver_id);
+        page.stops = false, page.until = can ? 0 : page.until;
+        break;
+    case Do::years:
+        if (pick.years && u.until != u.from + pick.years)
+            send_hand(HandRequest::What::renew, {}, 0, choosing.driver_id, pick.years);
+        page.stops = false, page.until = done ? u.until : u.from + pick.years;
+        break;
+    }
+    leave_list();
+}
+
+// 1.4.5: what he can do here, and where: it opens by itself the first time, and from Home after that
+void guide_page(const Frame &f)
+{
+    struct Step {
+        const char *pad, *key, *text;
+    };
+    struct Entry {
+        const char *name, *what, *place, *page; // place: the section; page: the tab
+        Key key;
+        const std::string *no;                  // why it isn't here
+        std::array<Step, 3> steps;
+    };
+    const v13::UiGuide &g = f.d.guide;
+    static const std::string none;
+    const Entry all[] = {
+        {f.T("Signings by hand"), f.T("Say who drives for each team next season"), f.T("Grid"), f.T("Next season"), kNext, &g.seats,
+         {{{"A", "Enter", f.T("Choose a seat, and then a driver")}, {"X", "C", f.T("On a driver, the years of his contract")}, {"X", "X", f.T("Back on the grid, let the market decide a seat again")}}}},
+        {f.T("Contracts"), f.T("Renew a driver, convince one who retires, or have him retire"), f.T("Grid"), f.T("Contracts"), kContracts, &g.contracts,
+         {{{"X", "X", f.T("Open what you can do with a driver")}, {"A", "Enter", f.T("Choose: more years, or his last season")}, {}}}},
+        {f.T("Your offers"), f.T("Answer the teams, and tell your agent what you want"), f.T("Your future"), f.T("Offers"), kOffers, &g.offers,
+         {{{"A", "Enter", f.T("Open an offer and answer it")}, {"LT RT", "Tab", g.agent ? f.T("Go to Agent and say what you want") : f.T("See what your boss and the press say")}, {}}}},
+        {f.T("Young drivers"), g.academies ? f.T("Follow Formula 2, and move a young driver to another academy") : f.T("Follow Formula 2 and the drivers without a seat"), f.T("Scouting"), f.T("Formula 2"), kFormula2, &none,
+         {{{"A", "Enter", f.T("Open a driver's card, with his whole story")}, g.academies ? Step{"A", "M", f.T("Move him to another academy")} : Step{}, {}}}},
+        {f.T("News"), f.T("The rumours, the signings and the deals that fall through"), f.T("Market"), f.T("News"), kStories, &none,
+         {{{"A", "Enter", f.T("Read who is in the story")}, {"Y", "N", f.T("See everything you haven't read")}, {}}}},
+        {f.T("Your history"), g.books ? f.T("The yearbook of each season, the records and the awards") : f.T("Each season, the records and the awards"), f.T("Archive"), f.T("Season"), kSeason, &none,
+         {{g.books ? Step{"A", "J", f.T("Open the yearbook of a season")} : Step{}, {"LT RT", "Tab", f.T("Go to the records and the awards")}, {}}}},
+    };
+    constexpr int n = static_cast<int>(std::size(all));
+    const Stage &s = f.s;
+    Listed &l = lists[kPicker];
+    if (focus >= kRows && focus < kRows + n)
+        l.cur = focus - kRows;
+    l.cur = std::clamp(l.cur, 0, n - 1);
+    const Entry &e = all[l.cur];
+    side_ground(f, 0xE10600, "");
+    const float r = kW - kMargin, x = 1410, wide = r - x;
+    put_block(s, r, 146, fit_block(s, head(76, kWhite, kRight), e.name, 390, 1, 40));
+    put(s, r, 256, body(26, kWhite, kRight), std::string(e.place) + ", " + e.page, 440);
+    put(s, kMargin, kTitleY, head(96), choosing.first ? f.T("Silly Season in a minute") : f.T("Guide"), 1250, 50);
+    put(s, kMargin, 238, body(26, kSoft), f.T("The driver market moves by itself, race after race. This is what you can do:"), 1110);
+    bool open = false;
+    list(f, kPicker, kRows, kMargin, 292, 1100, 108, n, true, [&](int i, const RowAt &q) {
+        const Entry &o = all[i];
+        const bool here = o.no->empty();
+        const uint32_t ink = here ? q.ink : q.lit ? kSoftOnWhite : 0x8C8F94FF;
+        const float w = put(s, 1130, q.cy, body(26, ink, kRight, true), o.place, 260);
+        put(s, kMargin, q.cy - 15, head(50, ink), o.name, 1040 - w, 32);
+        put(s, kMargin, q.cy + 26, body(24, here ? q.soft : ink), o.what, 1040 - w);
+        open = open || q.open;
+    });
+    put(s, x, 360, head(44), e.no->empty() ? f.T("How it is done") : f.T("Not now"), wide, 28);
+    float y = 396;
+    if (!e.no->empty()) {
+        ov::rect(s.p, x, y, wide, 2, 0xFFFFFF40);
+        put_block(s, x, y + 24, fit_block(s, body(25), *e.no, wide, 5));
+    } else {
+        float keys = 0;
+        for (const Step &t : e.steps)
+            if (t.key)
+                keys = std::max(keys, ui::text_w(s.p, body(23, kBlack, kCenter, true), ui4::pad_mode ? t.pad : t.key) + 22);
+        keys = std::max(keys, 60.0f);
+        for (const Step &t : e.steps)
+            if (t.key) {
+                const char *k = ui4::pad_mode ? t.pad : t.key;
+                const float kw = ui::text_w(s.p, body(23, kBlack, kCenter, true), k) + 22;
+                const Block b = fit_block(s, body(25), t.text, wide - keys - 24, 3);
+                const float hh = std::max(84.0f, b.h + 34);
+                ov::rect(s.p, x, y, wide, 2, 0xFFFFFF40);
+                ov::rect(s.p, x, y + hh / 2 - 16, kw, 32, kWhite);
+                put(s, x + kw / 2, y + hh / 2, body(23, kBlack, kCenter, true), k);
+                put_block(s, x + keys + 24, y + (hh - b.h) / 2, b);
+                y += hh;
+            }
+        ov::rect(s.p, x, y, wide, 2, 0xFFFFFF40);
+    }
+    float bx = 1296;
+    open = (e.no->empty() && act(f, kButton, bx, 808, f.T("Take me there"))) || open;
+    put_block(s, 1262, 966, fit_block(s, body(22, 0xFFFFFFD8), home13::words(choosing.first ? f.T("It only opens by itself this once. Come back whenever you want: %1, on Home.") : f.T("It is always here: %1, on Home."), ui4::pad_mode ? "RT" : "H"), r - 1262, 2));
+    if (open && e.no->empty())
+        go_page(e.key);
 }
 
 void list_page(const Frame &f)
@@ -492,6 +668,7 @@ void list_page(const Frame &f)
     case Choosing::academy: academy_list(f); break;
     case Choosing::team: team_list(f); break;
     case Choosing::renew: renew_page(f); break;
+    case Choosing::guide: guide_page(f); break;
     default: break;
     }
     if (!jumped)

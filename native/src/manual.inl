@@ -13,6 +13,10 @@ void undo_renewal(State &st, const std::string &driver, bool tell);
 void shelve_renewal(State &st, const std::string &driver, Pick &by);
 void unshelve(State &st, const std::vector<Renewal> &list);
 const Pick *swapped_with(const State &st, const Pick &p);
+// exits.inl
+const Exit *exit_of(const State &st, const std::string &driver);
+bool talked_round(const State &st, const std::string &driver);
+void drop_exits(State &st, const Settings &s);
 
 const Pick *pick_at(const State &st, const std::string &team, int seat)
 {
@@ -150,13 +154,15 @@ void break_overflow(State &st, const Settings &s, const std::string &team)
 }
 
 // a seat goes back to the market: what was signed for it ends here. A rumour or some talks may still come true: the market decides
-void take_back(State &st, const Settings &s, const std::string &team, int seat)
+// later: who doesn't fit any more is told so at the next race (exits_round)
+void take_back(State &st, const Settings &s, const std::string &team, int seat, bool later = false)
 {
     const Pick *had = pick_at(st, team, seat);
     if (!had)
         return;
     const Pick p = *had;
     std::erase_if(st.picks, [&](const Pick &x) { return x.team == team && x.seat == seat; });
+    settle_exits(st); // 1.4.5: his last year was in that seat
     if (p.told) {
         std::vector<int> off;
         for (const Deal &x : st.deals) // a renewal stays: the market does the same; not one with the years he said (1.4.3)
@@ -167,6 +173,8 @@ void take_back(State &st, const Settings &s, const std::string &team, int seat)
     }
     refresh_outs(st, s);
     unshelve(st, p.shelved); // 1.4.3
+    if (later)
+        return;
     break_overflow(st, s, team);
     if (const Driver *d = st.driver(p.driver); d && !d->team.empty() && d->team != team)
         break_overflow(st, s, d->team);
@@ -256,6 +264,7 @@ void seal(State &st, Pick &p)
 
 void manual_round(State &st, const Settings &s, int round, double progress)
 {
+    exits_round(st, s); // 1.4.5
     renewals_round(st, s); // 1.4.3
     if (st.picks.empty())
         return;
@@ -413,6 +422,12 @@ PickView view_of(const State &st, const Settings &s, const std::string &driver, 
         v.state = "here";
         return v;
     }
+    if (talked_round(st, driver)) { // 1.4.5: one more year, and there
+        v.ok = false;
+        v.state = "last";
+        v.team = d->team;
+        return v;
+    }
     const Deal *best = nullptr;
     for (const Deal &x : st.deals)
         if (x.driver == driver && !x.fake && x.stage != Stage::collapsed && x.stage != Stage::rumour && (!best || x.stage > best->stage))
@@ -505,6 +520,7 @@ bool pick_seat(State &st, const Settings &s, const std::string &team, int seat, 
     for (const std::string &who : std::vector<std::string>(st.picks.back().out)) // the seat of one renewed this season
         shelve_renewal(st, who, st.picks.back());
     unshelve(st, freed);
+    settle_exits(st); // 1.4.5
     return true;
 }
 
@@ -518,6 +534,8 @@ bool unpick_seat(State &st, const Settings &s, const std::string &team, int seat
 
 void drop_picks(State &st, const Settings &s)
 {
+    if (!st.finalised)
+        drop_exits(st, s); // 1.4.5
     while (!st.finalised && !st.picks.empty())
         take_back(st, s, st.picks.back().team, st.picks.back().seat);
     if (!st.finalised) // 1.4.3

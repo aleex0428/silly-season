@@ -42,8 +42,9 @@ Key page_key()
 
 // 1.4.2: the list that is open over a page (hand.inl), and the yearbook (book.inl)
 struct Choosing {
-    enum What { nothing, driver, academy, team, renew } what = nothing;
+    enum What { nothing, driver, academy, team, renew, guide } what = nothing;
     std::string team_id, driver_id; // the seat's team, or the young driver
+    bool first = false;  // 1.4.5: the guide opened by itself
     int seat = 0, filter = 0;
     int from = kNothing; // what was picked under it
     bool sure = false, sure_back = false, leak_sure = false;

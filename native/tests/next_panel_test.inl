@@ -327,6 +327,146 @@ void run(::fake::Game &game, const json::Value &baseline)
         m.shut();
         m.end();
     }
+    std::printf("the panel: who stops and who goes on\n");
+    {
+        Mine m(game, baseline, "a5000009");
+        m.open(board::kContracts);
+        frame({});
+        auto pick = [&](const std::string &who) { // his row, and X
+            for (size_t i = 0; i < board::contract_rows.size(); ++i)
+                if (board::contract_rows[i] == who)
+                    board::focus = board::kRows + static_cast<int>(i);
+            frame({});
+            tap('X');
+            frame({});
+            return board::choosing_from_list() && board::choosing.driver_id == who;
+        };
+        auto choose = [&](int row) {
+            board::focus = board::kRows + row;
+            frame({});
+            tap(VK_RETURN);
+        };
+        std::string who;
+        for (const std::string &id : board::contract_rows)
+            if (const auto it = g_ov.hand.renew.find(id); who.empty() && it != g_ov.hand.renew.end() && it->second.state == "can" && it->second.from > g_state.year && it->second.can_stop)
+                who = id;
+        const int most = g_ov.hand.renew[who].most, had = g_state.driver(who)->contract;
+        check(pick(who) && on_screen("Have him retire"), "a driver's page has his retirement");
+        choose(most + 1);
+        m.apply();
+        check(board::choosing_from_list() && !g_state.driver(who)->retiring && on_screen("Press again"), "it asks once");
+        tap(VK_RETURN);
+        check(!board::choosing_from_list() && g_ov.hand.renew[who].leaves(), "the second press does it, and the page shows it at once");
+        m.apply();
+        check(g_state.driver(who)->retiring && g_state.exits.size() == 1 && g_ov.hand.renew[who].stops, "and the market has it");
+        frame({});
+        frame({});
+        check(on_screen("Retires"), "Contracts says so");
+        pick(who);
+        check(board::focus == board::kRows + most + 1, "opened again, on what he has now");
+        choose(0); // one more year: he goes on, and with it
+        m.apply();
+        check(!g_state.driver(who)->retiring && g_state.exits.empty() && g_state.driver(who)->contract == had + 1, "one more year instead: he goes on, with it");
+        pick(who);
+        choose(most + 1);
+        tap(VK_RETURN);
+        m.apply();
+        check(g_state.driver(who)->retiring && g_state.driver(who)->contract == had, "to stop again");
+        pick(who);
+        choose(most);
+        m.apply();
+        check(!g_state.driver(who)->retiring && g_state.driver(who)->contract == had && g_state.renewals.empty() && g_state.exits.empty(), "and as it was: neither one thing nor the other");
+        { // he announces it himself
+            std::lock_guard lock(g_lock);
+            g_state.driver(who)->retiring = true;
+            g_state.driver(who)->exit_reason = "age";
+        }
+        again();
+        check(g_ov.hand.renew[who].state == "stop" && pick(who) && on_screen("Let him retire"), "who has announced it can be convinced");
+        check(board::focus == board::kRows, "on the one more year");
+        tap(VK_RETURN);
+        if (board::choosing_from_list())
+            tap(VK_RETURN);
+        m.apply();
+        check(!g_state.driver(who)->retiring && g_state.driver(who)->contract == g_state.year + 1 && g_ov.hand.renew[who].state == "stays", "and he goes on for a year");
+        pick(who);
+        choose(1);
+        m.apply();
+        check(g_state.driver(who)->retiring && g_state.driver(who)->contract == had && g_state.exits.empty() && g_state.picks.empty(), "let go again, as he was");
+        m.shut();
+        m.end();
+    }
+    std::printf("the panel: the guide\n");
+    {
+        auto first_time = [&] { // as in an installation that has never run this version
+            game.files.erase(kGuideFile);
+            g_guide_known = g_guide_waits = g_guide_shown = false;
+        };
+        first_time();
+        {
+            Mine m(game, baseline, "a6000001");
+            check(g_guide_waits && game.files.count(kGuideFile), "nobody has played before: the guide waits");
+            m.show();
+            tap(static_cast<uint32_t>(panel_key_vk()));
+            frame({});
+            check(g_board_open && board::choosing_from_list() && board::choosing.what == board::Choosing::guide && on_screen("Silly Season in a minute"), "the first F7 opens it");
+            tap('E');
+            check(board::section == 0 && board::choosing_from_list(), "the section keys do nothing there");
+            tap(VK_ESCAPE);
+            frame({});
+            check(g_board_open && !board::choosing_from_list() && board::section == 0, "Esc goes to Home");
+            m.apply();
+            check(!g_guide_waits && game.files[kGuideFile].find("true") != std::string::npos, "and it is noted");
+            m.shut();
+            tap(static_cast<uint32_t>(panel_key_vk()));
+            frame({});
+            check(g_board_open && !board::choosing_from_list(), "the second F7 doesn't");
+            board::go(0, 0);
+            frame({});
+            tap('H');
+            check(board::choosing.what == board::Choosing::guide && on_screen("Guide"), "H opens it from Home");
+            tap(VK_ESCAPE);
+            frame({});
+            trigger(true);
+            check(board::choosing.what == board::Choosing::guide, "and RT on a pad");
+            const board::Key to[] = {board::kNext, board::kContracts, board::kOffers, board::kFormula2, board::kStories, board::kSeason};
+            int wrong = 0;
+            for (int i = 0; i < 6; ++i) {
+                board::go(0, 0);
+                frame({});
+                tap('H');
+                board::focus = board::kRows + i;
+                frame({});
+                tap(VK_RETURN);
+                frame({});
+                wrong += board::choosing_from_list() || board::section == 0 || board::page_key() != to[i];
+            }
+            check(wrong == 0, "every row leads to its page");
+            m.shut();
+            m.end();
+        }
+        first_time();
+        {
+            look_for_guide("a6000002", true);
+            check(!g_guide_waits && game.files[kGuideFile].find("true") != std::string::npos, "a career from before: no guide");
+        }
+        first_time();
+        game.listing = "other_career.json\nprovisional.json";
+        g_guide_known = false;
+        look_for_guide("a6000003", false);
+        check(!g_guide_waits, "nor with another career's market stored");
+        first_time();
+        game.listing = "a6000003.json\nprovisional.json";
+        look_for_guide("a6000003", false);
+        check(g_guide_waits, "his own and the list of provisional ones don't count");
+        g_guide_known = false;
+        g_guide_waits = false;
+        look_for_guide("a6000003", true);
+        check(g_guide_waits, "and it still waits the next day, if he hasn't opened F7");
+        game.listing.clear();
+        game.files[kGuideFile] = "{\"seen\":true}";
+        g_guide_waits = false;
+    }
     std::printf("the panel: an academy, and the agent\n");
     {
         Mine m(game, baseline, "a5000002");

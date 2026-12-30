@@ -56,9 +56,11 @@ static ss::State career(uint64_t seed, const std::string &team, float overall = 
 #include "together_test.inl"
 #include "manual_test.inl"
 #include "agent_test.inl"
+#include "exits_test.inl"
 
 int main(int argc, char **argv)
 {
+    std::setvbuf(stdout, nullptr, _IONBF, 0); // what it was at, if it crashes
     std::ifstream f(argc > 1 ? argv[1] : "../data/baseline.json", std::ios::binary);
     std::stringstream text;
     text << f.rdbuf();
@@ -67,7 +69,7 @@ int main(int argc, char **argv)
     const std::string part = argc > 2 ? argv[2] : "";
     bool ran = false;
     for (const auto &[name, run] : {std::pair{"offers", &offers_tests}, std::pair{"boss", &boss_tests}, std::pair{"growth", &growth_tests},
-                                    std::pair{"memory", &memory_tests}, std::pair{"together", &together_tests}, std::pair{"manual", &manual_tests}, std::pair{"agent", &agent_tests}})
+                                    std::pair{"memory", &memory_tests}, std::pair{"together", &together_tests}, std::pair{"manual", &manual_tests}, std::pair{"agent", &agent_tests}, std::pair{"exits", &exits_tests}})
         if (part.empty() || part == name) {
             run();
             ran = true;

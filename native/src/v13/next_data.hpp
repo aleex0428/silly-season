@@ -48,6 +48,8 @@ struct UiRenew {
     bool breaks = false, costs = false; // costs: his team takes back its offer to the player
     uint32_t col = 0;
     float value = 0;
+    bool can_stop = false, stops = false, loses = false, hand = false; // 1.4.5: ss::RenewView
+    bool leaves() const { return stops || state == "stop" || state == "no_way"; }
 };
 struct UiAcademy {
     std::string team_id, name, code;
@@ -57,6 +59,8 @@ struct UiHand {
     bool on = false;
     std::string why; // the option is on, and this career can't: said on next season's grid
     int picks = 0;
+    bool few = false;    // 1.4.5: hardly anybody left for the seats: nobody else can be told to stop
+    bool shared = false; // the game's own market is on too
     std::vector<UiHandDriver> drivers; // the best first
     std::unordered_map<std::string, std::array<UiHandSeat, 2>> seats; // by team
     std::vector<UiAcademy> academies;
@@ -67,6 +71,14 @@ struct UiHand {
         const auto it = seats.find(team);
         return it == seats.end() ? UiHandSeat{} : it->second[k];
     }
+};
+
+// ----- 1.4.5: the guide -----------------------------------------------------------------------------------------------
+
+// what this career has of what the guide tells: "": it is there; else why it isn't
+struct UiGuide {
+    std::string seats, contracts, offers;
+    bool agent = false, academies = false, books = false;
 };
 
 // ----- his agent ------------------------------------------------------------------------------------------------------

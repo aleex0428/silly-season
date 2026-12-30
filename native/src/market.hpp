@@ -201,6 +201,23 @@ struct Deal {
     int chain = 0;        // the deal whose move opened this seat (the domino), 0: none
     std::string waits;    // the driver whose exit must be official before this deal can be
     bool scored = false;  // its outlet's record took the outcome (it came true or fell through)
+    bool operator==(const Deal &) const = default;
+};
+
+// 1.4.5: a driver told to stop at the end of the season, or talked out of stopping (exits.inl)
+struct Exit {
+    std::string driver, team;
+    int year = 0;
+    bool hand = false;            // it was the player's word that he stops; else he had announced it himself, and he is talked round
+    bool told = false;            // the paddock knows it
+    bool back = false;            // hand and told, and he goes on after all: it is told at the next race
+    bool heard = false;           // and it has been
+    std::string reason;           // why he was stopping
+    // what he had when he was told to stop, for a change of mind before anybody knows
+    std::vector<Deal> deals;
+    std::vector<Renewal> shelved; // one at most
+    std::vector<Pick> seat;       // one at most
+    bool operator==(const Exit &) const = default;
 };
 
 struct NewsItem {
@@ -500,6 +517,7 @@ struct State {
     int book_shown = 0;                   // the season whose yearbook came on screen
     std::vector<Pick> picks;              // 1.4.2: next season's seats given by hand
     std::vector<Renewal> renewals;        // 1.4.3: contracts made longer by hand, until they end
+    std::vector<Exit> exits;              // 1.4.5: this season's, who stops or goes on by hand
     std::map<std::string, int> recalled;  // "what|who" -> the last season its story was told
 
     Team *team(std::string_view id);
@@ -903,18 +921,30 @@ struct SwapView {
 SwapView swap_view(const State &st, const Settings &s, const std::string &team, int seat, const std::string &driver);
 bool swap_seats(State &st, const Settings &s, const std::string &team, int seat, const std::string &driver);
 struct RenewView {
-    std::string state;  // can; done: announced with the years he said, only to take back; can't be: taken (his team has signed two others), yours (it waits for the player), signed (elsewhere), given (another seat by hand), gone (his seat, to somebody else), retiring, held, renewed, long; "": not on the list
+    std::string state;  // can; done: announced with the years he said, only to take back; can't be: taken (his team has signed two others), yours (it waits for the player), signed (elsewhere), given (another seat by hand), gone (his seat, to somebody else), held, renewed, long; "": not on the list
     std::string team;   // his own, or the one that state speaks of
     int from = 0;       // the season his contract ends, without his hand
     int until = 0;      // with it; 0: he hasn't touched it
     int most = 0;       // the years he can add
     int seat = 0;       // his, or the one of his team he has been given
     bool breaks = false; // an announced signing for that seat falls
+    // 1.4.5. state: stop (he has announced that he stops: until says how long he would go on), stays (he was talked round, for one more year)
+    bool can_stop = false; // he can be told to stop, whatever the state
+    bool stops = false;    // he has been, and nobody knows yet: the state is the one he would have
+    bool loses = false;    // an announced signing of his breaks with it
+    bool hand = false;     // that he stops, or that he goes on, is the player's word
 };
 RenewView renew_view(const State &st, const Settings &s, const std::string &driver, const SeatGrid *projected = nullptr);
 bool renew(State &st, const Settings &s, const std::string &driver, int years);
 bool renew_costs(const State &st, const Settings &s, const std::string &driver); // his team would take back its offer to the player
 bool unrenew(State &st, const Settings &s, const std::string &driver); // the contract he had
+
+// --- 1.4.5: who stops and who goes on, by hand (exits.inl) ------------------------------------------------
+
+bool too_few_free(const State &st); // hardly anybody left for the seats: nobody else can be told to stop
+bool stop_driver(State &st, const Settings &s, const std::string &driver);  // at the end of the season; one who was talked round stops after all
+bool keep_driver(State &st, const Settings &s, const std::string &driver);  // he goes on: one more year if he had announced it himself
+bool keep_costs(const State &st, const Settings &s, const std::string &driver); // his team would take back its offer to the player
 
 // --- 1.4.2: his agent (agent.inl) -------------------------------------------------------------------------
 

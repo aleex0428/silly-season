@@ -1,3 +1,23 @@
+# 1.4.5
+
+Added
+- **One more year.** When a driver announces that he stops, you can talk him out of it: Grid > Contracts, **X** on him. He goes on for one season in his own seat, and the paddock hears that he has changed his mind. If somebody had signed for that seat, the page says it before you do it. The year after he can announce it again, and you can convince him again.
+- **Retire a driver.** On the same page, the last row has him stop at the end of the season. It asks twice. It is told at the next race, he says goodbye at the last one, and his seat goes on the market. You can take it back until the last race. Once the new season starts, there is no way back.
+- **A guide.** What you can do in the panel, where it is and with which keys or buttons, on one page that takes you there. If you are new to Silly Season it opens by itself the first time you press F7. It is always on Home: **H**, or **RT** on a controller.
+
+Changed
+- **Contracts** shows who retires among the ones that end this season, whatever his contract says.
+
+Fixed
+- **A protected team-mate who announced his retirement** kept his seat, as he should, but the market counted him as retired from then on.
+
+Good to know
+- With nothing chosen by hand, the market works exactly as in 1.4.4.
+- Both go with the setting Signings by hand. You can't retire yourself or a protected team-mate, nor anybody when hardly any free drivers are left to fill the seats.
+- In the game, a driver you retire has no seat any more. He stays on its lists as a free driver, as the ones the market retires do.
+- With "Who runs the market" on the game's own, the game can still take away a driver you had convinced.
+- If you go back to 1.4.4, your career loads as usual: who stops and who goes on stays as it was.
+
 # 1.4.4
 
 Fixed
