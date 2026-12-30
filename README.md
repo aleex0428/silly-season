@@ -7,7 +7,7 @@ signings, others are denied. Veterans announce their retirement, impatient teams
 academies promote their F2 youngsters. When a new season starts, the game's grid really changes. And you are part of it:
 teams make you offers, your boss judges you and the paddock remembers.
 
-- **Addon:** `alexs.silly-season` 1.4.3
+- **Addon:** `alexs.silly-season` 1.4.4
 - **Requires:** Swofty Launcher 1.13.8 or later and F1 25 on Steam
 - **Careers:** Driver Career and My Team (where the game makes the moves: see Known limits) for 2026 (`f1_career_2026`) and 2025 (`f1_career_2025`), and Progressive
   Career on the Swofty Seasons (`swofty.swofty-seasons-progressive`) in history mode. Careers from other addons keep

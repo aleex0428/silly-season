@@ -244,8 +244,8 @@ void hand_over(State &st, const std::string &from, const std::string &to)
     b.awareness = b.awareness_peak = a.awareness;
     b.experience = b.experience_peak = a.experience;
     for (Deal &d : st.deals)
-        if (d.driver == from)
-            d.driver = to;
+        if (d.driver == from && std::none_of(st.real_moves.begin(), st.real_moves.end(), [&](const State::RealMove &m) { return m.driver == from && m.to == d.team; }))
+            d.driver = to; // 1.4.4: the real season's signing is the real driver's
     for (Move &m : st.history)
         if (m.driver == from)
             m.driver = to;

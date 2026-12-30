@@ -364,6 +364,59 @@ int main(int argc, char **argv)
         check(told.empty(), "no signing of the player's is told from the real calendar");
     }
 
+    // 1.4.4 (a player's crash, 28 Dec): a real move already under way whose deal is gone, in every real season and at every
+    // round; also read from a save, as his career was. It goes on, and it is signed once
+    std::printf("real moves whose deal is gone\n");
+    {
+        ss::Settings plain;
+        plain.standins = plain.talents = plain.midseason = false;
+        int runs = 0, unsigned_ = 0, twice = 0, years = 0, left = 0;
+        for (int year = g_real_first; year < g_real_last; ++year, ++years)
+            for (int at = 2; at < 19; at += 3)
+                for (int how = 0; how < 3; ++how) {
+                    ss::init(g_state, g_baseline, kRealGroup, static_cast<uint64_t>(year * 7 + at), nullptr);
+                    g_state.group = kRealGroup;
+                    real_people_in(g_state);
+                    start_real_season(year, 20);
+                    for (int r = 1; r <= at; ++r)
+                        ss::complete_round(g_state, plain, r, 20);
+                    if (how == 0) // Roster Recovery
+                        for (ss::Deal &d : g_state.deals)
+                            d.stage = d.stage == ss::Stage::official ? d.stage : ss::Stage::collapsed;
+                    else if (how == 1)
+                        std::erase_if(g_state.deals, [](const ss::Deal &d) { return d.stage != ss::Stage::official; });
+                    else { // the player went by a driver who has a move, and is his own again
+                        std::string who;
+                        for (const ss::State::RealMove &m : g_state.real_moves)
+                            if (m.done >= 1 && m.done < 3 && !m.to.empty())
+                                who = m.driver;
+                        if (who.empty())
+                            continue;
+                        g_state.player = who;
+                        ss::hand_over(g_state, who, "player");
+                        g_state.player = "player";
+                    }
+                    ss::State back;
+                    ss::from_json(back, json::parse(ss::dump_save(ss::to_json(g_state)), nullptr));
+                    g_state = back;
+                    for (int r = at + 1; r <= 20; ++r)
+                        ss::complete_round(g_state, plain, r, 20);
+                    ++runs;
+                    left += !g_state.finalised;
+                    for (const ss::State::RealMove &m : g_state.real_moves) {
+                        if (m.kind == "left" || m.kind == "retirement")
+                            continue;
+                        int deals = 0;
+                        for (const ss::Deal &d : g_state.deals)
+                            deals += d.driver == m.driver && d.team == m.to && d.stage == ss::Stage::official && !d.fake && d.until == m.until;
+                        unsigned_ += deals == 0;
+                        twice += deals > 1;
+                    }
+                }
+        std::printf("    %d years, %d runs: %d not signed, %d twice, %d not closed\n", years, runs, unsigned_, twice, left);
+        check(runs > 100 && left == 0 && unsigned_ == 0 && twice == 0, "every real move is still signed, once");
+    }
+
     std::printf(failures ? "%d check(s) failed\n" : "all history checks passed\n", failures);
     return failures ? 1 : 0;
 }

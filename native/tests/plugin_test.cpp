@@ -2803,6 +2803,59 @@ void progressive_player_seat(::fake::Game &g, const json::Value &baseline)
         const ss::Team *t = g_state.team(bull);
         return t ? t->seats[0] + " / " + t->seats[1] : std::string("?");
     };
+    { // 1.4.4 (a player's crash, 28 Dec): created driver, 2014, round 12: a real move under way without its deal, at Team HQ
+        begin("a real season's move whose deal is gone: Team HQ opens, and it goes on");
+        Career c(g, baseline, "f1_career_2026", "f1_career_sw_progressive.driver_career:{lost-deal}", "lewis_hamilton");
+        c.group = kRealGroup;
+        rows_of(2014, "daniel_ricciardo");
+        g.rounds = 20;
+        c.load();
+        c.enter_hub();
+        g.frames(2.5);
+        auto under_way = [&] {
+            int n = 0;
+            for (const ss::State::RealMove &m : g_state.real_moves)
+                n += m.done >= 1 && m.done < 3 && !m.to.empty() && m.driver != g_state.player;
+            return n;
+        };
+        auto open_deals = [&] {
+            int n = 0;
+            for (const ss::Deal &d : g_state.deals)
+                for (const ss::State::RealMove &m : g_state.real_moves)
+                    n += !d.fake && d.driver == m.driver && d.team == m.to && d.stage != ss::Stage::official && d.stage != ss::Stage::collapsed;
+            return n;
+        };
+        while (g_state.round < 14 && under_way() < 2)
+            c.weekend(false);
+        check(g_state.real && under_way() >= 2 && open_deals() == under_way(), "(set up: moves under way) " + std::to_string(under_way()) + " in round " + std::to_string(g_state.round));
+        const int before = open_deals();
+        request_rebuild();
+        g.frames(0.5);
+        request_rebuild();
+        g.frames(0.5);
+        check(open_deals() == before, "Roster Recovery leaves the real season's talks alone: " + std::to_string(open_deals()));
+        {
+            std::lock_guard lock(g_lock);
+            for (ss::Deal &d : g_state.deals)
+                d.stage = d.stage == ss::Stage::official ? d.stage : ss::Stage::collapsed;
+            save_state("test");
+        }
+        c.unload();
+        c.load();
+        c.enter_hub();
+        g.frames(2.5);
+        check(g_state.real && open_deals() == 0 && under_way() >= 2, "(set up: the saved career has them without a deal)");
+        while (g_state.round < 20)
+            c.weekend(false);
+        int unsigned_ = 0;
+        for (const ss::State::RealMove &m : g_state.real_moves)
+            if (m.kind != "left" && m.kind != "retirement" && m.driver != g_state.player)
+                unsigned_ += std::none_of(g_state.deals.begin(), g_state.deals.end(), [&](const ss::Deal &d) { return d.driver == m.driver && d.team == m.to && d.stage == ss::Stage::official; });
+        check(g_state.finalised && unsigned_ == 0, "the season ends with all of them signed");
+        c.unload();
+        ::fake::career_state.player_driver = 0;
+        end();
+    }
     for (bool late : {false, true}) {
         begin(late ? "a new real season whose line-up the game hasn't put on yet: the player keeps his seat"
                    : "a Progressive career in somebody's seat: he is out of it, and the player in it, from the first visit");

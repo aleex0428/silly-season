@@ -1,3 +1,9 @@
+# 1.4.4
+
+Fixed
+- **A crash every time Team HQ opened, in the real seasons of Progressive.** A real signing could lose its deal halfway (after Roster Recovery, or when Silly Season had taken a created driver for a real one), and the next race closed the game each time. Careers that couldn't be opened load again, and the signing goes on from where it was.
+- **Roster Recovery** no longer drops the real season's talks.
+
 # 1.4.3
 
 Your hand in the market goes further.

@@ -3058,6 +3058,10 @@ void real_step(State &st, const Settings &s, Rng &r, State::RealMove &m, int at,
                      [&](text::Lang l) { return text::outlet_label(l, source, outlet_rating(st, source)) + ": " + text::rumour(l, pick, name, to, from); }, false);
         }
     }
+    // 1.4.4: his deal is gone though he was already on his way (Roster Recovery closes the open ones, a player who went by his
+    // name took it with him): it is made again. Without this the game crashed at every Team HQ (a player's report)
+    if (!deal)
+        deal = &add_deal(st, {m.driver, m.to, m.kind, st.year + 1, m.until, Stage::rumour, false, at});
     if (m.done < 2 && to_stage >= 2) {
         m.done = 2;
         deal->stage = Stage::talks;

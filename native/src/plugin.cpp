@@ -5140,7 +5140,8 @@ void rebuild_from_grid()
     size_t checks = g_state.seat_checks.size(), standins = g_state.standins.size(), pending = g_state.pending.size();
     int talks = 0;
     for (ss::Deal &d : g_state.deals)
-        if (d.stage != ss::Stage::official && d.stage != ss::Stage::collapsed) {
+        if (d.stage != ss::Stage::official && d.stage != ss::Stage::collapsed &&
+            std::none_of(g_state.real_moves.begin(), g_state.real_moves.end(), [&](const ss::State::RealMove &m) { return !d.fake && m.driver == d.driver && m.to == d.team; })) { // 1.4.4: a real season's go on
             d.stage = ss::Stage::collapsed;
             ++talks;
         }
